@@ -2323,6 +2323,22 @@ collections:
         widget: string
         required: false
         hint: "Wording on the button. Defaults to 'Open'."
+      - label: Note beside the button
+        name: linkNote
+        widget: string
+        required: false
+        hint: "A few words after the button, e.g. accounts by invitation."
+      - label: Facts
+        name: facts
+        widget: list
+        required: false
+        summary: "{{fields.label}}: {{fields.value}}"
+        hint: >-
+          A row of facts under the title, e.g. Role, Timeline, Stack, Hosting.
+          Keep each value to a line or two.
+        fields:
+          - { label: Label, name: label, widget: string }
+          - { label: Value, name: value, widget: string }
       - label: Demo video
         name: video
         widget: string
@@ -2338,17 +2354,23 @@ collections:
           as a separate "Source" link beside the button — someone who has just
           read what a project does usually wants to read how it is written.
           Leave empty for work with nothing public to show.
-      - label: Pictures
+      - label: Pictures under the title
         name: gallery
         widget: list
         required: false
         summary: "{{fields.caption}}"
         hint: >-
-          Shown on the project's page in this order, e.g. a cover, then its
-          screens. Pictures sit side by side in rows of one height; a wide one,
-          such as a cover or a diagram, has a row to itself. WebP, PNG or SVG.
+          Shown under the title in this order, e.g. a cover, then its screens.
+          Pictures sit side by side in rows of one height; a wide one, such as
+          a cover or a diagram, has a row to itself. WebP, PNG or SVG. Pictures
+          that belong to one part of the story go in that section instead.
         fields:
           - { label: Picture, name: src, widget: image }
+          - label: Picture for the dark theme
+            name: srcDark
+            widget: image
+            required: false
+            hint: "The same picture drawn for the dark theme, if there is one. Shown instead of it on dark pages."
           - { label: Caption, name: caption, widget: string, hint: "One line under the picture." }
           - label: Description for screen readers
             name: alt
@@ -2381,6 +2403,56 @@ collections:
           The project's own page at /projects/<slug>: short sections under
           ## headings, lists and tables. A link to an .mp4 in Link plays as a
           demo above this. Measured figures are written <Fact k="papers" />.
+          Not shown when the project has Sections.
+      - label: Sections
+        name: sections
+        widget: list
+        required: false
+        summary: "{{fields.heading}} · {{fields.style}}"
+        hint: >-
+          The page as a case study, in place of Page: each section a heading,
+          its text, a style and its own pictures, shown after the text. The
+          style decides how the section's lists are laid out. Cards: each item
+          "**Title:** text" becomes a card. Steps: the same, numbered. Number
+          tiles: each item "**676** verified questions" becomes a tile, the
+          bold part large. Columns: each ### subheading starts a column.
+          Plain text changes nothing.
+        fields:
+          - { label: Heading, name: heading, widget: string }
+          - label: Style
+            name: style
+            widget: select
+            default: prose
+            options:
+              - { label: "Plain text", value: prose }
+              - { label: "Cards — each list item a card", value: cards }
+              - { label: "Steps — each list item a numbered step", value: steps }
+              - { label: "Number tiles — each list item a figure and what it counts", value: stats }
+              - { label: "Columns — each ### subheading a column", value: columns }
+          - { label: Text, name: text, widget: markdown, required: false }
+          - label: Pictures
+            name: pictures
+            widget: list
+            required: false
+            summary: "{{fields.caption}}"
+            fields:
+              - { label: Picture, name: src, widget: image }
+              - label: Picture for the dark theme
+                name: srcDark
+                widget: image
+                required: false
+                hint: "The same picture drawn for the dark theme, if there is one. Shown instead of it on dark pages."
+              - { label: Caption, name: caption, widget: string, hint: "One line under the picture." }
+              - label: Description for screen readers
+                name: alt
+                widget: string
+                required: false
+                hint: "What the picture shows, for someone who cannot see it. Leave blank to use the caption."
+      - label: Small print
+        name: finePrint
+        widget: text
+        required: false
+        hint: "At the very end of the page, e.g. a trademark notice or a disclaimer."
 
   # ------------------------------------------------------------------
   - name: instrumentarium

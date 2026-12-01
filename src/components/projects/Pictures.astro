@@ -1,0 +1,76 @@
+---
+/**
+ * A row, or rows, of a project's pictures: under the title, or in a section.
+ *
+ * Pictures share rows at one height. Each starts as wide as it is at 13rem
+ * tall (--r is its width over its height), which lets three desktop screens
+ * share a row on a laptop, and a row's spare width goes to its pictures in
+ * proportion, so a desktop screen beside a phone screen ends level with it.
+ * On a phone they start at 16rem, so phone screens go two to a row. A wide
+ * picture, a cover or a diagram, has a row to itself. None grows past 28rem
+ * tall, so one left alone in a row keeps its size instead of filling the
+ * width. Each opens full size, for reading a screen's small type.
+ *
+ * A picture with a dark version shows the one that matches the theme, so a
+ * diagram drawn on light paper does not glare from a Nocturne page.
+ */
+import type { Measured } from '../../lib/project-page';
+
+interface Props {
+  items: Measured[];
+}
+const { items } = Astro.props;
+---
+<div class="pics" data-reveal>
+  {items.map((p) => (
+    <figure class:list={['pic', { 'pic--wide': p.wide }]} style={`--r: ${p.r.toFixed(3)}`}>
+      <a href={p.src} class:list={{ 'pic-light': p.srcDark }}>
+        <img src={p.src} alt={p.alt ?? p.caption} width={p.width} height={p.height} loading="lazy" decoding="async" />
+      </a>
+      {p.srcDark && (
+        <a href={p.srcDark} class="pic-dark">
+          <img src={p.srcDark} alt={p.alt ?? p.caption} width={p.width} height={p.height} loading="lazy" decoding="async" />
+        </a>
+      )}
+      <figcaption>{p.caption}</figcaption>
+    </figure>
+  ))}
+</div>
+
+<style>
+  .pics {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 1.6rem 1.1rem;
+    max-width: 60rem;
+  }
+  .pic {
+    flex: var(--r) 1 calc(var(--r) * 13rem);
+    max-width: calc(var(--r) * 28rem);
+    min-width: 0;
+    margin: 0;
+  }
+  .pic--wide { flex-basis: 100%; max-width: none; }
+  .pic a { display: block; }
+  .pic img {
+    display: block;
+    width: 100%;
+    height: auto;
+    background: var(--paper-raised);
+    border: var(--rule) solid color-mix(in srgb, var(--brass) 40%, transparent);
+  }
+  .pic a:hover img, .pic a:focus-visible img { border-color: var(--brass); }
+  :global(:root[data-theme='nocturne']) .pic-light,
+  :global(:root:not([data-theme='nocturne'])) .pic-dark { display: none; }
+  figcaption {
+    margin-top: 0.55rem;
+    font-size: var(--t-sm);
+    line-height: 1.4;
+    color: var(--ink-soft);
+  }
+  @media (max-width: 40rem) {
+    .pics { gap: 1.2rem 0.8rem; }
+    .pic:not(.pic--wide) { flex-basis: calc(var(--r) * 16rem); max-width: calc(var(--r) * 20rem); }
+  }
+</style>

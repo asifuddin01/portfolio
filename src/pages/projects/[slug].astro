@@ -1,15 +1,22 @@
 ---
 /**
  * One project's own page: what it is in a line, why it is worth reading in a
- * few, the demo where there is one, and then the account in short sections.
- * The account is the entry's MDX body, written and edited in /admin; an entry
- * without one falls back to its summary so a new project is never a blank page.
+ * few, its facts, the demo or pictures where there are some, and then the
+ * account in short sections.
+ *
+ * The account comes in one of two forms, both written in /admin. A case study
+ * is a list of sections, each with a heading, a style (plain text, cards,
+ * columns, number tiles, steps) and pictures of its own, so a screenshot sits
+ * beside the text it shows (src/lib/project-page.ts). Otherwise it is the
+ * entry's MDX body; and an entry with neither falls back to its summary, so a
+ * new project is never a blank page.
  */
 import { render, type CollectionEntry } from 'astro:content';
-import sharp from 'sharp';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import LesionRule from '../../components/ornament/LesionRule.astro';
 import Fact from '../../components/projects/Fact.astro';
+import Pictures from '../../components/projects/Pictures.astro';
+import { measure, sections as sectionsOf } from '../../lib/project-page';
 import { getProjects, projectBrief, projectTeaser, projectVideo } from '../../lib/collections';
 import { fillFacts } from '../../lib/facts.mjs';
 import { AUTHOR } from '../../consts';
@@ -36,17 +43,8 @@ const teaser = projectTeaser(entry);
 const video = projectVideo(entry);
 const { Content } = await render(entry);
 const hasBody = Boolean(entry.body?.trim());
-// Each picture's size, read from the file: it sets width and height, so the
-// page does not jump as pictures load, and its shape decides its place in a
-// row. One half again as wide as it is tall (a cover, a diagram) is wide.
-const gallery = await Promise.all(
-  (d.gallery ?? []).map(async (g) => {
-    const { width = 1, height = 1 } = await sharp(`public${g.src}`).metadata().catch(() => {
-      throw new Error(`Project "${entry.id}": picture ${g.src} is not in public/. Upload it again in /admin.`);
-    });
-    return { ...g, width, height, r: width / height, wide: width >= 1.5 * height };
-  }),
-);
+const gallery = await measure(entry.id, d.gallery);
+const sections = await sectionsOf(entry.id, d.sections);
 const pad = (x: number) => String(x).padStart(2, '0');
 ---
 <BaseLayout title={`${name} — ${AUTHOR}`} description={teaser} folio="P" type="article">
@@ -63,11 +61,18 @@ const pad = (x: number) => String(x).padStart(2, '0');
           {d.link && d.link !== video && (
             <a class="pj-btn" href={d.link}>{d.linkLabel ?? 'Open'}<span aria-hidden="true"> →</span></a>
           )}
+          {d.link && d.link !== video && d.linkNote && <span class="pj-note">{d.linkNote}</span>}
           {video && <a class="pj-btn" href="#demo">Watch the demo<span aria-hidden="true"> ↓</span></a>}
           {d.repo && <a class="pj-src" href={d.repo} rel="noopener">Source code</a>}
         </p>
       )}
     </header>
+
+    {d.facts && d.facts.length > 0 && (
+      <dl class="pj-facts" data-reveal>
+        {d.facts.map((f) => <div><dt>{f.label}</dt><dd>{f.value}</dd></div>)}
+      </dl>
+    )}
 
     {video && (
       <figure class="pj-demo" id="demo" data-reveal>
@@ -79,21 +84,54 @@ const pad = (x: number) => String(x).padStart(2, '0');
     )}
 
     {gallery.length > 0 && (
-      <div class="pj-gallery" data-reveal>
-        {gallery.map((g) => (
-          <figure class:list={['pj-shot', { 'pj-shot--wide': g.wide }]} style={`--r: ${g.r.toFixed(3)}`}>
-            <a href={g.src}>
-              <img src={g.src} alt={g.alt ?? g.caption} width={g.width} height={g.height} loading="lazy" decoding="async" />
-            </a>
-            <figcaption>{g.caption}</figcaption>
-          </figure>
-        ))}
+      <div class="pj-gallery">
+        <Pictures items={gallery} />
       </div>
     )}
 
-    <div class="prose pj-body">
-      {hasBody ? <Content components={{ Fact }} /> : <p>{fillFacts(d.summary)}</p>}
-    </div>
+    {sections.length > 0 ? (
+      <div class="pj-secs">
+        {sections.map((s, i) => (
+          <section class={`pj-sec pj-sec--${s.style}`} aria-labelledby={s.id} data-reveal>
+            <h2 class="pj-sec-h" id={s.id}>
+              <span class="pj-sec-n" aria-hidden="true">{pad(i + 1)}</span>
+              {s.heading}
+            </h2>
+            {s.blocks.map((b) =>
+              b.kind === 'html' ? (
+                <div class="prose pj-prose" set:html={b.html} />
+              ) : s.style === 'stats' ? (
+                <ul class="pj-stats">
+                  {b.items.map((it) => <li><strong>{it.title}</strong><span set:html={it.body} /></li>)}
+                </ul>
+              ) : (
+                <Fragment>
+                  {s.style === 'steps' ? (
+                    <ol class="pj-cards pj-steps">
+                      {b.items.map((it) => <li>{it.title && <h3>{it.title}</h3>}<p set:html={it.body} /></li>)}
+                    </ol>
+                  ) : (
+                    <ul class="pj-cards">
+                      {b.items.map((it) => <li>{it.title && <h3>{it.title}</h3>}<p set:html={it.body} /></li>)}
+                    </ul>
+                  )}
+                </Fragment>
+              ),
+            )}
+            {s.columns.length > 0 && (
+              <div class="pj-cols">{s.columns.map((c) => <div class="prose pj-col" set:html={c} />)}</div>
+            )}
+            {s.pictures.length > 0 && <Pictures items={s.pictures} />}
+          </section>
+        ))}
+      </div>
+    ) : (
+      <div class="prose pj-body">
+        {hasBody ? <Content components={{ Fact }} /> : <p>{fillFacts(d.summary)}</p>}
+      </div>
+    )}
+
+    {d.finePrint && <p class="pj-fine">{d.finePrint}</p>}
 
     <LesionRule />
 
@@ -167,44 +205,142 @@ const pad = (x: number) => String(x).padStart(2, '0');
   }
   .pj-src:hover { color: var(--fundus); border-bottom-color: var(--fundus); }
 
-  /* Pictures share rows at one height. Each starts as wide as it is at 15rem
-     tall (--r is its width over its height), and a row's spare width goes to
-     its pictures in proportion, so a desktop screen beside a phone screen ends
-     level with it. A wide picture has a row to itself. None grows past 28rem
-     tall, so one left alone in a row keeps its size instead of filling the
-     width. Each opens full size, for reading a screen's small type. */
-  .pj-gallery {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: 1.6rem 1.1rem;
-    max-width: 60rem;
-    margin: 0 0 2.8rem;
-  }
-  .pj-shot {
-    flex: var(--r) 1 calc(var(--r) * 15rem);
-    max-width: calc(var(--r) * 28rem);
-    min-width: 0;
-    margin: 0;
-  }
-  .pj-shot--wide { flex-basis: 100%; max-width: none; }
-  .pj-shot img {
-    display: block;
-    width: 100%;
-    height: auto;
-    background: var(--paper-raised);
-    border: var(--rule) solid color-mix(in srgb, var(--brass) 40%, transparent);
-  }
-  .pj-shot a:hover img, .pj-shot a:focus-visible img { border-color: var(--brass); }
-  .pj-shot figcaption {
-    margin-top: 0.55rem;
-    font-size: var(--t-sm);
-    line-height: 1.4;
+  .pj-note {
+    font-family: var(--font-mono);
+    font-size: var(--t-xs);
+    letter-spacing: 0.06em;
     color: var(--ink-soft);
   }
-  @media (max-width: 40rem) {
-    .pj-gallery { gap: 1.2rem 0.8rem; }
-    .pj-shot:not(.pj-shot--wide) { max-width: calc(var(--r) * 20rem); }
+
+  /* The facts: who did what, when, with what. Labels in the kicker's voice. */
+  .pj-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    gap: 1.2rem 2.2rem;
+    max-width: 60rem;
+    margin: 0 0 2.8rem;
+    padding-top: 1.2rem;
+    border-top: var(--rule) solid color-mix(in srgb, var(--brass) 55%, transparent);
+  }
+  .pj-facts dt {
+    font-family: var(--font-mono);
+    font-size: var(--t-xs);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--brass-text);
+  }
+  .pj-facts dd { margin: 0.4rem 0 0; font-size: var(--t-base); line-height: 1.5; }
+
+  .pj-gallery { margin: 0 0 1rem; }
+
+  /* A case study's sections: each opens with its number and a rule, as the
+     plates of a book do, and lays out its lists by the section's style. */
+  .pj-secs {
+    display: grid;
+    gap: clamp(3.5rem, 8vw, 5.5rem);
+    margin: clamp(3rem, 7vw, 4.5rem) 0 4rem;
+  }
+  .pj-sec { display: grid; gap: 1.5rem; min-width: 0; }
+  .pj-sec-h {
+    font-size: var(--t-xl);
+    line-height: 1.15;
+    max-width: 60rem;
+    margin: 0;
+    padding-top: 1.1rem;
+    border-top: var(--rule) solid color-mix(in srgb, var(--brass) 55%, transparent);
+  }
+  .pj-sec-n {
+    display: block;
+    margin-bottom: 0.55rem;
+    font-family: var(--font-mono);
+    font-size: var(--t-xs);
+    letter-spacing: 0.2em;
+    color: var(--brass-text);
+  }
+  .pj-prose { max-width: var(--measure); }
+  .pj-prose > :global(:first-child), .pj-col > :global(:first-child) { margin-top: 0; }
+  .pj-prose > :global(:last-child), .pj-col > :global(:last-child) { margin-bottom: 0; }
+
+  .pj-cards {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    gap: 1.8rem 2.4rem;
+    max-width: 60rem;
+  }
+  .pj-cards li {
+    padding-top: 0.95rem;
+    border-top: var(--rule) solid color-mix(in srgb, var(--brass) 45%, transparent);
+  }
+  .pj-cards h3 {
+    font-family: var(--font-display);
+    font-size: var(--t-md);
+    font-weight: 500;
+    line-height: 1.25;
+    margin: 0 0 0.4rem;
+  }
+  .pj-cards p { margin: 0; font-size: var(--t-base); line-height: 1.6; color: var(--ink-soft); }
+
+  /* Steps: the same cards, numbered, on a heavier rule in the accent. */
+  .pj-steps { counter-reset: step; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 1.4rem 1.6rem; }
+  .pj-steps li { counter-increment: step; border-top: 2px solid var(--fundus); }
+  .pj-steps li::before {
+    content: counter(step, decimal-leading-zero);
+    display: block;
+    margin-bottom: 0.35rem;
+    font-family: var(--font-mono);
+    font-size: var(--t-xs);
+    letter-spacing: 0.12em;
+    color: var(--brass-text);
+  }
+
+  .pj-cols {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    gap: 2rem 3.2rem;
+    max-width: 60rem;
+  }
+  .pj-col :global(h3) { margin-top: 0; }
+
+  /* Number tiles: the figure large, what it counts beneath. */
+  .pj-stats {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.5rem), 1fr));
+    gap: 1rem;
+    max-width: 60rem;
+  }
+  .pj-stats li {
+    display: grid;
+    align-content: start;
+    gap: 0.45rem;
+    padding: 1.15rem 1.2rem 1.25rem;
+    background: var(--paper-raised);
+    border: var(--rule) solid color-mix(in srgb, var(--brass) 45%, transparent);
+  }
+  .pj-stats strong {
+    font-family: var(--font-display);
+    font-size: var(--t-xl);
+    font-weight: 500;
+    line-height: 1;
+    font-variant-numeric: lining-nums tabular-nums;
+    color: var(--fundus);
+  }
+  .pj-stats span { font-size: var(--t-sm); line-height: 1.4; color: var(--ink-soft); }
+  .pj-sec--stats .pj-prose { font-size: var(--t-sm); color: var(--ink-soft); }
+
+  .pj-fine {
+    max-width: var(--measure);
+    margin: 0 0 2.5rem;
+    padding-top: 1rem;
+    border-top: var(--rule) solid color-mix(in srgb, var(--brass) 35%, transparent);
+    font-size: var(--t-sm);
+    line-height: 1.55;
+    color: var(--ink-soft);
   }
 
   .pj-demo { max-width: 52rem; margin: 0 0 2.8rem; scroll-margin-top: 5rem; }

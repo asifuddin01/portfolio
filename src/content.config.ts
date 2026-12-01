@@ -1125,6 +1125,18 @@ const education = defineCollection({
   }),
 });
 
+/**
+ * A picture on a project's page. `srcDark` is the same picture for the dark
+ * theme, when there is one, such as a diagram redrawn on dark paper; the page
+ * shows whichever matches the reader's theme.
+ */
+const projectPicture = z.object({
+  src: z.string().startsWith('/uploads/'),
+  srcDark: z.string().startsWith('/uploads/').optional(),
+  caption: z.string(),
+  alt: z.string().optional(),
+});
+
 /** Engineering work, shown in the Appendix and on the CV. */
 const projects = defineCollection({
   loader: glob({ pattern: '**/*.mdx', base: './src/content/projects' }),
@@ -1171,9 +1183,29 @@ const projects = defineCollection({
      * wide one (a cover, a diagram) has a row to itself; the page reads each
      * picture's shape from the file, so there is nothing to set.
      */
-    gallery: z
-      .array(z.object({ src: z.string().startsWith('/uploads/'), caption: z.string(), alt: z.string().optional() }))
+    gallery: z.array(projectPicture).optional(),
+    /** A short note beside the link's button, e.g. "accounts by invitation". */
+    linkNote: z.string().optional(),
+    /** A few facts under the title, label and value: Role, Timeline, Stack, Hosting. */
+    facts: z.array(z.object({ label: z.string(), value: z.string() })).optional(),
+    /**
+     * The page as a case study, section by section, in place of the body. Each
+     * section has a heading, Markdown text, a style that decides how its lists
+     * are laid out (src/lib/project-page.ts says how), and pictures of its own
+     * shown after the text, so a screenshot sits beside what it illustrates.
+     */
+    sections: z
+      .array(
+        z.object({
+          heading: z.string(),
+          style: z.enum(['prose', 'cards', 'columns', 'stats', 'steps']).default('prose'),
+          text: z.string().default(''),
+          pictures: z.array(projectPicture).optional(),
+        }),
+      )
       .optional(),
+    /** Small print at the end of the page: a trademark notice, a disclaimer. */
+    finePrint: z.string().optional(),
     /**
      * Whether this belongs in "Systems that run" on the frontispiece.
      *
