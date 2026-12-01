@@ -215,7 +215,7 @@ const pad = (x: number) => String(x).padStart(2, '0');
   /* The facts: who did what, when, with what. Labels in the kicker's voice. */
   .pj-facts {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
     gap: 1.2rem 2.2rem;
     max-width: 60rem;
     margin: 0 0 2.8rem;
@@ -235,12 +235,16 @@ const pad = (x: number) => String(x).padStart(2, '0');
 
   /* A case study's sections: each opens with its number and a rule, as the
      plates of a book do, and lays out its lists by the section's style. */
+  /* minmax(0, 1fr), not the implicit auto column: a grid column is at least
+     as wide as its widest content's minimum, and a card grid works out three
+     columns, 60rem, before it knows the page is a phone's 375px. */
   .pj-secs {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: clamp(3.5rem, 8vw, 5.5rem);
     margin: clamp(3rem, 7vw, 4.5rem) 0 4rem;
   }
-  .pj-sec { display: grid; gap: 1.5rem; min-width: 0; }
+  .pj-sec { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; min-width: 0; }
   .pj-sec-h {
     font-size: var(--t-xl);
     line-height: 1.15;
@@ -284,7 +288,7 @@ const pad = (x: number) => String(x).padStart(2, '0');
   .pj-cards p { margin: 0; font-size: var(--t-base); line-height: 1.6; color: var(--ink-soft); }
 
   /* Steps: the same cards, numbered, on a heavier rule in the accent. */
-  .pj-steps { counter-reset: step; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 1.4rem 1.6rem; }
+  .pj-steps { counter-reset: step; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 1.4rem 1.6rem; }
   .pj-steps li { counter-increment: step; border-top: 2px solid var(--fundus); }
   .pj-steps li::before {
     content: counter(step, decimal-leading-zero);
@@ -332,6 +336,12 @@ const pad = (x: number) => String(x).padStart(2, '0');
   }
   .pj-stats span { font-size: var(--t-sm); line-height: 1.4; color: var(--ink-soft); }
   .pj-sec--stats .pj-prose { font-size: var(--t-sm); color: var(--ink-soft); }
+  /* Two tiles abreast on a phone: a figure is short, and eight in a single
+     column would read as a list. */
+  @media (max-width: 40rem) {
+    .pj-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.7rem; }
+    .pj-stats li { padding: 0.95rem 1rem 1.05rem; }
+  }
 
   .pj-fine {
     max-width: var(--measure);
