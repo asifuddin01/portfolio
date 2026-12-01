@@ -37,13 +37,14 @@ const video = projectVideo(entry);
 const { Content } = await render(entry);
 const hasBody = Boolean(entry.body?.trim());
 // Each picture's size, read from the file: it sets width and height, so the
-// page does not jump as pictures load, and says whether one is wide.
+// page does not jump as pictures load, and its shape decides its place in a
+// row. One half again as wide as it is tall (a cover, a diagram) is wide.
 const gallery = await Promise.all(
   (d.gallery ?? []).map(async (g) => {
-    const { width, height } = await sharp(`public${g.src}`).metadata().catch(() => {
+    const { width = 1, height = 1 } = await sharp(`public${g.src}`).metadata().catch(() => {
       throw new Error(`Project "${entry.id}": picture ${g.src} is not in public/. Upload it again in /admin.`);
     });
-    return { ...g, width, height, wide: (width ?? 1) > (height ?? 0) };
+    return { ...g, width, height, r: width / height, wide: width >= 1.5 * height };
   }),
 );
 const pad = (x: number) => String(x).padStart(2, '0');
@@ -80,7 +81,7 @@ const pad = (x: number) => String(x).padStart(2, '0');
     {gallery.length > 0 && (
       <div class="pj-gallery" data-reveal>
         {gallery.map((g) => (
-          <figure class:list={['pj-shot', { 'pj-shot--wide': g.wide }]}>
+          <figure class:list={['pj-shot', { 'pj-shot--wide': g.wide }]} style={`--r: ${g.r.toFixed(3)}`}>
             <a href={g.src}>
               <img src={g.src} alt={g.alt ?? g.caption} width={g.width} height={g.height} loading="lazy" decoding="async" />
             </a>
@@ -166,17 +167,27 @@ const pad = (x: number) => String(x).padStart(2, '0');
   }
   .pj-src:hover { color: var(--fundus); border-bottom-color: var(--fundus); }
 
-  /* Wide pictures span the row; tall ones, phone screens, four abreast and
-     two on a phone. Each opens full size, for reading a screen's small type. */
+  /* Pictures share rows at one height. Each starts as wide as it is at 15rem
+     tall (--r is its width over its height), and a row's spare width goes to
+     its pictures in proportion, so a desktop screen beside a phone screen ends
+     level with it. A wide picture has a row to itself. None grows past 28rem
+     tall, so one left alone in a row keeps its size instead of filling the
+     width. Each opens full size, for reading a screen's small type. */
   .pj-gallery {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
     gap: 1.6rem 1.1rem;
     max-width: 60rem;
     margin: 0 0 2.8rem;
   }
-  .pj-shot { margin: 0; }
-  .pj-shot--wide { grid-column: 1 / -1; }
+  .pj-shot {
+    flex: var(--r) 1 calc(var(--r) * 15rem);
+    max-width: calc(var(--r) * 28rem);
+    min-width: 0;
+    margin: 0;
+  }
+  .pj-shot--wide { flex-basis: 100%; max-width: none; }
   .pj-shot img {
     display: block;
     width: 100%;
@@ -192,7 +203,8 @@ const pad = (x: number) => String(x).padStart(2, '0');
     color: var(--ink-soft);
   }
   @media (max-width: 40rem) {
-    .pj-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem 0.8rem; }
+    .pj-gallery { gap: 1.2rem 0.8rem; }
+    .pj-shot:not(.pj-shot--wide) { max-width: calc(var(--r) * 20rem); }
   }
 
   .pj-demo { max-width: 52rem; margin: 0 0 2.8rem; scroll-margin-top: 5rem; }

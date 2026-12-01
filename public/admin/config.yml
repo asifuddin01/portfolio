@@ -2345,8 +2345,8 @@ collections:
         summary: "{{fields.caption}}"
         hint: >-
           Shown on the project's page in this order, e.g. a cover, then its
-          screens. Wide pictures take the full width; tall ones such as phone
-          screens sit side by side. WebP or PNG.
+          screens. Pictures sit side by side in rows of one height; a wide one,
+          such as a cover or a diagram, has a row to itself. WebP, PNG or SVG.
         fields:
           - { label: Picture, name: src, widget: image }
           - { label: Caption, name: caption, widget: string, hint: "One line under the picture." }

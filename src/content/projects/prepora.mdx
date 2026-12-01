@@ -1,0 +1,109 @@
+---
+section: other
+order: 10
+system: false
+title: "Prepora — exam prep for the GRE, IELTS and AI/ML interviews that marks practice only against verified answers"
+teaser: "A self-study site for the GRE, IELTS and AI/ML engineering interviews, live since 1 December 2026, with accounts by invitation. One rule shapes it: practice is marked only against an answer that has passed two independent checks, each written to a ledger. 676 verified GRE questions and 137 IELTS, more than 1,700 automated tests, and $0 a month to host."
+summary: "Prepora is a self-study site for the GRE, IELTS and AI/ML engineering interviews, live at prepora.asifuddin.com since 1 December 2026, with accounts by invitation. Its one rule: practice is marked only against an answer that has passed two independent checks agreeing on the item's current version, each recorded in a ledger. A check is code that computes the answer, a blind solve by a separate agent, a verbatim quote from the passage, the publisher's own key, or my spot-check of a sample. When checks disagree a fresh one runs, and if they still disagree the item is held back and reported; editing an item resets it, and unverified items are never marked. Around that rule sit a syllabus for each exam with concept notes, worked examples and cheat sheets; practice marked at once with a worked explanation; timed mock tests; a mistakes notebook that comes back as re-tests; a 1,000-word GRE vocabulary and an IELTS list on spaced review with Bengali glosses; whole IELTS reading and listening tests; writing and speaking studios; and Python exercises that run in the browser through Pyodide, in an isolated frame on its own origin. It is a Django 6.1 and PostgreSQL 18 application with TypeScript for the interactive parts, behind HTTPS with HSTS, a strict Content Security Policy and login lockout, with e-mails and addresses stored only as keyed hashes and two database roles. Every page type is checked against WCAG 2.2 AA in both themes, more than 1,700 automated tests cover it, and it is hosted for $0 a month on Render, Neon and Cloudflare. I was the product owner: the goals, the specification, every product and licensing decision, and the content review. Claude Code wrote the code and the first drafts of the content within those rules."
+cvSummary: "Self-study site for the GRE, IELTS and AI/ML interviews, live at prepora.asifuddin.com (Python 3.14, Django 6.1, PostgreSQL 18, TypeScript, Pyodide; Render, Neon and Cloudflare at $0 a month). Practice is marked only against answers with two independent checks recorded in a ledger: computed by code, solved blind by a separate agent, quoted from the passage, the publisher's key, or a spot-check; 676 verified GRE and 137 IELTS questions. Login lockout, keyed-hash identifiers, two database roles, Python run in the browser on an isolated origin; WCAG 2.2 AA checked with axe-core; 1,700+ tests. Product owner: specification and every product and licensing decision, with the code written by Claude Code."
+link: "https://prepora.asifuddin.com"
+linkLabel: "Visit the site"
+gallery:
+  - src: "/uploads/prepora/learn-gre.webp"
+    caption: "The GRE syllabus: each chapter with its topics, lessons and study time."
+    alt: "Prepora's GRE syllabus page in the light theme: a reading-progress card and the GRE Quantitative chapters Arithmetic, Algebra, Word problems, Geometry and Data analysis, each with its topics, lessons and study time."
+  - src: "/uploads/prepora/practice-marked.webp"
+    caption: "A verified question, marked with its worked explanation."
+    alt: "A GRE Quantitative Comparison question in the dark theme, with x = -4, Quantity A |x| + x and Quantity B |x + x|, answer B chosen and marked Correct with a three-step explanation."
+  - src: "/uploads/prepora/formula-sheet.webp"
+    caption: "The GRE Quant cheat sheet. Every line is checked by code."
+    alt: "The GRE Quant formula sheet, a list of number and arithmetic rules, with the note that every point was checked by code on 20 November 2026."
+  - src: "/uploads/prepora/vocabulary-word.webp"
+    caption: "A word page: Prepora's verified entry first; the dictionary senses and the Bengali gloss say they are not yet verified."
+    alt: "The vocabulary page for bridle: Prepora's verified entry with two example sentences, then dictionary senses and the Bengali gloss, each labelled not yet verified."
+  - src: "/uploads/prepora/ielts-lesson.webp"
+    caption: "An IELTS Writing lesson. Format facts are checked by code; examples are labelled unofficial."
+    alt: "An IELTS Writing Task 2 lesson, Agree or disagree, with sections The question and How to answer, and a note that its format facts were checked by code and its examples are unofficial."
+  - src: "/uploads/prepora/verification.svg"
+    caption: "From written item to marked question. The method names are the ledger's own."
+    alt: "A flow diagram. A written item in a versioned pack is validated against its schema and licence, then checked by any of five methods: CALC, code computes the answer exactly; BLIND_SOLVE, another agent solves it with no key; EVIDENCE, a verbatim quote in the passage; SRC_KEY, the publisher's own answer key; HUMAN, a spot-check of a sample. Each check goes to a ledger by version. Two agreeing signals make the item Verified and marked in practice; a disagreeing check makes it Disputed, held back and reported."
+  - src: "/uploads/prepora/architecture.svg"
+    caption: "Free tiers in Singapore. The address is a CNAME on Cloudflare's DNS; the code runner has its own origin."
+    alt: "A hosting diagram. The learner's browser reaches prepora.asifuddin.com, a Django 6.1 web service on Render's free plan in Singapore, which reads Neon Postgres 18, also on a free plan in Singapore, through an app role. The page embeds a Pyodide runner on Cloudflare Pages, in an isolated frame on its own origin, so Python runs in the browser. The owner's Mac holds the content packs, the ledger, private files and the OCR of the owner's books, imports through an owner role, and backs up to an external drive."
+---
+
+## Why I built it
+
+Free GRE and IELTS material is scattered across dozens of sites, and the answer keys that come with it can't always be trusted. A wrong key teaches the wrong thing, and the learner can't tell. I wanted one calm place that tells me what to study next, explains every answer, and never marks me against a key nobody has checked. It also had to suit long evenings of study: easy on the eyes, readable at any text size, and with Bengali glosses beside the English vocabulary.
+
+## What it does
+
+- **Learn:** a syllabus for each exam, topic by topic, with concept notes, worked examples and cheat sheets.
+- **Practice:** sessions drawn from the bank, marked at once with a worked explanation, and an on-screen calculator for GRE Quant.
+- **Mock tests:** timed sections in the exam's format, with results by question type.
+- **Mistakes:** every wrong answer goes into a notebook and comes back later as a re-test.
+- **Vocabulary:** a 1,000-word GRE list and an IELTS list, reviewed just before you would forget, with Bengali glosses.
+- **Reading and Listening:** whole IELTS passages and recordings, timed or with feedback after each question.
+- **Writing and Speaking:** write to a task with a live word count and review it against the criteria; answer a prompt with its timers and play the recording back.
+- **Library:** 250 catalogued resources, official ones first, linked rather than copied.
+- **Upload centre:** on my own Mac, my books go in and their questions come out through OCR, checked before use.
+- **AI/ML track:** interview questions and Python exercises that run in the browser. Its content is still being written.
+
+## An answer is only marked once it is verified
+
+Every question lives in a versioned pack. Before it counts, it needs two independent signals that agree on its current version, and each check is written to a ledger:
+
+- **CALC:** code computes the answer exactly. Original maths items always need one.
+- **BLIND_SOLVE:** a separate agent solves the item without the key.
+- **EVIDENCE:** a verbatim quote from the passage or transcript. Reading and listening items always need one.
+- **SRC_KEY:** the publisher's own answer key.
+- **HUMAN:** my spot-check of a sample.
+
+When two checks disagree, a fresh check runs. If they still disagree, the item is held back and reported to me. Editing an item resets it. Unverified items can still be practised, but they are never marked.
+
+## How it runs
+
+The app is a Django monolith with small TypeScript islands for the interactive parts: the calculator, the timers, the code editor and recording. Python exercises run in the learner's browser through Pyodide, inside a cross-origin isolated frame on its own origin, so no code ever runs on the server and a runaway loop can be interrupted.
+
+Everything runs on free tiers in Singapore: the web service on Render, PostgreSQL on Neon, and DNS and the code runner on Cloudflare. The hosted database holds only the committed content and the online accounts' progress, 96 MB of its free 500 MB, and a budget check warns at 50% and 80%.
+
+## Security and privacy
+
+- HTTPS with HSTS, a strict Content Security Policy, and framing blocked.
+- Login lockout after 5 failures for an account or 20 from an address in 15 minutes. E-mails and addresses are stored only as keyed hashes.
+- The visitor's address comes from Cloudflare's header, and Cloudflare refuses a request that forges it.
+- Accounts are created by the owner; public sign-up and password e-mails are off.
+- Two database roles: the web app reads the 40 content tables and writes only learner data.
+- Private study files, uploads and their OCR never leave my Mac.
+
+## Accessibility and comfort
+
+- Every page type is checked with axe-core against WCAG 2.2 AA, in both themes.
+- An e-ink palette: cream paper and forest-green ink by day, deep forest by night, never pure black or white.
+- A text-size control from 75% to 200% that every page follows.
+- Tap targets of at least 24 px, keyboard reach, and a visible focus ring on every control.
+
+## By the numbers
+
+On 1 December 2026:
+
+| Measure | Count |
+|---|---|
+| Verified GRE questions | 676 |
+| Verified IELTS questions | 137 |
+| Lessons written | 202 of 820 planned |
+| Words in the GRE list | 1,000 |
+| Entries in the open-source lexicon | 76,980 |
+| Catalogued resources | 250 |
+| Automated tests | more than 1,700 |
+| Hosting | \$0 a month |
+
+## How it was built
+
+A written specification set the scope, and an implementation plan broke it into 222 tasks, done strictly one at a time; 162 are finished. Claude Code, Anthropic's AI coding agent, wrote the code and the first drafts of the content inside those rules. I set the goals, made every product, licensing and hosting decision, and reviewed samples of the content. Each task went the same way: a plan, the build with its tests, a full check, an independent audit for content and privacy work, then the evidence and one commit.
+
+## Built with
+
+Python 3.14, Django 6.1, PostgreSQL 18, TypeScript and Pyodide, on Render, Neon and Cloudflare. It is live at [prepora.asifuddin.com](https://prepora.asifuddin.com), with accounts by invitation.
+
+GRE is a registered trademark of ETS. IELTS is jointly owned by the British Council, IDP: IELTS Australia and Cambridge University Press & Assessment. Prepora is independent, and not affiliated with or endorsed by them.

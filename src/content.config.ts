@@ -1167,9 +1167,9 @@ const projects = defineCollection({
     /**
      * Pictures shown on the project's page, in this order: a cover, its
      * screens, the thing in use. Uploaded in /admin, so each `src` is a path
-     * under /uploads. A wide picture takes the whole width and tall ones, such
-     * as phone screens, sit side by side; the page reads which is which from
-     * the file, so there is nothing to set.
+     * under /uploads. Pictures sit side by side in rows of one height, and a
+     * wide one (a cover, a diagram) has a row to itself; the page reads each
+     * picture's shape from the file, so there is nothing to set.
      */
     gallery: z
       .array(z.object({ src: z.string().startsWith('/uploads/'), caption: z.string(), alt: z.string().optional() }))
