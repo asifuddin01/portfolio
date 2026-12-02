@@ -15,6 +15,7 @@ import { render, type CollectionEntry } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import LesionRule from '../../components/ornament/LesionRule.astro';
 import Fact from '../../components/projects/Fact.astro';
+import Chart from '../../components/projects/Chart.astro';
 import Pictures from '../../components/projects/Pictures.astro';
 import { measure, sections as sectionsOf } from '../../lib/project-page';
 import { getProjects, projectBrief, projectTeaser, projectVideo } from '../../lib/collections';
@@ -47,7 +48,7 @@ const gallery = await measure(entry.id, d.gallery);
 const sections = await sectionsOf(entry.id, d.sections);
 const pad = (x: number) => String(x).padStart(2, '0');
 ---
-<BaseLayout title={`${name} — ${AUTHOR}`} description={teaser} folio="P" type="article">
+<BaseLayout title={`${name} — ${AUTHOR}`} description={teaser} image={d.social} folio="P" type="article">
   <article class="codex pj">
     <header class="pj-head">
       <p class="pj-kicker" data-reveal>
@@ -70,7 +71,12 @@ const pad = (x: number) => String(x).padStart(2, '0');
 
     {d.facts && d.facts.length > 0 && (
       <dl class="pj-facts" data-reveal>
-        {d.facts.map((f) => <div><dt>{f.label}</dt><dd>{f.value}</dd></div>)}
+        {d.facts.map((f) => (
+          <div>
+            <dt>{f.label}</dt>
+            <dd>{f.href ? <a class="pj-fact-a" href={f.href} rel="noopener">{f.value}</a> : f.value}</dd>
+          </div>
+        ))}
       </dl>
     )}
 
@@ -86,6 +92,12 @@ const pad = (x: number) => String(x).padStart(2, '0');
     {gallery.length > 0 && (
       <div class="pj-gallery">
         <Pictures items={gallery} />
+      </div>
+    )}
+
+    {d.chart && (
+      <div class="pj-gallery" data-reveal>
+        <Chart chart={d.chart} />
       </div>
     )}
 
@@ -121,6 +133,7 @@ const pad = (x: number) => String(x).padStart(2, '0');
             {s.columns.length > 0 && (
               <div class="pj-cols">{s.columns.map((c) => <div class="prose pj-col" set:html={c} />)}</div>
             )}
+            {s.chart && <Chart chart={s.chart} />}
             {s.pictures.length > 0 && <Pictures items={s.pictures} />}
           </section>
         ))}
@@ -230,6 +243,13 @@ const pad = (x: number) => String(x).padStart(2, '0');
     color: var(--brass-text);
   }
   .pj-facts dd { margin: 0.4rem 0 0; font-size: var(--t-base); line-height: 1.5; }
+  .pj-fact-a {
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--brass) 70%, transparent);
+    text-underline-offset: 0.18em;
+  }
+  .pj-fact-a:hover { color: var(--fundus); }
 
   .pj-gallery { margin: 0 0 1rem; }
 
@@ -261,7 +281,15 @@ const pad = (x: number) => String(x).padStart(2, '0');
     letter-spacing: 0.2em;
     color: var(--brass-text);
   }
-  .pj-prose { max-width: var(--measure); }
+  /* The text keeps the reading measure; a table may use the page's width, and
+     its numbers stay on one line. On a phone a table scrolls inside itself. */
+  .pj-prose { max-width: 60rem; }
+  .pj-prose > :global(:not(table)) { max-width: var(--measure); }
+  .pj-prose > :global(table) { margin-block: 1.4em; }
+  .pj-prose > :global(table td:not(:first-child)) { white-space: nowrap; }
+  @media (max-width: 640px) {
+    .pj-prose > :global(table) { display: block; overflow-x: auto; }
+  }
   .pj-prose > :global(:first-child), .pj-col > :global(:first-child) { margin-top: 0; }
   .pj-prose > :global(:last-child), .pj-col > :global(:last-child) { margin-bottom: 0; }
 

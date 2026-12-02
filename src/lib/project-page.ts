@@ -49,6 +49,38 @@ export function measure(owner: string, pictures: Picture[] = []): Promise<Measur
   );
 }
 
+/**
+ * A chart drawn by the page (src/components/projects/Chart.astro). In a
+ * "dumbbell", value, lo and hi are the first score and its interval, value2,
+ * lo2 and hi2 the second's. In a "forest", value, lo and hi are a difference
+ * and its interval, lo2 and hi2 a second, fainter interval, and note is
+ * printed under the difference.
+ */
+export interface ChartRow {
+  label: string;
+  value: number;
+  lo: number;
+  hi: number;
+  value2?: number;
+  lo2?: number;
+  hi2?: number;
+  note?: string;
+}
+export interface ChartSpec {
+  kind: 'dumbbell' | 'forest';
+  /** What the chart shows, for people who cannot see it. */
+  title: string;
+  caption: string;
+  axis: string;
+  min: number;
+  max: number;
+  ticks: number[];
+  /** Names of the two series: the first score and the second (dumbbell), or the difference's interval and the second one (forest). */
+  series: string[];
+  reference?: { at: number; label: string };
+  rows: ChartRow[];
+}
+
 export type Style = 'prose' | 'cards' | 'columns' | 'stats' | 'steps';
 export interface Item {
   title: string;
@@ -63,6 +95,7 @@ export interface SectionView {
   /** For "columns": each ### subsection's HTML, heading included. */
   columns: string[];
   pictures: Measured[];
+  chart?: ChartSpec;
 }
 
 const html = (tokens: Token[], links: TokensList['links']) =>
@@ -82,7 +115,7 @@ const slugOf = (s: string) =>
 
 export async function sections(
   owner: string,
-  list: { heading: string; style: Style; text: string; pictures?: Picture[] }[] = [],
+  list: { heading: string; style: Style; text: string; pictures?: Picture[]; chart?: ChartSpec }[] = [],
 ): Promise<SectionView[]> {
   const seen = new Set<string>();
   return Promise.all(
@@ -123,7 +156,7 @@ export async function sections(
       }
       flush();
 
-      return { id, heading: s.heading, style: s.style, blocks, columns, pictures: await measure(owner, s.pictures) };
+      return { id, heading: s.heading, style: s.style, blocks, columns, pictures: await measure(owner, s.pictures), chart: s.chart };
     }),
   );
 }

@@ -1,0 +1,180 @@
+---
+section: ai-project
+order: 7
+system: false
+title: "DeltaAudit — what the metric hides: predicting unseen gene knockdowns"
+teaser: "A model can score well on a gene it has never seen by predicting what most knockdowns do. I built a pre-registered audit to separate that shared effect from what is specific to each gene, and to test whether a map of related genes helps because of its biology. Six registered comparisons, 1,070 held-out CRISPRi knockdowns, and the hypotheses tagged in git before any model was scored."
+summary: "DeltaAudit is a pre-registered, open audit of models that predict the expression change caused by knocking down a gene they have never seen. Many knockdowns of essential genes push cells in a similar direction, so a model that learns only that shared shift can score well on every new gene without knowing which gene was hit. The usual score, the correlation between predicted and measured change, rewards it: an average-effect baseline that knows nothing about the gene scores 0.40 on it and zero on the specific score, which subtracts the average effect from both sides first. Hypotheses, metrics, tests and decision rules were committed and tagged in git before any model was scored. Every knockdown is held out exactly once, in five folds whose training and test sets share no target gene, and leakage checks run before every fit. Without a graph, the same small network is indistinguishable from ridge regression; with a Gene Ontology graph it gains 0.218 [0.189, 0.246] on the specific score over the 406 knockdowns that every model can predict, and 0.332 over all 1,070; with the graph's gene labels shuffled, keeping its shape and removing its meaning, the gain is gone. The network itself is not essential: a plain average over a gene's graph neighbours was not distinguishable from it. The first hypothesis was not supported and the replication on a second, smaller dataset is fragile, and both are reported with the deviations. Built in Python with PyTorch, NumPy, SciPy, pandas, AnnData and NetworkX, with leakage checks, a lockfile and CI; released as v1.1.0, code under the MIT licence, archived on Zenodo."
+cvSummary: "Pre-registered audit of models that predict gene-knockdown effects (Perturb-seq, CRISPRi; 1,070 held-out knockdowns, 162,751 cells). Separates the shared shift from gene-specific skill, and tests whether a Gene Ontology graph helps because of its biology: the same network with no graph, the real graph, and one with its gene labels shuffled, with hypotheses and rules tagged in git before any model was scored and paired bootstrap over held-out knockdowns with Holm correction. The graph adds 0.218 [0.189, 0.246] to the specific score on the main 406 knockdowns (0.332 over all 1,070); shuffling the labels loses the gain; a plain neighbour average does as well. Python, PyTorch, pandas, AnnData, NetworkX; released v1.1.0 (MIT licence, Zenodo DOI)."
+link: "https://github.com/asifuddin01/DeltaAudit/blob/main/reports/writeup.md"
+linkLabel: "Read the write-up"
+repo: "https://github.com/asifuddin01/DeltaAudit"
+social: "/uploads/deltaaudit/social.png"
+facts:
+  - label: Data
+    value: "1,070 CRISPRi knockdowns, 162,751 cells"
+  - label: Release
+    value: "v1.1.0, December 2026"
+  - label: Code
+    value: "GitHub, MIT licence"
+    href: "https://github.com/asifuddin01/DeltaAudit"
+  - label: Archive
+    value: "Zenodo DOI"
+    href: "https://doi.org/10.5281/zenodo.24752503"
+chart:
+  kind: dumbbell
+  title: "Usual score and specific score for nine models on the 406 held-out knockdowns every model can predict"
+  caption: "Mean correlation between predicted and measured expression change over 406 held-out knockdowns (Replogle K562). Shaded bands are 95% intervals. The specific score subtracts the average effect from both sides first. The dashed line is the mean split-half noise ceiling for the specific score; it is conservative."
+  axis: "Mean correlation between predicted and measured expression change"
+  min: 0
+  max: 0.6
+  ticks: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
+  series: ["usual score (raw_r)", "specific score (pspec_r)"]
+  reference: { at: 0.518719, label: "noise ceiling, specific score (0.519)" }
+  rows:
+    - { label: "No change", value: 0.0, lo: 0.0, hi: 0.0, value2: 0.05497, lo2: 0.024381, hi2: 0.084673 }
+    - { label: "Average effect", value: 0.401486, lo: 0.383785, hi: 0.419222, value2: 0.0, lo2: 0.0, hi2: 0.0 }
+    - { label: "Ridge-linear", value: 0.443107, lo: 0.421621, hi: 0.464453, value2: 0.19132, lo2: 0.162002, hi2: 0.220614 }
+    - { label: "Ridge-linear + GO", value: 0.505182, lo: 0.481829, hi: 0.52847, value2: 0.423057, lo2: 0.394683, hi2: 0.45218 }
+    - { label: "GO-neighbour average", value: 0.55435, lo: 0.53044, hi: 0.578693, value2: 0.421346, lo2: 0.391691, hi2: 0.450944 }
+    - { label: "Network, no graph", value: 0.410713, lo: 0.389085, hi: 0.43278, value2: 0.188216, lo2: 0.161189, hi2: 0.215359 }
+    - { label: "Network + GO", value: 0.526546, lo: 0.500484, hi: 0.552324, value2: 0.40581, lo2: 0.375514, hi2: 0.435848 }
+    - { label: "Network + shuffled GO", value: 0.406137, lo: 0.387181, hi: 0.425443, value2: 0.093953, lo2: 0.073209, hi2: 0.115618 }
+    - { label: "Network + rewired GO", value: 0.42063, lo: 0.400251, hi: 0.44151, value2: 0.116897, lo2: 0.090647, hi2: 0.143186 }
+sections:
+  - heading: The question
+    style: prose
+    text: |-
+      Knock down one essential gene and a cell changes. Knock down another and it often changes in a similar direction. A model that learns only this shared shift can look accurate on every new gene without knowing which gene was hit. How much of a model's score is about the gene, and how much is the average?
+
+      That the usual metrics reward the average, and that simple baselines rival deep models, is already known (Ahlmann-Eltze, Huber and Anders 2025; Systema, Viñas Torné et al. 2025). I recomputed both from scratch, then asked a further question: if a model is given a graph of related genes, is it the biology in the graph that helps?
+  - heading: How I tested it
+    style: cards
+    text: |-
+      - **Held-out genes:** Every knockdown is tested exactly once, in 5 folds whose training and test sets share no target gene. Leakage checks run before every fit.
+      - **Rules fixed first:** Hypotheses, metrics, tests and decision rules were committed and tagged in git before any model was scored.
+      - **Matched networks:** The same small network runs with no graph, with a Gene Ontology (GO) graph, and with that graph after shuffling which gene is which. Shuffling keeps the shape and removes the meaning.
+      - **Honest units:** Tests compare models on held-out knockdowns, with a paired bootstrap (10,000 resamples) and Holm correction. Cells and genes are never the sample size.
+  - heading: The usual score rewards knowing only the average
+    style: prose
+    text: |-
+      The "average effect" baseline knows nothing about the gene, and it still correlates with the truth at 0.40. Its score on a knockdown is almost exactly that knockdown's similarity to the average (Spearman ρ = 0.998). Once the average is subtracted, its score is zero by definition.
+
+      I expected the average to come within 0.05 of the best learned model on the usual score. It did not. The best learned model beat it by 0.125 [0.105, 0.145], so that hypothesis was not supported.
+    pictures:
+      - src: "/uploads/deltaaudit/diagnosed-failure.webp"
+        caption: "Each point is one held-out knockdown. The marked gene, IGBP1, was picked by a fixed rule: the best learned model has a high usual score there (0.67) and almost no specific score (0.001)."
+        alt: "Scatter plot. Each point is a knockdown. The average-effect baseline's score rises in an almost straight line with the knockdown's similarity to the mean effect."
+  - heading: The graph helps because of its biology
+    style: prose
+    text: |-
+      Without a graph, the network is indistinguishable from ridge regression. With the GO graph it improves clearly. With the shuffled graph the gain disappears.
+
+      | Registered comparison | Score | Main set: 406 knockdowns | All 1,070 knockdowns |
+      |---|---|---|---|
+      | Best learned model vs average effect | usual | +0.125 [+0.105, +0.145]<br>p = 0.0006 | +0.150 [+0.139, +0.161]<br>p = 0.0006 |
+      | Ridge-linear vs average effect \* | specific | +0.191 [+0.162, +0.221]<br>p = 0.0006 | +0.073 [+0.060, +0.085]<br>p = 0.0006 |
+      | Network, no graph vs ridge-linear \* | specific | −0.003 [−0.026, +0.019]<br>p = 0.79 | +0.030 [+0.017, +0.043]<br>p = 0.0006 |
+      | Network with GO vs no graph | specific | +0.218 [+0.189, +0.246]<br>p = 0.0006 | +0.332 [+0.311, +0.354]<br>p = 0.0006 |
+      | Network with GO vs shuffled GO | specific | +0.312 [+0.283, +0.340]<br>p = 0.0006 | +0.389 [+0.369, +0.409]<br>p = 0.0006 |
+      | Ridge-linear with GO vs without \* | specific | +0.232 [+0.204, +0.259]<br>p = 0.0006 | +0.377 [+0.358, +0.395]<br>p = 0.0006 |
+
+      Each cell is the mean difference with its 95% interval and Holm-corrected p. The main set was fixed in advance: the knockdowns whose target gene is in the data's gene panel, so every model can predict all of them. The full set was registered as a secondary analysis. Rows marked \* compare with ridge regression, which cannot represent the other 664 knockdowns and returns the average effect there. Its disadvantage in those rows is partly built in. The graph rows without a mark are a fair test on both sets, and the graph's benefit is larger on all knockdowns.
+    chart:
+        kind: forest
+        title: "Differences between models in the six registered comparisons, main set of 406 knockdowns"
+        caption: "The same comparisons, in the same order, with intervals from resampling single knockdowns (blue) and from resampling 177 groups of related genes (grey). The conclusions agree."
+        axis: "Mean paired difference, 95% interval"
+        min: -0.05
+        max: 0.4
+        ticks: [0, 0.1, 0.2, 0.3]
+        series: ["bootstrap over single knockdowns", "bootstrap over groups of related genes"]
+        rows:
+          - { label: "Best learned model vs average effect (usual score)", value: 0.125061, lo: 0.105302, hi: 0.144847, lo2: 0.079313, hi2: 0.166122, note: "p = 0.0006" }
+          - { label: "Ridge-linear vs average effect (specific score)", value: 0.19132, lo: 0.162402, hi: 0.221283, lo2: 0.124203, hi2: 0.278028, note: "p = 0.0006" }
+          - { label: "Network, no graph vs ridge-linear (specific score)", value: -0.003104, lo: -0.025895, hi: 0.019389, lo2: -0.030658, hi2: 0.026698, note: "p = 0.79" }
+          - { label: "Network with GO vs no graph (specific score)", value: 0.217595, lo: 0.189408, hi: 0.246218, lo2: 0.162907, hi2: 0.274082, note: "p = 0.0006" }
+          - { label: "Network with GO vs shuffled GO (specific score)", value: 0.311858, lo: 0.28269, hi: 0.340194, lo2: 0.252904, hi2: 0.370698, note: "p = 0.0006" }
+          - { label: "Ridge-linear with GO vs without (specific score)", value: 0.231738, lo: 0.204006, hi: 0.2594, lo2: 0.181135, hi2: 0.282531, note: "p = 0.0006" }
+  - heading: The network itself is not essential
+    style: prose
+    text: |-
+      Averaging the effects of a gene's GO neighbours has a specific score of 0.421, against 0.406 for the graph network. I had not registered that comparison, and the registered epoch cap had ended 19 of 25 of the network's main runs early. So I committed a plan for an exploratory rerun with a much higher cap, then ran it. No run reached the new cap, the network's score moved by +0.002, and it was still not distinguishable from the plain average on these knockdowns. On all 1,070 knockdowns it was slightly worse. The information is in the map.
+    pictures:
+      - src: "/uploads/deltaaudit/validation-ladder.webp"
+        caption: "How far each model gets on a ladder of increasingly strict tests. No model clears every level."
+        alt: "Grid of models against validation levels from integrity to replication. The graph network clears the most levels; no model clears all of them continuously."
+  - heading: All knockdowns
+    style: prose
+    text: |-
+      The same scores over every knockdown, including the 664 whose target gene is outside the gene panel. The same three models lead as on the main set: the GO-neighbour average, ridge regression with GO, and the network with GO. Ridge regression without GO scores no better here than predicting no change (0.073 against 0.079), because it returns the average for most targets.
+    chart:
+      kind: dumbbell
+      title: "Usual score and specific score for nine models on all 1,070 held-out knockdowns"
+      caption: "Mean correlation over all 1,070 held-out knockdowns. Ridge-linear without GO falls back to the average effect for the 664 targets it cannot represent."
+      axis: "Mean correlation between predicted and measured expression change"
+      min: 0
+      max: 0.6
+      ticks: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
+      series: ["usual score (raw_r)", "specific score (pspec_r)"]
+      reference: { at: 0.526464, label: "noise ceiling, specific score (0.526)" }
+      rows:
+        - { label: "No change", value: 0.0, lo: 0.0, hi: 0.0, value2: 0.078845, lo2: 0.060635, hi2: 0.097433 }
+        - { label: "Average effect", value: 0.38387, lo: 0.37322, hi: 0.394392, value2: 0.0, lo2: 0.0, hi2: 0.0 }
+        - { label: "Ridge-linear", value: 0.399663, lo: 0.387915, hi: 0.41144, value2: 0.072594, lo2: 0.060004, hi2: 0.085054 }
+        - { label: "Ridge-linear + GO", value: 0.508368, lo: 0.493759, hi: 0.522642, value2: 0.449124, lo2: 0.43101, hi2: 0.466854 }
+        - { label: "GO-neighbour average", value: 0.562477, lo: 0.547259, hi: 0.577751, value2: 0.45768, lo2: 0.439631, hi2: 0.475804 }
+        - { label: "Network, no graph", value: 0.38733, lo: 0.375657, hi: 0.39896, value2: 0.102541, lo2: 0.088188, hi2: 0.116997 }
+        - { label: "Network + GO", value: 0.533433, lo: 0.51706, hi: 0.549455, value2: 0.434819, lo2: 0.416484, hi2: 0.452361 }
+        - { label: "Network + shuffled GO", value: 0.379874, lo: 0.368996, hi: 0.390974, value2: 0.045835, lo2: 0.0349, hi2: 0.056941 }
+        - { label: "Network + rewired GO", value: 0.383799, lo: 0.372234, hi: 0.395297, value2: 0.040943, lo2: 0.024463, hi2: 0.057174 }
+  - heading: What did not hold up
+    style: prose
+    text: |-
+      On a smaller dataset (Norman et al. 2019, 105 single-gene activations) most directions repeat, but the graph network falls below the average-effect baseline on the usual score, and "nothing changes" scores higher than the network on the specific one. When groups of related genes are resampled instead of single genes, none of the six comparisons stays significant there.
+  - heading: Limitations
+    style: prose
+    text: |-
+      - Predictions are averages over cells, not distributions.
+      - The gene panel was chosen upstream using all cells, including test cells. A partial check found no effect, but it could only be run inside that panel.
+      - GO similarity is not causal, and well-studied genes have richer annotations.
+      - I tested one small network with fixed settings. A better-tuned network might do more.
+      - One registered step happened out of order: the rule that chose the best learned model used validation data only, but I computed it after seeing test scores. The write-up lists this with the other deviations.
+  - heading: Reproduce it
+    style: prose
+    text: |-
+      ```bash
+      git clone https://github.com/asifuddin01/DeltaAudit.git
+      cd DeltaAudit
+      make env && make all && make test
+      ```
+
+      In a fresh clone on the same machine, every regenerated result file came out byte-identical. The numbers on this page were taken from those files.
+
+      - [Full write-up with all tables](https://github.com/asifuddin01/DeltaAudit/blob/main/reports/writeup.md)
+      - [Pre-registration](https://github.com/asifuddin01/DeltaAudit/blob/main/reports/preregistration.md)
+      - [Decision log, with corrections and deviations](https://github.com/asifuddin01/DeltaAudit/blob/main/docs/DECISIONS.md)
+  - heading: Cite
+    style: prose
+    text: |-
+      Uddin, Md Asif. *DeltaAudit: What the metric hides: predicting unseen gene knockdowns.* Zenodo, 2026. [https://doi.org/10.5281/zenodo.24752503](https://doi.org/10.5281/zenodo.24752503)
+
+      ```bibtex
+      @software{uddin_deltaaudit_2026,
+        author    = {Uddin, Md Asif},
+        title     = {DeltaAudit: What the metric hides: predicting unseen gene knockdowns},
+        year      = {2026},
+        version   = {v1.1.0},
+        publisher = {Zenodo},
+        doi       = {10.5281/zenodo.24759526}
+      }
+      ```
+  - heading: References
+    style: prose
+    text: |-
+      - Ahlmann-Eltze C, Huber W, Anders S. Deep-learning-based gene perturbation effect prediction does not yet outperform simple linear baselines. *Nat Methods* 22, 1657–1661 (2025). [doi](https://doi.org/10.1038/s41592-025-02772-6)
+      - Viñas Torné R, et al. Systema: a framework for evaluating genetic perturbation response prediction beyond systematic variation. *Nat Biotechnol* 44, 1050–1059 (online 2025). [doi](https://doi.org/10.1038/s41587-025-02777-8)
+      - Replogle JM, et al. Mapping information-rich genotype–phenotype landscapes with genome-scale Perturb-seq. *Cell* 185, 2559–2575 (2022). [doi](https://doi.org/10.1016/j.cell.2022.05.013)
+      - Norman TM, et al. Exploring genetic interaction manifolds constructed from rich single-cell phenotypes. *Science* 365, 786–793 (2019). [doi](https://doi.org/10.1126/science.aax4438)
+finePrint: "The code is under the MIT licence; the data keep their own licences."
+---

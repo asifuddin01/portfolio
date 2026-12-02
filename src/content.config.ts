@@ -1130,6 +1130,39 @@ const education = defineCollection({
  * theme, when there is one, such as a diagram redrawn on dark paper; the page
  * shows whichever matches the reader's theme.
  */
+/**
+ * A chart the page draws itself (src/components/projects/Chart.astro). Every
+ * number is the figure as printed, so nothing is rounded in two places.
+ */
+const projectChart = z.object({
+  kind: z.enum(['dumbbell', 'forest']),
+  /** What it shows, for people who cannot see it. */
+  title: z.string(),
+  caption: z.string(),
+  /** The axis's label, e.g. "Mean correlation over held-out knockdowns". */
+  axis: z.string(),
+  min: z.number().default(0),
+  max: z.number(),
+  ticks: z.array(z.number()).min(2),
+  series: z.array(z.string()).min(1).max(2),
+  /** A dashed line: a ceiling to read the second score against. */
+  reference: z.object({ at: z.number(), label: z.string() }).optional(),
+  rows: z
+    .array(
+      z.object({
+        label: z.string(),
+        value: z.number(),
+        lo: z.number(),
+        hi: z.number(),
+        value2: z.number().optional(),
+        lo2: z.number().optional(),
+        hi2: z.number().optional(),
+        note: z.string().optional(),
+      }),
+    )
+    .min(1),
+});
+
 const projectPicture = z.object({
   src: z.string().startsWith('/uploads/'),
   srcDark: z.string().startsWith('/uploads/').optional(),
@@ -1187,7 +1220,13 @@ const projects = defineCollection({
     /** A short note beside the link's button, e.g. "accounts by invitation". */
     linkNote: z.string().optional(),
     /** A few facts under the title, label and value: Role, Timeline, Stack, Hosting. */
-    facts: z.array(z.object({ label: z.string(), value: z.string() })).optional(),
+    facts: z
+      .array(z.object({ label: z.string(), value: z.string(), href: z.string().regex(/^https?:\/\//).optional() }))
+      .optional(),
+    /** A chart under the title, above the first section. */
+    chart: projectChart.optional(),
+    /** The picture link previews show, e.g. /uploads/project/social.png; a text card otherwise. */
+    social: z.string().startsWith('/uploads/').optional(),
     /**
      * The page as a case study, section by section, in place of the body. Each
      * section has a heading, Markdown text, a style that decides how its lists
@@ -1200,6 +1239,7 @@ const projects = defineCollection({
           heading: z.string(),
           style: z.enum(['prose', 'cards', 'columns', 'stats', 'steps']).default('prose'),
           text: z.string().default(''),
+          chart: projectChart.optional(),
           pictures: z.array(projectPicture).optional(),
         }),
       )

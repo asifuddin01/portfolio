@@ -2339,6 +2339,67 @@ collections:
         fields:
           - { label: Label, name: label, widget: string }
           - { label: Value, name: value, widget: string }
+          - { label: Link, name: href, widget: string, required: false, pattern: ["^https?://.+", "A full address, starting http:// or https://"] }
+      - label: Chart under the title
+        name: chart
+        widget: object
+        required: false
+        collapsed: true
+        hint: "Drawn by the page from these numbers, crisp and in the theme's colours."
+        fields:
+          - label: Kind
+            name: kind
+            widget: select
+            options:
+              - { label: "Dumbbell — two scores per row, joined by a line", value: dumbbell }
+              - { label: "Forest — a difference per row with its interval, and a line at zero", value: forest }
+          - { label: Title, name: title, widget: string, hint: "What the chart shows, read out to people who cannot see it." }
+          - { label: Caption, name: caption, widget: text }
+          - { label: Axis name, name: axis, widget: string }
+          - { label: Axis starts at, name: min, widget: number, value_type: float, step: 0.05 }
+          - { label: Axis ends at, name: max, widget: number, value_type: float, step: 0.05 }
+          - label: Axis marks
+            name: ticks
+            widget: list
+            hint: "The numbers printed along the axis, e.g. 0, 0.1, 0.2."
+            field: { label: Mark, name: tick, widget: number, value_type: float, step: 0.05 }
+          - label: Names of the two series
+            name: series
+            widget: list
+            hint: "In a dumbbell, the first score then the second. In a forest, the interval and the fainter one."
+            field: { label: Name, name: name, widget: string }
+          - label: Dashed line
+            name: reference
+            widget: object
+            required: false
+            collapsed: true
+            hint: "Only in a dumbbell: a value to read the second score against, e.g. a noise ceiling."
+            fields:
+              - { label: At, name: at, widget: number, value_type: float, step: 0.001 }
+              - { label: Name, name: label, widget: string }
+          - label: Rows
+            name: rows
+            widget: list
+            summary: "{{fields.label}}"
+            hint: >-
+              One thing compared per row. Dumbbell: value, low and high are the first
+              score and its interval, value 2, low 2 and high 2 the second's. Forest:
+              value, low and high are the difference and its interval, low 2 and high 2
+              a second interval, and note is printed under the difference.
+            fields:
+              - { label: Name, name: label, widget: string }
+              - { label: Value, name: value, widget: number, value_type: float, step: 0.001 }
+              - { label: Low, name: lo, widget: number, value_type: float, step: 0.001 }
+              - { label: High, name: hi, widget: number, value_type: float, step: 0.001 }
+              - { label: Value 2, name: value2, widget: number, value_type: float, step: 0.001, required: false }
+              - { label: Low 2, name: lo2, widget: number, value_type: float, step: 0.001, required: false }
+              - { label: High 2, name: hi2, widget: number, value_type: float, step: 0.001, required: false }
+              - { label: Note, name: note, widget: string, required: false }
+      - label: Picture for link previews
+        name: social
+        widget: image
+        required: false
+        hint: "Shown when the page is shared. Roughly twice as wide as it is tall; a text card is made if this is empty."
       - label: Demo video
         name: video
         widget: string
@@ -2430,6 +2491,61 @@ collections:
               - { label: "Number tiles — each list item a figure and what it counts", value: stats }
               - { label: "Columns — each ### subheading a column", value: columns }
           - { label: Text, name: text, widget: markdown, required: false }
+          - label: Chart
+            name: chart
+            widget: object
+            required: false
+            collapsed: true
+            hint: "Shown after the text."
+            fields:
+              - label: Kind
+                name: kind
+                widget: select
+                options:
+                  - { label: "Dumbbell — two scores per row, joined by a line", value: dumbbell }
+                  - { label: "Forest — a difference per row with its interval, and a line at zero", value: forest }
+              - { label: Title, name: title, widget: string, hint: "What the chart shows, read out to people who cannot see it." }
+              - { label: Caption, name: caption, widget: text }
+              - { label: Axis name, name: axis, widget: string }
+              - { label: Axis starts at, name: min, widget: number, value_type: float, step: 0.05 }
+              - { label: Axis ends at, name: max, widget: number, value_type: float, step: 0.05 }
+              - label: Axis marks
+                name: ticks
+                widget: list
+                hint: "The numbers printed along the axis, e.g. 0, 0.1, 0.2."
+                field: { label: Mark, name: tick, widget: number, value_type: float, step: 0.05 }
+              - label: Names of the two series
+                name: series
+                widget: list
+                hint: "In a dumbbell, the first score then the second. In a forest, the interval and the fainter one."
+                field: { label: Name, name: name, widget: string }
+              - label: Dashed line
+                name: reference
+                widget: object
+                required: false
+                collapsed: true
+                hint: "Only in a dumbbell: a value to read the second score against, e.g. a noise ceiling."
+                fields:
+                  - { label: At, name: at, widget: number, value_type: float, step: 0.001 }
+                  - { label: Name, name: label, widget: string }
+              - label: Rows
+                name: rows
+                widget: list
+                summary: "{{fields.label}}"
+                hint: >-
+                  One thing compared per row. Dumbbell: value, low and high are the first
+                  score and its interval, value 2, low 2 and high 2 the second's. Forest:
+                  value, low and high are the difference and its interval, low 2 and high 2
+                  a second interval, and note is printed under the difference.
+                fields:
+                  - { label: Name, name: label, widget: string }
+                  - { label: Value, name: value, widget: number, value_type: float, step: 0.001 }
+                  - { label: Low, name: lo, widget: number, value_type: float, step: 0.001 }
+                  - { label: High, name: hi, widget: number, value_type: float, step: 0.001 }
+                  - { label: Value 2, name: value2, widget: number, value_type: float, step: 0.001, required: false }
+                  - { label: Low 2, name: lo2, widget: number, value_type: float, step: 0.001, required: false }
+                  - { label: High 2, name: hi2, widget: number, value_type: float, step: 0.001, required: false }
+                  - { label: Note, name: note, widget: string, required: false }
           - label: Pictures
             name: pictures
             widget: list
