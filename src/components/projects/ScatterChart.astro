@@ -1,0 +1,135 @@
+---
+/**
+ * One dot per thing measured, on the same scale both ways, so a dashed line
+ * where the two values are equal can be read against them. One dot can be
+ * picked out with a ring and named. The dots are the first series' blue, as
+ * in the bar charts; the plot is an SVG stretched to a square box, and every
+ * word around it is text, so it is crisp at any size and in either theme.
+ */
+import type { ScatterChartSpec } from '../../lib/project-page';
+
+interface Props {
+  chart: ScatterChartSpec;
+}
+const { chart } = Astro.props;
+const { min, max, ticks, mark } = chart;
+
+/** A value's place along either axis, from 0 to 100. */
+const at = (v: number) => ((Math.max(min, Math.min(max, v)) - min) / (max - min)) * 100;
+const f = (v: number) => v.toFixed(2);
+const points = chart.points.trim().split(/\s+/).map((p) => p.split(',').map(Number) as [number, number]);
+/** Ticks as short as they can be: one decimal when every one is a tenth. */
+const tickDp = ticks.every((t) => Math.abs(t * 10 - Math.round(t * 10)) < 1e-9) ? 1 : 2;
+const tick = (t: number) => `${t < 0 ? '−' : ''}${Math.abs(t).toFixed(tickDp)}`;
+---
+<figure class="sc">
+  <div class="sc-key" aria-hidden="true">
+    <span><i class="sc-sw dot"></i>{chart.dots}</span>
+    {mark && <span><i class="sc-sw ring"></i>{mark.label}</span>}
+    {chart.diagonal && <span><i class="sc-sw diag"></i>{chart.diagonal}</span>}
+  </div>
+
+  <div class="sc-plot" role="img" aria-label={[chart.title, chart.note].filter(Boolean).join('. ')}>
+    <p class="sc-yname" aria-hidden="true">{chart.axis}</p>
+    <div class="sc-frame" aria-hidden="true">
+      <div class="sc-yticks">
+        {ticks.map((t) => <span style={`bottom:${f(at(t))}%`}>{tick(t)}</span>)}
+      </div>
+      <div class="sc-area">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" focusable="false">
+          {ticks.map((t) => <line class="sc-grid" x1={f(at(t))} x2={f(at(t))} y1="0" y2="100" />)}
+          {ticks.map((t) => <line class="sc-grid" x1="0" x2="100" y1={f(100 - at(t))} y2={f(100 - at(t))} />)}
+          {chart.diagonal && <line class="sc-diag" x1="0" y1="100" x2="100" y2="0" />}
+          {points.map(([x, y]) => <circle class="sc-dot" cx={f(at(x))} cy={f(100 - at(y))} r="0.95" />)}
+          {mark && <circle class="sc-ring" cx={f(at(mark.x))} cy={f(100 - at(mark.y))} r="2.3" />}
+        </svg>
+        {chart.note && <p class="sc-note">{chart.note}</p>}
+        {/* Left of its dot, where nothing is plotted: the dots run up the diagonal. */}
+        {mark && <span class="sc-label" style={`left:${f(at(mark.x))}%;top:${f(100 - at(mark.y))}%`}>{mark.label}</span>}
+      </div>
+      <div></div>
+      <div class="sc-xticks">
+        {ticks.map((t) => <span style={`left:${f(at(t))}%`}>{tick(t)}</span>)}
+      </div>
+    </div>
+    <p class="sc-xname" aria-hidden="true">{chart.xaxis}</p>
+  </div>
+
+  <figcaption>{chart.caption}</figcaption>
+</figure>
+
+<style>
+  .sc {
+    --s1: #2a78d6;
+    --hair: color-mix(in srgb, var(--ink) 11%, transparent);
+    max-width: 36rem;
+    margin: 0;
+  }
+  :global(:root[data-theme='nocturne']) .sc { --s1: #3987e5; }
+
+  .sc-key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1.6rem;
+    margin-bottom: 0.9rem;
+    font-size: var(--t-sm);
+    color: var(--ink);
+  }
+  .sc-key span { display: inline-flex; align-items: center; gap: 0.5rem; }
+  .sc-sw { flex: none; }
+  .sc-sw.dot { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: color-mix(in srgb, var(--s1) 70%, transparent); }
+  .sc-sw.ring { width: 0.8rem; height: 0.8rem; border-radius: 50%; border: 2px solid var(--ink); }
+  .sc-sw.diag { width: 1.3rem; height: 0; border-top: 2px dashed color-mix(in srgb, var(--ink) 55%, transparent); }
+
+  .sc-plot {
+    padding: 1.1rem clamp(0.9rem, 2.6vw, 1.5rem) 0.9rem;
+    background: var(--paper-raised);
+    border: var(--rule) solid color-mix(in srgb, var(--brass) 45%, transparent);
+  }
+  .sc-yname { margin: 0 0 0.6rem; font-size: var(--t-sm); line-height: 1.35; color: var(--ink-soft); }
+  .sc-frame { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr); }
+  .sc-yticks { position: relative; }
+  .sc-yticks span,
+  .sc-xticks span {
+    position: absolute;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-variant-numeric: lining-nums tabular-nums;
+    color: var(--ink-soft);
+  }
+  .sc-yticks span { right: 0.55rem; transform: translateY(50%); }
+  .sc-xticks { position: relative; height: 1.5rem; }
+  .sc-xticks span { top: 0.35rem; transform: translateX(-50%); }
+  .sc-xname { margin: 0.15rem 0 0 2.6rem; font-size: var(--t-sm); line-height: 1.35; text-align: center; color: var(--ink-soft); }
+
+  .sc-area { position: relative; aspect-ratio: 1; }
+  .sc-area svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .sc-grid { stroke: var(--hair); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .sc-diag { stroke: color-mix(in srgb, var(--ink) 55%, transparent); stroke-width: 1.5; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
+  .sc-dot { fill: var(--s1); fill-opacity: 0.55; stroke: var(--paper-raised); stroke-width: 0.6; vector-effect: non-scaling-stroke; }
+  .sc-ring { fill: none; stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .sc-note {
+    position: absolute;
+    top: 0.7rem;
+    left: 0.8rem;
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: var(--t-xs);
+    color: var(--ink);
+  }
+  .sc-label {
+    position: absolute;
+    transform: translate(calc(-100% - 1.35rem), -50%);
+    font-size: var(--t-sm);
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .sc figcaption {
+    max-width: 46rem;
+    margin-top: 0.8rem;
+    font-size: var(--t-sm);
+    line-height: 1.5;
+    color: var(--ink-soft);
+  }
+</style>

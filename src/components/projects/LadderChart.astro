@@ -1,0 +1,144 @@
+---
+/**
+ * A ladder of tests, read from the left: one row per thing tested, one column
+ * per level, each cell ✓, ✗ or n/a (the test does not apply, such as a model
+ * against itself). The unbroken run of ✓ from the first level is solid blue,
+ * the first series' colour in the bar charts, darkened so white reads on it;
+ * a ✓ after a break is pale. It is a real table, so it reads out as one.
+ */
+import type { LadderChartSpec } from '../../lib/project-page';
+
+interface Props {
+  chart: LadderChartSpec;
+}
+const { chart } = Astro.props;
+const rows = chart.rows.map((r) => {
+  const cells = r.cells.trim().split(/\s+/);
+  const broken = cells.findIndex((c) => c !== '✓');
+  return { label: r.label, cells, run: broken < 0 ? cells.length : broken };
+});
+/** "L3 Beats the average": the level's id, then its name. */
+const levels = chart.levels.map((l) => {
+  const [id, ...name] = l.split(' ');
+  return { id, name: name.join(' ') };
+});
+const said: Record<string, string> = { '✓': 'cleared', '✗': 'not cleared', 'n/a': 'does not apply' };
+---
+<figure class="ld">
+  <div class="ld-key" aria-hidden="true">
+    <span><i class="ld-sw run"></i>Cleared, unbroken from {levels[0]!.id}</span>
+    <span><i class="ld-sw late"></i>Cleared after a break</span>
+    <span><i class="ld-sw miss"></i>✗ not cleared, n/a does not apply</span>
+  </div>
+
+  <div class="ld-scroll">
+    <table>
+      <caption class="ld-sr">{chart.title}</caption>
+      <thead>
+        <tr>
+          <td></td>
+          {levels.map((l) => <th scope="col"><span class="ld-id">{l.id}</span>{l.name}</th>)}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr>
+            <th scope="row">{r.label}</th>
+            {r.cells.map((c, i) => (
+              <td class={i < r.run ? 'run' : c === '✓' ? 'late' : 'miss'}>
+                <span aria-hidden="true">{c}</span><span class="ld-sr">{said[c]}</span>
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+  <figcaption>{chart.caption}</figcaption>
+</figure>
+
+<style>
+  .ld {
+    --run: color-mix(in srgb, #2a78d6 80%, #000);
+    --late: color-mix(in srgb, #2a78d6 22%, var(--paper-raised));
+    --miss: color-mix(in srgb, var(--ink) 6%, var(--paper-raised));
+    max-width: 60rem;
+    margin: 0;
+  }
+  :global(:root[data-theme='nocturne']) .ld {
+    --run: color-mix(in srgb, #3987e5 80%, #000);
+    --late: color-mix(in srgb, #3987e5 30%, var(--paper-raised));
+  }
+
+  .ld-key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1.6rem;
+    margin-bottom: 0.9rem;
+    font-size: var(--t-sm);
+    color: var(--ink);
+  }
+  .ld-key span { display: inline-flex; align-items: center; gap: 0.5rem; }
+  .ld-sw { flex: none; width: 0.85rem; height: 0.85rem; border-radius: 2px; }
+  .ld-sw.run { background: var(--run); }
+  .ld-sw.late { background: var(--late); }
+  .ld-sw.miss { background: var(--miss); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent); }
+
+  /* On a phone the table keeps its columns and scrolls inside its frame. */
+  .ld-scroll {
+    overflow-x: auto;
+    padding: 1rem clamp(0.9rem, 2.6vw, 1.5rem) 0.9rem;
+    background: var(--paper-raised);
+    border: var(--rule) solid color-mix(in srgb, var(--brass) 45%, transparent);
+  }
+  .ld table { width: 100%; border-collapse: separate; border-spacing: 3px; font-size: var(--t-sm); }
+  .ld thead th {
+    min-width: 4.8rem;
+    padding: 0 0.25rem 0.45rem;
+    font-size: var(--t-xs);
+    font-weight: 400;
+    line-height: 1.25;
+    text-align: center;
+    vertical-align: bottom;
+    color: var(--ink-soft);
+  }
+  .ld-id { display: block; margin-bottom: 0.15rem; font-family: var(--font-mono); color: var(--ink); }
+  .ld tbody th { padding: 0 0.9rem 0 0; font-weight: 400; text-align: left; white-space: nowrap; color: var(--ink); }
+  /* The names stay put while the levels scroll past them. */
+  .ld tbody th,
+  .ld thead td {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--paper-raised);
+    /* Cover the frame's margin and the gap beside the column too, so no cell shows through as it scrolls. */
+    box-shadow: -2rem 0 0 var(--paper-raised), 3px 0 0 var(--paper-raised);
+  }
+  .ld td {
+    padding: 0.45rem 0.25rem;
+    border-radius: 2px;
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: var(--t-xs);
+  }
+  .ld td.run { background: var(--run); color: #fff; }
+  .ld td.late { background: var(--late); color: var(--ink); }
+  .ld td.miss { background: var(--miss); color: var(--ink-soft); }
+  .ld-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .ld figcaption {
+    max-width: 46rem;
+    margin-top: 0.8rem;
+    font-size: var(--t-sm);
+    line-height: 1.5;
+    color: var(--ink-soft);
+  }
+</style>

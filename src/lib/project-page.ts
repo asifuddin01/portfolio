@@ -50,7 +50,7 @@ export function measure(owner: string, pictures: Picture[] = []): Promise<Measur
 }
 
 /**
- * A chart drawn by the page (src/components/projects/Chart.astro). In a
+ * A chart drawn by the page (src/components/projects/BarChart.astro). In a
  * "dumbbell", value, lo and hi are the first score and its interval, value2,
  * lo2 and hi2 the second's. In a "forest", value, lo and hi are a difference
  * and its interval, lo2 and hi2 a second, fainter interval, and note is
@@ -66,7 +66,7 @@ export interface ChartRow {
   hi2?: number;
   note?: string;
 }
-export interface ChartSpec {
+export interface BarChartSpec {
   kind: 'dumbbell' | 'forest';
   /** What the chart shows, for people who cannot see it. */
   title: string;
@@ -80,6 +80,43 @@ export interface ChartSpec {
   reference?: { at: number; label: string };
   rows: ChartRow[];
 }
+/**
+ * One dot per thing measured, on the same scale both ways
+ * (src/components/projects/ScatterChart.astro). `points` is "x,y x,y …".
+ */
+export interface ScatterChartSpec {
+  kind: 'scatter';
+  title: string;
+  caption: string;
+  /** The vertical axis's name; `xaxis` is the horizontal one's. */
+  axis: string;
+  xaxis: string;
+  min: number;
+  max: number;
+  ticks: number[];
+  /** What one dot is, for the key. */
+  dots: string;
+  points: string;
+  /** When set, a dashed line where the two values are equal, with this name. */
+  diagonal?: string;
+  /** One dot picked out and named. */
+  mark?: { x: number; y: number; label: string };
+  /** A line printed in the plot's corner, e.g. a rank correlation. */
+  note?: string;
+}
+/**
+ * Which tests each row passes, level by level
+ * (src/components/projects/LadderChart.astro). `cells` holds one mark per
+ * level: ✓, ✗ or n/a, separated by spaces.
+ */
+export interface LadderChartSpec {
+  kind: 'ladder';
+  title: string;
+  caption: string;
+  levels: string[];
+  rows: { label: string; cells: string }[];
+}
+export type ChartSpec = BarChartSpec | ScatterChartSpec | LadderChartSpec;
 
 export type Style = 'prose' | 'cards' | 'columns' | 'stats' | 'steps';
 export interface Item {

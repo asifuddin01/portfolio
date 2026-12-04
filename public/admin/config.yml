@@ -2353,19 +2353,23 @@ collections:
             options:
               - { label: "Dumbbell — two scores per row, joined by a line", value: dumbbell }
               - { label: "Forest — a difference per row with its interval, and a line at zero", value: forest }
+              - { label: "Scatter — one dot per thing measured, on the same scale both ways", value: scatter }
+              - { label: "Ladder — which levels of a test each row clears", value: ladder }
           - { label: Title, name: title, widget: string, hint: "What the chart shows, read out to people who cannot see it." }
           - { label: Caption, name: caption, widget: text }
-          - { label: Axis name, name: axis, widget: string }
-          - { label: Axis starts at, name: min, widget: number, value_type: float, step: 0.05 }
-          - { label: Axis ends at, name: max, widget: number, value_type: float, step: 0.05 }
+          - { label: Axis name, name: axis, widget: string, required: false, hint: "In a scatter, the upright axis." }
+          - { label: Axis starts at, name: min, widget: number, value_type: float, step: 0.05, required: false }
+          - { label: Axis ends at, name: max, widget: number, value_type: float, step: 0.05, required: false }
           - label: Axis marks
             name: ticks
             widget: list
+            required: false
             hint: "The numbers printed along the axis, e.g. 0, 0.1, 0.2."
             field: { label: Mark, name: tick, widget: number, value_type: float, step: 0.05 }
           - label: Names of the two series
             name: series
             widget: list
+            required: false
             hint: "In a dumbbell, the first score then the second. In a forest, the interval and the fainter one."
             field: { label: Name, name: name, widget: string }
           - label: Dashed line
@@ -2377,6 +2381,27 @@ collections:
             fields:
               - { label: At, name: at, widget: number, value_type: float, step: 0.001 }
               - { label: Name, name: label, widget: string }
+          - { label: Across axis name, name: xaxis, widget: string, required: false, hint: "Scatter only: the axis along the bottom. Both axes share the start, the end and the marks." }
+          - { label: What one dot is, name: dots, widget: string, required: false, hint: "Scatter only, for the key, e.g. One held-out knockdown." }
+          - { label: Dots, name: points, widget: text, required: false, hint: "Scatter only: each dot as x,y, separated by spaces, e.g. 0.12,0.10 0.35,0.36" }
+          - { label: Line where the two are equal, name: diagonal, widget: string, required: false, hint: "Scatter only: the name of a dashed line where across equals upright, to read the dots against. Empty for none." }
+          - label: Picked-out dot
+            name: mark
+            widget: object
+            required: false
+            collapsed: true
+            hint: "Scatter only: one dot, ringed and named."
+            fields:
+              - { label: Across, name: x, widget: number, value_type: float, step: 0.001 }
+              - { label: Up, name: y, widget: number, value_type: float, step: 0.001 }
+              - { label: Name, name: label, widget: string }
+          - { label: Corner note, name: note, widget: string, required: false, hint: "Scatter only: a line in the plot's corner, e.g. a rank correlation." }
+          - label: Levels
+            name: levels
+            widget: list
+            required: false
+            hint: "Ladder only: one per column, its id then its name, e.g. L0 Integrity."
+            field: { label: Level, name: level, widget: string }
           - label: Rows
             name: rows
             widget: list
@@ -2385,16 +2410,17 @@ collections:
               One thing compared per row. Dumbbell: value, low and high are the first
               score and its interval, value 2, low 2 and high 2 the second's. Forest:
               value, low and high are the difference and its interval, low 2 and high 2
-              a second interval, and note is printed under the difference.
+              a second interval, and note is printed under the difference. Ladder: a name and its marks.
             fields:
               - { label: Name, name: label, widget: string }
-              - { label: Value, name: value, widget: number, value_type: float, step: 0.001 }
-              - { label: Low, name: lo, widget: number, value_type: float, step: 0.001 }
-              - { label: High, name: hi, widget: number, value_type: float, step: 0.001 }
+              - { label: Value, name: value, widget: number, value_type: float, step: 0.001, required: false }
+              - { label: Low, name: lo, widget: number, value_type: float, step: 0.001, required: false }
+              - { label: High, name: hi, widget: number, value_type: float, step: 0.001, required: false }
               - { label: Value 2, name: value2, widget: number, value_type: float, step: 0.001, required: false }
               - { label: Low 2, name: lo2, widget: number, value_type: float, step: 0.001, required: false }
               - { label: High 2, name: hi2, widget: number, value_type: float, step: 0.001, required: false }
               - { label: Note, name: note, widget: string, required: false }
+              - { label: Marks, name: cells, widget: string, required: false, hint: "Ladder only: one mark per level, ✓, ✗ or n/a, separated by spaces." }
       - label: Picture for link previews
         name: social
         widget: image
@@ -2504,19 +2530,23 @@ collections:
                 options:
                   - { label: "Dumbbell — two scores per row, joined by a line", value: dumbbell }
                   - { label: "Forest — a difference per row with its interval, and a line at zero", value: forest }
+                  - { label: "Scatter — one dot per thing measured, on the same scale both ways", value: scatter }
+                  - { label: "Ladder — which levels of a test each row clears", value: ladder }
               - { label: Title, name: title, widget: string, hint: "What the chart shows, read out to people who cannot see it." }
               - { label: Caption, name: caption, widget: text }
-              - { label: Axis name, name: axis, widget: string }
-              - { label: Axis starts at, name: min, widget: number, value_type: float, step: 0.05 }
-              - { label: Axis ends at, name: max, widget: number, value_type: float, step: 0.05 }
+              - { label: Axis name, name: axis, widget: string, required: false, hint: "In a scatter, the upright axis." }
+              - { label: Axis starts at, name: min, widget: number, value_type: float, step: 0.05, required: false }
+              - { label: Axis ends at, name: max, widget: number, value_type: float, step: 0.05, required: false }
               - label: Axis marks
                 name: ticks
                 widget: list
+                required: false
                 hint: "The numbers printed along the axis, e.g. 0, 0.1, 0.2."
                 field: { label: Mark, name: tick, widget: number, value_type: float, step: 0.05 }
               - label: Names of the two series
                 name: series
                 widget: list
+                required: false
                 hint: "In a dumbbell, the first score then the second. In a forest, the interval and the fainter one."
                 field: { label: Name, name: name, widget: string }
               - label: Dashed line
@@ -2528,6 +2558,27 @@ collections:
                 fields:
                   - { label: At, name: at, widget: number, value_type: float, step: 0.001 }
                   - { label: Name, name: label, widget: string }
+              - { label: Across axis name, name: xaxis, widget: string, required: false, hint: "Scatter only: the axis along the bottom. Both axes share the start, the end and the marks." }
+              - { label: What one dot is, name: dots, widget: string, required: false, hint: "Scatter only, for the key, e.g. One held-out knockdown." }
+              - { label: Dots, name: points, widget: text, required: false, hint: "Scatter only: each dot as x,y, separated by spaces, e.g. 0.12,0.10 0.35,0.36" }
+              - { label: Line where the two are equal, name: diagonal, widget: string, required: false, hint: "Scatter only: the name of a dashed line where across equals upright, to read the dots against. Empty for none." }
+              - label: Picked-out dot
+                name: mark
+                widget: object
+                required: false
+                collapsed: true
+                hint: "Scatter only: one dot, ringed and named."
+                fields:
+                  - { label: Across, name: x, widget: number, value_type: float, step: 0.001 }
+                  - { label: Up, name: y, widget: number, value_type: float, step: 0.001 }
+                  - { label: Name, name: label, widget: string }
+              - { label: Corner note, name: note, widget: string, required: false, hint: "Scatter only: a line in the plot's corner, e.g. a rank correlation." }
+              - label: Levels
+                name: levels
+                widget: list
+                required: false
+                hint: "Ladder only: one per column, its id then its name, e.g. L0 Integrity."
+                field: { label: Level, name: level, widget: string }
               - label: Rows
                 name: rows
                 widget: list
@@ -2536,16 +2587,17 @@ collections:
                   One thing compared per row. Dumbbell: value, low and high are the first
                   score and its interval, value 2, low 2 and high 2 the second's. Forest:
                   value, low and high are the difference and its interval, low 2 and high 2
-                  a second interval, and note is printed under the difference.
+                  a second interval, and note is printed under the difference. Ladder: a name and its marks.
                 fields:
                   - { label: Name, name: label, widget: string }
-                  - { label: Value, name: value, widget: number, value_type: float, step: 0.001 }
-                  - { label: Low, name: lo, widget: number, value_type: float, step: 0.001 }
-                  - { label: High, name: hi, widget: number, value_type: float, step: 0.001 }
+                  - { label: Value, name: value, widget: number, value_type: float, step: 0.001, required: false }
+                  - { label: Low, name: lo, widget: number, value_type: float, step: 0.001, required: false }
+                  - { label: High, name: hi, widget: number, value_type: float, step: 0.001, required: false }
                   - { label: Value 2, name: value2, widget: number, value_type: float, step: 0.001, required: false }
                   - { label: Low 2, name: lo2, widget: number, value_type: float, step: 0.001, required: false }
                   - { label: High 2, name: hi2, widget: number, value_type: float, step: 0.001, required: false }
                   - { label: Note, name: note, widget: string, required: false }
+                  - { label: Marks, name: cells, widget: string, required: false, hint: "Ladder only: one mark per level, ✓, ✗ or n/a, separated by spaces." }
           - label: Pictures
             name: pictures
             widget: list

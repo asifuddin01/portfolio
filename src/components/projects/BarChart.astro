@@ -1,0 +1,308 @@
+---
+/**
+ * A chart a project's page draws itself, from numbers in its frontmatter, so
+ * it is crisp at any size and follows the theme like the text around it.
+ *
+ * "dumbbell": one row per thing compared, two scores joined by a line, each
+ * with its interval; a dashed line can mark a ceiling. "forest": one row per
+ * comparison, a difference with its interval and, fainter, a second one, with
+ * a line at zero. Colours follow the score, not its rank: blue is the first
+ * series, orange the second, and the comparisons' second interval is grey.
+ *
+ * The pair is checked for colour-vision safety on both themes' surfaces
+ * (blue and orange, ΔE 24.7 under protanopia). Orange on the light page falls
+ * short of 3:1 contrast, so every value is also printed at the row's end and
+ * in the table below; hovering or focusing a row shows its intervals.
+ */
+import type { BarChartSpec } from '../../lib/project-page';
+
+interface Props {
+  chart: BarChartSpec;
+}
+const { chart } = Astro.props;
+const { kind, min, max, ticks, series, rows, reference } = chart;
+const forest = kind === 'forest';
+
+const at = (x: number) => Math.max(0, Math.min(100, ((x - min) / (max - min)) * 100));
+const pos = (x: number) => `${at(x).toFixed(2)}%`;
+const span = (lo: number, hi: number) =>
+  `left:${pos(lo)};width:${Math.max(at(hi) - at(lo), 0.2).toFixed(2)}%`;
+/** Three decimals; differences carry a sign, with a true minus. */
+const num = (x: number, signed = false) => {
+  const t = Math.abs(x).toFixed(3);
+  return x < 0 ? `−${t}` : signed ? `+${t}` : t;
+};
+const ci = (lo: number, hi: number, signed = false) => `[${num(lo, signed)}, ${num(hi, signed)}]`;
+const zeroShown = forest && min < 0 && max > 0;
+/** Ticks as short as they can be: one decimal when every one is a tenth. */
+const tickDp = ticks.every((t) => Math.abs(t * 10 - Math.round(t * 10)) < 1e-9) ? 1 : 2;
+const tick = (t: number) => `${t < 0 ? '−' : ''}${Math.abs(t).toFixed(tickDp)}`;
+
+/** The tip's lines: a colour key, the value in front, then what it is. */
+const tipLines = (r: (typeof rows)[number]) =>
+  forest
+    ? [
+        { k: 's1', v: `${num(r.value, true)} ${ci(r.lo, r.hi, true)}`, l: series[0] },
+        ...(r.lo2 != null ? [{ k: 'alt', v: ci(r.lo2, r.hi2 ?? r.lo2, true), l: series[1] }] : []),
+        ...(r.note ? [{ k: '', v: r.note, l: '' }] : []),
+      ]
+    : [
+        { k: 's1', v: `${num(r.value)} ${ci(r.lo, r.hi)}`, l: series[0] },
+        ...(r.value2 != null
+          ? [{ k: 's2', v: `${num(r.value2)} ${ci(r.lo2 ?? r.value2, r.hi2 ?? r.value2)}`, l: series[1] }]
+          : []),
+      ];
+
+/** A row as a sentence, for the row's accessible name. */
+const say = (r: (typeof rows)[number]) =>
+  forest
+    ? `${r.label}: difference ${num(r.value, true)} ${ci(r.lo, r.hi, true)}` +
+      (r.lo2 != null ? `; ${series[1]} ${ci(r.lo2, r.hi2 ?? r.lo2, true)}` : '') +
+      (r.note ? `; ${r.note}` : '')
+    : `${r.label}: ${series[0]} ${num(r.value)} ${ci(r.lo, r.hi)}; ` +
+      `${series[1]} ${num(r.value2 ?? 0)} ${ci(r.lo2 ?? 0, r.hi2 ?? 0)}`;
+---
+<figure class="ch">
+  <div class="ch-key" aria-hidden="true">
+    <span><i class="ch-swatch s1"></i>{series[0]}</span>
+    {series[1] && <span><i class:list={['ch-swatch', forest ? 'alt' : 's2']}></i>{series[1]}</span>}
+    {reference && <span><i class="ch-swatch ref"></i>{reference.label}</span>}
+  </div>
+
+  <div class:list={['ch-plot', { 'ch-plot--forest': forest }]} role="group" aria-label={chart.title}>
+    {rows.map((r) => (
+      <div class="ch-row" tabindex="0" role="img" aria-label={say(r)}>
+        <span class="ch-name" aria-hidden="true">{r.label}</span>
+        <span class="ch-track" aria-hidden="true">
+          {ticks.map((t) => <i class="ch-grid" style={`left:${pos(t)}`} />)}
+          {zeroShown && <i class="ch-zero" style={`left:${pos(0)}`} />}
+          {reference && <i class="ch-ref" style={`left:${pos(reference.at)}`} />}
+          {forest ? (
+            <Fragment>
+              {r.lo2 != null && <i class="ch-alt" style={span(r.lo2, r.hi2 ?? r.lo2)} />}
+              <i class="ch-ci s1" style={span(r.lo, r.hi)} />
+              <i class="ch-dot s1" style={`left:${pos(r.value)}`} />
+            </Fragment>
+          ) : (
+            <Fragment>
+              <i class="ch-bar" style={span(Math.min(r.value, r.value2 ?? r.value), Math.max(r.value, r.value2 ?? r.value))} />
+              <i class="ch-ci s1" style={span(r.lo, r.hi)} />
+              {r.value2 != null && <i class="ch-ci s2" style={span(r.lo2 ?? r.value2, r.hi2 ?? r.value2)} />}
+              <i class="ch-dot s1" style={`left:${pos(r.value)}`} />
+              {r.value2 != null && <i class="ch-dot s2" style={`left:${pos(r.value2)}`} />}
+            </Fragment>
+          )}
+        </span>
+        <span class="ch-num" aria-hidden="true">
+          {forest ? (
+            <Fragment>{num(r.value, true)}{r.note && <small>{r.note}</small>}</Fragment>
+          ) : (
+            <Fragment>{num(r.value)}<span class="ch-arrow"> → </span>{num(r.value2 ?? 0)}</Fragment>
+          )}
+        </span>
+        <span class="ch-tip" aria-hidden="true">
+          <b>{r.label}</b>
+          {tipLines(r).map((l) => (
+            <span class="ch-tl">
+              {l.k && <i class:list={['ch-k', l.k]} />}
+              <strong>{l.v}</strong>
+              {l.l && <em>{l.l}</em>}
+            </span>
+          ))}
+        </span>
+      </div>
+    ))}
+    <div class="ch-row ch-axis" aria-hidden="true">
+      <span class="ch-name"></span>
+      <span class="ch-track">
+        {ticks.map((t) => <span class="ch-tick" style={`left:${pos(t)}`}>{tick(t)}</span>)}
+      </span>
+      <span class="ch-num"></span>
+    </div>
+    <p class="ch-axis-name" aria-hidden="true">{chart.axis}</p>
+  </div>
+
+  <figcaption>{chart.caption}</figcaption>
+
+  <details class="ch-data">
+    <summary>Show the numbers</summary>
+    <div class="ch-scroll">
+      <table>
+        <thead>
+          {forest ? (
+            <tr><th scope="col">Comparison</th><th scope="col">Difference [95% interval]</th>{series[1] && <th scope="col">{series[1]}</th>}<th scope="col">Result</th></tr>
+          ) : (
+            <tr><th scope="col">Row</th><th scope="col">{series[0]} [95% interval]</th>{series[1] && <th scope="col">{series[1]} [95% interval]</th>}</tr>
+          )}
+        </thead>
+        <tbody>
+          {rows.map((r) =>
+            forest ? (
+              <tr>
+                <th scope="row">{r.label}</th>
+                <td>{num(r.value, true)} {ci(r.lo, r.hi, true)}</td>
+                {series[1] && <td>{r.lo2 != null ? ci(r.lo2, r.hi2 ?? r.lo2, true) : '–'}</td>}
+                <td>{r.note ?? ''}</td>
+              </tr>
+            ) : (
+              <tr>
+                <th scope="row">{r.label}</th>
+                <td>{num(r.value)} {ci(r.lo, r.hi)}</td>
+                {series[1] && <td>{r.value2 != null ? `${num(r.value2)} ${ci(r.lo2 ?? r.value2, r.hi2 ?? r.value2)}` : '–'}</td>}
+              </tr>
+            ),
+          )}
+        </tbody>
+      </table>
+    </div>
+  </details>
+</figure>
+
+<style>
+  .ch {
+    --s1: #2a78d6;
+    --s2: #eb6834;
+    --rail: color-mix(in srgb, var(--ink) 24%, transparent);
+    --hair: color-mix(in srgb, var(--ink) 11%, transparent);
+    max-width: 60rem;
+    margin: 0;
+  }
+  :global(:root[data-theme='nocturne']) .ch { --s1: #3987e5; --s2: #d95926; }
+
+  /* Legend: the mark beside the words, words in ink. */
+  .ch-key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1.6rem;
+    margin-bottom: 0.9rem;
+    font-size: var(--t-sm);
+    color: var(--ink);
+  }
+  .ch-key span { display: inline-flex; align-items: center; gap: 0.5rem; }
+  .ch-swatch { width: 0.7rem; height: 0.7rem; border-radius: 50%; flex: none; }
+  .ch-swatch.s1 { background: var(--s1); }
+  .ch-swatch.s2 { background: var(--s2); }
+  .ch-swatch.alt { width: 1.1rem; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 45%, transparent); }
+  .ch-swatch.ref { width: 0; height: 1.05rem; border-radius: 0; border-left: 2px dashed color-mix(in srgb, var(--ink) 55%, transparent); }
+
+  .ch-plot {
+    padding: 1.1rem clamp(0.9rem, 2.6vw, 1.5rem) 0.9rem;
+    background: var(--paper-raised);
+    border: var(--rule) solid color-mix(in srgb, var(--brass) 45%, transparent);
+  }
+  .ch-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: 12rem minmax(0, 1fr) 8rem;
+    align-items: center;
+    gap: 1rem;
+    border-radius: 2px;
+  }
+  .ch-row:focus-visible { outline: 2px solid var(--fundus); outline-offset: 2px; }
+  .ch-row:not(.ch-axis):hover { background: color-mix(in srgb, var(--brass) 10%, transparent); }
+  .ch-name { font-size: var(--t-sm); line-height: 1.3; }
+  .ch-num {
+    font-family: var(--font-mono);
+    font-size: var(--t-xs);
+    font-variant-numeric: lining-nums tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+    color: var(--ink);
+  }
+  .ch-num small { display: block; font-size: 0.92em; color: var(--ink-soft); }
+  .ch-arrow { color: var(--ink-soft); }
+
+  .ch-track { position: relative; height: 2.2rem; margin-inline: 0.45rem; }
+  .ch-track > * { position: absolute; }
+  .ch-grid { top: 0; bottom: 0; width: 1px; background: var(--hair); }
+  .ch-zero { top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--ink) 55%, transparent); }
+  .ch-ref { top: 0; bottom: 0; border-left: 2px dashed color-mix(in srgb, var(--ink) 55%, transparent); }
+  .ch-bar { top: 50%; height: 2px; transform: translateY(-50%); background: var(--rail); }
+  .ch-ci { top: 50%; height: 0.5rem; transform: translateY(-50%); opacity: 0.3; }
+  .ch-ci.s1 { background: var(--s1); }
+  .ch-ci.s2 { background: var(--s2); }
+  .ch-dot {
+    top: 50%;
+    width: 0.8rem;
+    height: 0.8rem;
+    margin-left: -0.4rem;
+    border-radius: 50%;
+    transform: translateY(-50%);
+    box-shadow: 0 0 0 2px var(--paper-raised);
+  }
+  .ch-dot.s1 { background: var(--s1); }
+  .ch-dot.s2 { background: var(--s2); }
+  /* The forest's intervals: the main one solid, the second beneath it, grey. */
+  .ch-plot--forest .ch-ci.s1 { top: calc(50% - 5px); height: 3px; opacity: 1; border-radius: 2px; }
+  .ch-plot--forest .ch-dot.s1 { top: calc(50% - 5px); }
+  .ch-alt { top: calc(50% + 6px); height: 3px; transform: translateY(-50%); border-radius: 2px; background: color-mix(in srgb, var(--ink) 38%, transparent); }
+
+  .ch-axis { align-items: start; }
+  .ch-axis .ch-track { height: 1.4rem; }
+  .ch-tick {
+    top: 0.3rem;
+    transform: translateX(-50%);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-variant-numeric: lining-nums tabular-nums;
+    color: var(--ink-soft);
+  }
+  .ch-axis-name { margin: 0.1rem 0 0 13rem; font-size: var(--t-sm); color: var(--ink-soft); }
+
+  .ch-tip {
+    position: absolute;
+    z-index: 3;
+    inset-inline-end: 0;
+    top: calc(100% + 3px);
+    max-width: min(26rem, 100%);
+    padding: 0.45rem 0.65rem;
+    font-size: var(--t-xs);
+    line-height: 1.45;
+    color: var(--ink);
+    background: var(--paper);
+    border: var(--rule) solid var(--brass);
+    box-shadow: 0 10px 28px -14px color-mix(in srgb, var(--ink) 60%, transparent);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 120ms linear;
+  }
+  .ch-row:hover .ch-tip,
+  .ch-row:focus-visible .ch-tip { opacity: 1; visibility: visible; }
+  .ch-tip b { display: block; margin-bottom: 0.25rem; font-weight: 500; }
+  .ch-tl { display: flex; align-items: baseline; gap: 0.45rem; }
+  .ch-tl strong { font-family: var(--font-mono); font-weight: 500; font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; }
+  .ch-tl em { font-style: normal; color: var(--ink-soft); }
+  .ch-k { flex: none; align-self: center; width: 0.9rem; height: 3px; border-radius: 2px; }
+  .ch-k.s1 { background: var(--s1); }
+  .ch-k.s2 { background: var(--s2); }
+  .ch-k.alt { background: color-mix(in srgb, var(--ink) 45%, transparent); }
+
+  .ch figcaption,
+  .ch-data summary {
+    margin-top: 0.8rem;
+    font-size: var(--t-sm);
+    line-height: 1.5;
+    color: var(--ink-soft);
+  }
+  .ch figcaption { max-width: 46rem; }
+  .ch-data summary { cursor: pointer; width: max-content; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--brass) 60%, transparent); text-underline-offset: 0.2em; }
+  .ch-data summary:focus-visible { outline: 2px solid var(--fundus); outline-offset: 2px; }
+  .ch-scroll { margin-top: 0.7rem; overflow-x: auto; max-width: 100%; }
+  .ch-data table { border-collapse: collapse; width: 100%; font-size: var(--t-sm); }
+  .ch-data th,
+  .ch-data td { padding: 0.5rem 0.9rem 0.5rem 0; text-align: left; vertical-align: top; border-bottom: var(--rule) solid color-mix(in srgb, var(--brass) 35%, transparent); }
+  .ch-data thead th { font-family: var(--font-mono); font-size: var(--t-xs); font-weight: 500; color: var(--ink-soft); }
+  .ch-data tbody th { font-weight: 400; }
+  .ch-data td { font-family: var(--font-mono); font-size: var(--t-xs); white-space: nowrap; font-variant-numeric: lining-nums tabular-nums; }
+
+  @media (max-width: 44rem) {
+    .ch-row { grid-template-columns: minmax(0, 1fr) auto; gap: 0.1rem 0.8rem; padding-top: 0.55rem; }
+    .ch-row .ch-track { grid-column: 1 / -1; grid-row: 2; }
+    .ch-axis .ch-track { grid-column: 1 / -1; }
+    .ch-axis-name { margin-left: 0.45rem; }
+    /* Two lines' worth of ticks overlap at a phone's width; every other one is
+       enough, and the values are printed at each row's end. */
+    .ch-tick:nth-child(even) { display: none; }
+  }
+</style>

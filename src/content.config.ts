@@ -1126,15 +1126,13 @@ const education = defineCollection({
 });
 
 /**
- * A picture on a project's page. `srcDark` is the same picture for the dark
- * theme, when there is one, such as a diagram redrawn on dark paper; the page
- * shows whichever matches the reader's theme.
- */
-/**
  * A chart the page draws itself (src/components/projects/Chart.astro). Every
  * number is the figure as printed, so nothing is rounded in two places.
+ * Dumbbells and forests compare rows on one axis; a scatter puts one dot per
+ * thing measured on the same scale both ways; a ladder marks which levels of a
+ * test each row clears.
  */
-const projectChart = z.object({
+const barChart = z.object({
   kind: z.enum(['dumbbell', 'forest']),
   /** What it shows, for people who cannot see it. */
   title: z.string(),
@@ -1162,7 +1160,51 @@ const projectChart = z.object({
     )
     .min(1),
 });
+const pair = String.raw`-?\d*\.?\d+,-?\d*\.?\d+`;
+const scatterChart = z.object({
+  kind: z.literal('scatter'),
+  title: z.string(),
+  caption: z.string(),
+  /** The vertical axis's name; `xaxis` is the horizontal one's. Both share min, max and ticks. */
+  axis: z.string(),
+  xaxis: z.string(),
+  min: z.number(),
+  max: z.number(),
+  ticks: z.array(z.number()).min(2),
+  /** What one dot is, for the key. */
+  dots: z.string(),
+  points: z.string().regex(new RegExp(String.raw`^\s*${pair}(\s+${pair})*\s*$`), 'Points are "x,y" pairs separated by spaces.'),
+  /** When set, a dashed line where the two values are equal, with this name. */
+  diagonal: z.string().optional(),
+  mark: z.object({ x: z.number(), y: z.number(), label: z.string() }).optional(),
+  note: z.string().optional(),
+});
+const cellMark = String.raw`(✓|✗|n/a)`;
+const ladderChart = z
+  .object({
+    kind: z.literal('ladder'),
+    title: z.string(),
+    caption: z.string(),
+    levels: z.array(z.string()).min(1),
+    rows: z
+      .array(
+        z.object({
+          label: z.string(),
+          cells: z.string().regex(new RegExp(String.raw`^\s*${cellMark}(\s+${cellMark})*\s*$`), 'Each mark is ✓, ✗ or n/a, separated by spaces.'),
+        }),
+      )
+      .min(1),
+  })
+  .refine((c) => c.rows.every((r) => r.cells.trim().split(/\s+/).length === c.levels.length), {
+    message: 'Every ladder row needs one mark per level.',
+  });
+const projectChart = z.discriminatedUnion('kind', [barChart, scatterChart, ladderChart]);
 
+/**
+ * A picture on a project's page. `srcDark` is the same picture for the dark
+ * theme, when there is one, such as a diagram redrawn on dark paper; the page
+ * shows whichever matches the reader's theme.
+ */
 const projectPicture = z.object({
   src: z.string().startsWith('/uploads/'),
   srcDark: z.string().startsWith('/uploads/').optional(),
