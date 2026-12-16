@@ -1510,8 +1510,8 @@ export interface Timing {
 }
 
 /** The program's tempo for a movement. */
-export function timing(m: { iso?: boolean; heavy?: boolean; squeeze?: number; pause?: number; demo: Demo }): Timing {
-  if (m.demo.p === 'vacuum') return { down: 1.4, pause: 0.8, up: 1.2, top: 3 };
+export function timing(m: { iso?: boolean; heavy?: boolean; squeeze?: number; pause?: number; demo?: Demo }): Timing {
+  if (m.demo?.p === 'vacuum') return { down: 1.4, pause: 0.8, up: 1.2, top: 3 };
   if (m.iso) return { down: 3, pause: m.pause ?? 1, up: 1, top: m.squeeze ?? 0.3 };
   return { down: m.heavy ? 2 : 1.8, pause: m.pause ?? 0.3, up: 1, top: m.squeeze ?? 0.4 };
 }

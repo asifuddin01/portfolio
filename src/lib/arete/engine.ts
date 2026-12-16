@@ -8,7 +8,7 @@
  * it; a week not yet logged is projected from the target before it.
  *
  * Pure functions of the log, so they run the same in the page and in
- * scripts/test-palaestra.mjs.
+ * scripts/test-arete.mjs.
  */
 import {
   KINDS, LIFTS, VERSIONS, EX, WEEKS, sessionKey, blockStart, phaseOf, dayList,

@@ -1,30 +1,35 @@
 /**
- * The training log (src/pages/artifacts/private/palaestra.astro).
+ * The training log (src/pages/artifacts/private/arete.astro).
  *
  * Local first: every change is written to this device at once and then sent to
- * /artifacts/private/api/palaestra, one document per session, so a set logged
+ * /artifacts/private/api/arete, one document per session, so a set logged
  * with no signal is never lost and two devices never overwrite each other's
  * sessions. A document carries `u`, when it last changed; the newer one wins.
  *
- * The numbers come from src/lib/palaestra/engine.ts, the drawings from
- * figure.ts, the form guides from moves.ts.
+ * The program itself arrives the same way, as the document `program`, which
+ * only the private side writes (scripts/arete.mjs): this script fills the page
+ * with it (applyProgram) and keeps it on the device with the log. The numbers
+ * come from src/lib/arete/engine.ts; each movement is shown by its drawings
+ * from the exercise library, or a figure from figure.ts where the library had
+ * none that fit, beside a map of the muscles it works.
  */
 import {
-  DAYS, KINDS, LIFTS, PHASES, WEEKS, MAX_CYCLE, EX, phaseOf, dayList, sessionKey, blockStart, versionOf,
-  type Exercise, type Lifts,
-} from '../lib/palaestra/program.ts';
-import { MOVES, GROUPS, MUSCLE_NAMES, restOf, tempoOf, groupsOf } from '../lib/palaestra/moves.ts';
-import { Player, timing, phase, muscleMap, type Timing } from '../lib/palaestra/figure.ts';
+  DAYS, KINDS, LIFTS, PHASES, WEEKS, MAX_CYCLE, EX, phaseOf, dayList, sessionKey, blockStart, versionOf, loadProgram,
+  type Exercise, type Lifts, type Program,
+} from '../lib/arete/program.ts';
+import { MOVES, GROUPS, MUSCLE_NAMES, restOf, tempoOf, groupsOf, type Muscle } from '../lib/arete/moves.ts';
+import { Player, timing, phase, muscleMap, type Timing } from '../lib/arete/figure.ts';
 import {
   targetFor, tgtText, lastLog, cell, fmt, rng, unitOf, got, history, metricOf, volume, plannedVolume,
   tonnage, daysDone, sessionSets, recoveryFlag, nextUp, dayInfo, e1rm, logText,
   type Ctx, type Session, type Entry, type Check, type Docs, type Point,
-} from '../lib/palaestra/engine.ts';
+} from '../lib/arete/engine.ts';
 
-const API = '/artifacts/private/api/palaestra';
-const CACHE = 'palaestra-cache-v1';
-const UI_KEY = 'palaestra-ui';
-const REST_KEY = 'palaestra-rest';
+const API = '/artifacts/private/api/arete';
+const MEDIA = `${API}/media/`;
+const CACHE = 'arete-cache-v1';
+const UI_KEY = 'arete-ui';
+const REST_KEY = 'arete-rest';
 
 /* ------------------------------------------------------------- DOM ---- */
 
@@ -56,6 +61,8 @@ const $$ = <T extends Element>(sel: string, root: ParentNode = document) => [...
 
 let docs: Docs = {};
 let dirty = new Set<string>();
+/** The program has arrived and is loaded: until then there is nothing to draw. */
+let ready = false;
 type Mode = 'loading' | 'live' | 'saving' | 'local' | 'offline' | 'expired' | 'error';
 let mode: Mode = 'loading';
 const ui = { c: 1, w: 1, d: 1, view: 'session', mv: '' };
@@ -79,6 +86,7 @@ function loadCache(): void {
   } catch {
     /* a broken cache is replaced by the server's copy */
   }
+  applyProgram();
 }
 function saveCache(): void {
   try {
@@ -134,14 +142,19 @@ async function pull(): Promise<void> {
     if (!res.ok) return setMode('error', body.message ?? `The log server answered ${res.status}.`);
     const server: Docs = body.docs ?? {};
     for (const [k, v] of Object.entries(server)) {
+      if (k === 'program') {
+        docs.program = v;
+        continue;
+      }
       if (stamp(docs[k]) > stamp(v)) dirty.add(k);
       else if (stamp(docs[k]) < stamp(v) || !(k in docs)) {
         docs[k] = v;
         dirty.delete(k);
       }
     }
-    for (const k of Object.keys(docs)) if (!(k in server)) dirty.add(k);
+    for (const k of Object.keys(docs)) if (!(k in server) && k !== 'program') dirty.add(k);
     saveCache();
+    applyProgram();
     try {
       localStorage.setItem('codex-owner', '1');
       document.documentElement.dataset.owner = '';
@@ -227,6 +240,37 @@ function setMode(m: Mode, msg = ''): void {
   el.textContent = text[m];
   el.dataset.tone = m === 'expired' || m === 'error' || m === 'offline' ? 'warn' : '';
   if (m === 'expired') el.append(' ', h('a', { href: location.href }, 'Sign in again'));
+  if (!ready) waiting();
+}
+
+/* --------------------------------------------------------- program ---- */
+
+let applied: unknown;
+/** The program arrived, or changed: load it and fill what is only its words. */
+function applyProgram(): void {
+  const p = docs.program as Program | undefined;
+  if (!p || p === applied) return;
+  applied = p;
+  loadProgram(p);
+  ready = true;
+  const lede = $<HTMLElement>('#pl-lede');
+  if (lede) lede.textContent = p.lede;
+  // The owner's own text, written by the private side only: the API refuses
+  // to take a `program` from the page.
+  const manual = $<HTMLElement>('#pl-manual-text');
+  if (manual) manual.innerHTML = p.manual;
+  buildLibrary();
+  buildLifts();
+}
+
+/** Before the program has arrived, the views say why they are empty. */
+function waiting(): void {
+  const say = mode === 'loading'
+    ? 'Opening the program…'
+    : mode === 'expired'
+      ? 'Your sign-in has expired: sign in again to open the program.'
+      : 'The program could not be loaded. It comes from your archive, behind your sign-in; once it has loaded here, it stays on this device.';
+  for (const id of ['session', 'weeks', 'progress']) $(`#v-${id}`)?.replaceChildren(h('p', { class: 'pl-empty' }, say));
 }
 
 /* ---------------------------------------------------------- render ---- */
@@ -253,6 +297,7 @@ function showView(v: string): void {
 
 /** Re-render what is on screen. `fromServer` leaves a field being typed in alone. */
 function render(fromServer = false): void {
+  if (!ready) return waiting();
   renderFigs();
   renderBar();
   const typing = document.activeElement?.closest('#v-session') && document.activeElement?.matches('input, textarea');
@@ -451,7 +496,7 @@ function card(x: Exercise, flag: boolean, superset?: 'A' | 'B'): HTMLElement {
   const fig = h(
     'button',
     { type: 'button', class: 'pl-card-fig', 'aria-label': `How to do ${x.name.toLowerCase()}`, onclick: () => openMove(x.mv) },
-    svgFor(x.mv),
+    demoFor(x.mv),
     h('span', {}, 'Form guide'),
   );
   const top = h(
@@ -711,7 +756,7 @@ function tickRest(): void {
     if (time) time.textContent = mmss(left);
     if (lbl) lbl.textContent = 'Rest';
     if (fill) fill.style.transform = `scaleX(${Math.max(0, left / rest.total)})`;
-    document.title = `${mmss(left)} rest · Palaestra`;
+    document.title = `${mmss(left)} rest · Arete`;
   } else {
     if (!rest.fired) {
       rest.fired = true;
@@ -723,7 +768,7 @@ function tickRest(): void {
     if (time) time.textContent = mmss(left);
     if (lbl) lbl.textContent = 'Go · over by';
     if (fill) fill.style.transform = 'scaleX(0)';
-    document.title = 'Next set · Palaestra';
+    document.title = 'Next set · Arete';
     if (left < -90) return stopRest();
   }
   restTick = window.setTimeout(tickRest, 250);
@@ -871,7 +916,7 @@ function downloadCSV(): void {
     }
   }
   const url = URL.createObjectURL(new Blob([out.join('\n')], { type: 'text/csv' }));
-  h('a', { href: url, download: `palaestra-log-${today()}.csv` }).click();
+  h('a', { href: url, download: `arete-log-${today()}.csv` }).click();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
@@ -1066,7 +1111,9 @@ function renderProgress(): void {
       ),
     ),
   );
-  const maps = h('div', { class: 'pl-map' }, mapSvg('front', done, plan), mapSvg('back', done, plan));
+  const sets = (g: string) => `${GROUPS.find((x) => x.key === g)?.name ?? g}: ${done[g] ?? 0} of ${plan[g] ?? 0} sets`;
+  const level = (g: string) => (plan[g] ? Math.min(1, done[g] / plan[g]) : null);
+  const maps = h('div', { class: 'pl-map' }, mapSvg('front', level, sets), mapSvg('back', level, sets));
   const vol = h(
     'section',
     { class: 'pl-panel' },
@@ -1148,22 +1195,34 @@ function renderProgress(): void {
   root.replaceChildren(lift, keyLifts, vol, tonPanel, body, recPanel);
 }
 
-function mapSvg(view: 'front' | 'back', done: Record<string, number>, plan: Record<string, number>): SVGSVGElement {
+/** The body from the front or behind, each muscle group shaded by `level`, 0–1, or plain for null. */
+function mapSvg(view: 'front' | 'back', level: (g: string) => number | null, title: (g: string) => string): SVGSVGElement {
   const mm = muscleMap(view);
   const svg = s('svg', { class: 'pl-fig', viewBox: mm.viewBox, role: 'img', 'aria-label': `Muscle map, ${view}` });
   for (const sh of mm.shapes) {
     const p = s('path', { d: sh.d, class: sh.c });
     if (sh.w != null) p.setAttribute('stroke-width', String(sh.w));
     if (sh.g) {
-      const g = GROUPS.find((x) => x.key === sh.g);
+      const v = level(sh.g);
       p.dataset.g = sh.g;
-      if (!plan[sh.g]) p.setAttribute('data-none', '');
-      else p.style.setProperty('--v', String(Math.min(1, done[sh.g] / plan[sh.g])));
-      p.append(s('title', {}, `${g?.name ?? sh.g}: ${done[sh.g] ?? 0} of ${plan[sh.g] ?? 0} sets`));
+      if (v == null) p.setAttribute('data-none', '');
+      else p.style.setProperty('--v', String(v));
+      p.append(s('title', {}, title(sh.g)));
     }
     svg.append(p);
   }
   return svg;
+}
+
+/** The muscles a movement works, front and back: the main ones strong, the helpers light. */
+function targetMap(mv: string): HTMLElement {
+  const m = MOVES[mv];
+  const has = (list: readonly Muscle[] | undefined, g: string) => !!list?.some((x) => GROUPS.find((y) => y.key === g)?.muscles.includes(x));
+  const level = (g: string) => (has(m.p, g) || has(m.s, g) ? 1 : null);
+  const title = (g: string) => `${GROUPS.find((x) => x.key === g)?.name ?? g}${has(m.p, g) ? ': worked' : has(m.s, g) ? ': helps' : ''}`;
+  const map = h('div', { class: 'pl-map' }, mapSvg('front', level, title), mapSvg('back', level, title));
+  for (const p of $$<SVGPathElement>('path[data-g]', map)) if (!has(m.p, p.dataset.g!) && has(m.s, p.dataset.g!)) p.classList.add('help');
+  return map;
 }
 
 /* ------------------------------------------------- demonstrations ---- */
@@ -1174,15 +1233,47 @@ const live = new Map<SVGSVGElement, { p: Player; tm: Timing; t0: number }>();
 let raf = 0;
 let last = 0;
 
+/**
+ * How a movement is shown: its drawings from the library on a plate, a start
+ * and an end in turn over the length of one rep, or a single picture; in the
+ * dialog, its animation if the library has one. Where the library had nothing
+ * that fit, the figure from figure.ts, and failing that the muscles it works.
+ * In the dialog that last case is null: the muscle map is there already.
+ */
+function demoFor(mv: string, big = false): Element | null {
+  const m = MOVES[mv];
+  const md = m?.media;
+  if (big && md?.video) {
+    const v = h('video', { src: MEDIA + md.video, poster: md.poster ? MEDIA + md.poster : null, loop: true, playsinline: true, preload: 'auto', class: 'ink' });
+    v.muted = true;
+    return h('div', { class: 'pl-plate', 'aria-hidden': 'true' }, v);
+  }
+  if (md?.frames?.length) {
+    const tm = timing(m);
+    return h(
+      'div',
+      { class: `pl-plate${md.frames.length > 1 ? ' pl-flip' : ''}`, style: `--rep:${(tm.down + tm.pause + tm.up + tm.top).toFixed(1)}s`, 'aria-hidden': 'true' },
+      // Line drawings and renders are on white: multiplied, the white takes the plate's colour.
+      ...md.frames.map((f) => h('img', { src: MEDIA + f, alt: '', loading: big ? null : 'lazy', decoding: 'async', class: f.startsWith('rd-') ? null : 'ink' })),
+    );
+  }
+  if (m?.demo) {
+    const svg = svgFor(mv);
+    if (big) svg.classList.add('pl-fig-big');
+    return svg;
+  }
+  return big || !m ? null : h('div', { class: 'pl-mapthumb', 'aria-hidden': 'true' }, targetMap(mv));
+}
+
 function svgFor(mv: string): SVGSVGElement {
   return s('svg', { class: 'pl-fig', 'data-demo': mv, 'aria-hidden': 'true' });
 }
 function playerFor(svg: SVGSVGElement): Player | null {
-  const mv = svg.dataset.demo ?? '';
-  if (!MOVES[mv]) return null;
+  const demo = MOVES[svg.dataset.demo ?? '']?.demo;
+  if (!demo) return null;
   let p = players.get(svg);
   if (!p) {
-    p = new Player(svg, MOVES[mv].demo);
+    p = new Player(svg, demo);
     players.set(svg, p);
   }
   return p;
@@ -1234,18 +1325,33 @@ function attachFigures(root: ParentNode): void {
 /* ---- the movement dialog ---- */
 
 let bigPlaying = true;
+/** Play or pause what moves in the dialog: the animation, the drawings in turn, or the figure. */
+function playBig(on: boolean): void {
+  const box = $<HTMLElement>('#pl-move-media');
+  if (!box) return;
+  const video = $<HTMLVideoElement>('video', box);
+  if (video && on) void video.play().catch(() => {});
+  else video?.pause();
+  $<HTMLElement>('.pl-flip', box)?.toggleAttribute('data-paused', !on);
+  const svg = $<SVGSVGElement>('svg[data-demo]', box);
+  if (svg && on) play(svg);
+  else if (svg) {
+    live.delete(svg);
+    playerFor(svg)?.still();
+  }
+}
 function openMove(mv: string): void {
   const m = MOVES[mv];
   const dlg = $<HTMLDialogElement>('#pl-move');
-  const fig = $<SVGSVGElement>('#pl-move-fig');
-  if (!m || !dlg || !fig) return;
+  const box = $<HTMLElement>('#pl-move-media');
+  if (!m || !dlg || !box) return;
   const set = (id: string, text: string) => {
     const el = $<HTMLElement>(id);
     if (el) el.textContent = text;
   };
   set('#pl-move-h', m.name);
   set('#pl-move-gear', m.gear);
-  const names = (list?: readonly string[]) => (list ?? []).map((x) => MUSCLE_NAMES[x as keyof typeof MUSCLE_NAMES]).join(', ');
+  const names = (list?: readonly Muscle[]) => (list ?? []).map((x) => MUSCLE_NAMES[x]).join(', ');
   set('#pl-move-muscles', `Works ${names(m.p) || 'the core'}${m.s?.length ? `, with help from ${names(m.s).toLowerCase()}` : ''}.`);
   set('#pl-move-setup', m.setup);
   $('#pl-move-steps')?.replaceChildren(...m.steps.map((x) => h('li', {}, x)));
@@ -1261,45 +1367,95 @@ function openMove(mv: string): void {
     pts.length ? h('h3', { class: 'pl-h4' }, 'Your log') : '',
     pts.length ? chart(pts, { unit: metricOf(mv).unit, label: metricOf(mv).label, small: true, best: true }) : '',
   );
-  fig.dataset.demo = mv;
-  players.delete(fig);
-  live.delete(fig);
-  bigPlaying = !reduced.matches;
+
+  playBig(false);
+  const demo = demoFor(mv, true);
+  box.replaceChildren(demo ?? '');
+  box.hidden = !demo;
+  $('#pl-move-map')?.replaceChildren(
+    targetMap(mv),
+    h('figcaption', { class: 'pl-key' }, h('i', { class: 'main' }), 'Worked', h('i', { class: 'help' }), 'Helps'),
+  );
+  const credit = $<HTMLElement>('#pl-move-credit');
+  if (credit) {
+    credit.textContent = m.media?.credit ?? '';
+    credit.hidden = !m.media?.credit;
+  }
+  // The drawings in turn stand still, side by side, for reduced motion.
+  const moves = !!m.media?.video || (!m.media && !!m.demo) || ((m.media?.frames?.length ?? 0) > 1 && !reduced.matches);
+  bigPlaying = moves && !reduced.matches;
   const btn = $<HTMLButtonElement>('#pl-move-play');
   if (btn) {
+    btn.hidden = !moves;
     btn.textContent = bigPlaying ? 'Pause' : 'Play';
     btn.setAttribute('aria-pressed', String(!bigPlaying));
   }
   if (!dlg.open) dlg.showModal();
-  if (bigPlaying) play(fig);
-  else playerFor(fig)?.still();
+  playBig(bigPlaying);
 }
 function initDialog(): void {
   const dlg = $<HTMLDialogElement>('#pl-move');
-  const fig = $<SVGSVGElement>('#pl-move-fig');
-  if (!dlg || !fig) return;
+  if (!dlg) return;
   $('#pl-move-close')?.addEventListener('click', () => dlg.close());
   dlg.addEventListener('click', (e) => {
     if (e.target === dlg) dlg.close();
   });
-  dlg.addEventListener('close', () => live.delete(fig));
+  // `close` arrives a task later: by then the dialog may be open on another movement.
+  dlg.addEventListener('close', () => {
+    if (!dlg.open) playBig(false);
+  });
   $('#pl-move-play')?.addEventListener('click', (e) => {
     bigPlaying = !bigPlaying;
     const b = e.currentTarget as HTMLButtonElement;
     b.textContent = bigPlaying ? 'Pause' : 'Play';
     b.setAttribute('aria-pressed', String(!bigPlaying));
-    if (bigPlaying) play(fig);
-    else {
-      live.delete(fig);
-      playerFor(fig)?.still();
-    }
+    playBig(bigPlaying);
   });
 }
 
 /* ------------------------------------------------------- library ---- */
 
+/** Every movement the program uses, by the muscle group it works most, with the days it is on. */
+function buildLibrary(): void {
+  const ul = $<HTMLElement>('#pl-lib');
+  if (!ul) return;
+  const used = new Map<string, string[]>();
+  for (const x of Object.values(EX)) {
+    const list = used.get(x.mv) ?? [];
+    if (!list.includes(`${x.v}${x.day}`)) list.push(`${x.v}${x.day}`);
+    used.set(x.mv, list);
+  }
+  const first = (mv: string) => {
+    const i = GROUPS.findIndex((g) => MOVES[mv].p.some((m) => g.muscles.includes(m)));
+    return i < 0 ? GROUPS.length : i;
+  };
+  const group = (mv: string) => GROUPS[first(mv)]?.key ?? 'other';
+  const lib = [...used.keys()].filter((mv) => MOVES[mv]).sort((a, b) => first(a) - first(b) || MOVES[a].name.localeCompare(MOVES[b].name));
+  $('#pl-lib-filter')?.replaceChildren(
+    h('button', { type: 'button', 'aria-pressed': 'true', 'data-g': '' }, 'All'),
+    ...GROUPS.filter((g) => lib.some((mv) => group(mv) === g.key)).map((g) => h('button', { type: 'button', 'aria-pressed': 'false', 'data-g': g.key }, g.name)),
+  );
+  detachFigures(ul);
+  ul.replaceChildren(
+    ...lib.map((mv) =>
+      h(
+        'li',
+        { 'data-g': group(mv) },
+        h(
+          'button',
+          { type: 'button', class: 'pl-mv', 'data-move': mv },
+          demoFor(mv),
+          h('span', { class: 'pl-mv-name' }, MOVES[mv].name),
+          h('span', { class: 'pl-mv-meta' }, MOVES[mv].p.map((x) => MUSCLE_NAMES[x]).join(', ') || 'Core'),
+          h('span', { class: 'pl-mv-where' }, used.get(mv)!.join(' · ')),
+        ),
+      ),
+    ),
+  );
+  attachFigures(ul);
+}
+
 function initLibrary(): void {
-  attachFigures($('#pl-lib') ?? document);
   $('#pl-lib')?.addEventListener('click', (e) => {
     const b = (e.target as Element).closest<HTMLElement>('[data-move]');
     if (b) openMove(b.dataset.move!);
@@ -1316,6 +1472,22 @@ function initLibrary(): void {
 }
 
 /* -------------------------------------------------------- numbers ---- */
+
+/** The rows of "Your numbers", one per lift the program starts from. */
+function buildLifts(): void {
+  $('#pl-lift-rows')?.replaceChildren(
+    ...LIFTS.map((l) =>
+      h(
+        'div',
+        { class: 'pl-lift' },
+        h('label', { for: `lift-${l.key}` }, l.name, l.per ? h('small', {}, ` · ${l.per}`) : null),
+        h('input', { id: `lift-${l.key}`, name: `${l.key}.e`, type: 'number', inputmode: 'decimal', step: '0.5', min: '0', max: '1000', placeholder: 'max, kg' }),
+        h('input', { name: `${l.key}.note`, type: 'text', maxlength: '80', 'aria-label': `${l.name}: where the number came from`, placeholder: 'from, e.g. 100 kg × 5' }),
+      ),
+    ),
+  );
+  fillLifts();
+}
 
 function fillLifts(): void {
   const form = $<HTMLFormElement>('#pl-lifts');

@@ -5,7 +5,7 @@
  * from ./dist, and wrangler.jsonc sends only these paths here:
  *
  *   /artifacts/private/api/*   the private archive's data — list, add, edit, delete —
- *                              and the training log's (edge/palaestra.js)
+ *                              and the training log's (edge/arete.js)
  *   /artifacts/private/file/*  the archive's files, served so they open anywhere
  *   /api/artifacts/*   the inbox, for adding from a script or from Cowork
  *   /api/share/*       one artifact shared by link and passkey (edge/share.js)
@@ -28,7 +28,7 @@
 
 import { marked } from 'marked';
 import { verifyAccess } from './access.js';
-import { palaestra } from './palaestra.js';
+import { arete } from './arete.js';
 import { shares, sharedArtifact, unlock, withdrawAll } from './share.js';
 import { tutor } from './tutor.js';
 
@@ -172,7 +172,7 @@ export default {
 
 async function api(request, env, pathname, who) {
   const rest = pathname.slice('/artifacts/private/api/'.length).split('/');
-  if (rest[0] === 'palaestra') return palaestra(request, env, rest.slice(1));
+  if (rest[0] === 'arete') return withByteRanges(request, await arete(request, env, rest.slice(1)), pathname);
   if (rest[0] !== 'items') return oops(404, 'not-found', 'No such endpoint.');
   const id = rest[1];
 

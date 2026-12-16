@@ -1,20 +1,20 @@
 ---
 /**
- * Palaestra: the owner's training log, behind the same Cloudflare Access gate
+ * Arete: the owner's training log, behind the same Cloudflare Access gate
  * as the private archive (/artifacts/private/*), so only the owner reaches it.
  *
- * The program, the form guides and the demonstrations are rendered here and
- * are public in the repository; what is logged, and the lifts that set the
- * start weights, come from /artifacts/private/api/palaestra (edge/palaestra.js)
- * and stay behind Access. The page keeps a copy on the device, so a set logged
- * with no signal is saved there and uploaded when the connection returns.
+ * This page is the frame and nothing more. The program, its form guides and
+ * its demonstrations, the lifts that set the start weights and everything
+ * logged all come from /artifacts/private/api/arete (edge/arete.js),
+ * behind Access, and are drawn by src/scripts/arete.ts. None of it is in
+ * this repository (scripts/arete.mjs says where it lives). The page keeps
+ * a copy on the device, so a set logged with no signal is saved there and
+ * uploaded when the connection returns.
  *
  * Noindexed, out of the sitemap, disallowed in robots.txt, out of the search.
  */
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { AUTHOR } from '../../../consts';
-import { MOVES, GROUPS, MUSCLE_NAMES } from '../../../lib/palaestra/moves.ts';
-import { EX, LIFTS, PHASES } from '../../../lib/palaestra/program.ts';
 
 const VIEWS = [
   ['session', 'Session'],
@@ -23,39 +23,20 @@ const VIEWS = [
   ['exercises', 'Exercises'],
   ['manual', 'Manual'],
 ] as const;
-
-// The library: every movement the program uses, by the muscle it works most.
-const used = new Map<string, string[]>();
-for (const x of Object.values(EX)) {
-  const where = `${x.v}${x.day}`;
-  const list = used.get(x.mv) ?? [];
-  if (!list.includes(where)) list.push(where);
-  used.set(x.mv, list);
-}
-const firstGroup = (mv: string) => {
-  const i = GROUPS.findIndex((g) => MOVES[mv].p.some((m) => g.muscles.includes(m)));
-  return i < 0 ? GROUPS.length : i;
-};
-const library = [...used.keys()].sort((a, b) => firstGroup(a) - firstGroup(b) || MOVES[a].name.localeCompare(MOVES[b].name));
-const groupOf = (mv: string) => GROUPS[firstGroup(mv)]?.key ?? 'other';
-const muscles = (list: readonly string[] = []) => list.map((m) => MUSCLE_NAMES[m as keyof typeof MUSCLE_NAMES]).join(', ');
 ---
 <BaseLayout
-  title={`Palaestra — ${AUTHOR}`}
-  description="The private training log: a five-day Classic Physique program in two versions."
-  folio="P"
+  title={`Arete — ${AUTHOR}`}
+  description="The private training log."
+  folio="A"
   noindex
   router={false}
 >
   <div class="codex pl" id="pl" data-state="loading">
     <header class="pl-head">
       <p class="pl-kicker">Private · only you can see this</p>
-      <h1 class="pl-h1">Palaestra</h1>
-      <p class="pl-lede">
-        Five training days a week, each with two versions. Version A runs for six weeks, then
-        Version B for six, then A again to beat your old numbers. Every target below is worked
-        out from what you logged.
-      </p>
+      <h1 class="pl-h1">Arete</h1>
+      <p class="pl-gloss"><span lang="grc">ἀρετή</span>: excellence, made the way Aristotle said virtue is, by doing the thing again and again.</p>
+      <p class="pl-lede" id="pl-lede"></p>
       <dl class="pl-figs" id="pl-figs">
         <div><dt>Up next</dt><dd data-fig="next">—</dd></div>
         <div><dt>This week</dt><dd data-fig="week">—</dd></div>
@@ -83,139 +64,22 @@ const muscles = (list: readonly string[] = []) => list.map((m) => MUSCLE_NAMES[m
       <div class="pl-libhead">
         <h2 id="pl-lib-h" class="pl-h2">How to perform every exercise</h2>
         <p class="pl-note">
-          Each figure lifts at the program's tempo: three seconds down on isolation work, the
-          pause in the stretch, the squeeze where the program asks for one. The muscle that
-          works is drawn in red. Open one for the setup, the steps and what to avoid.
+          Every exercise in the program, drawn at the start and the end of the rep. Open one for
+          the muscles it works, the setup, the steps and what to avoid.
         </p>
-        <div class="pl-chips" id="pl-lib-filter" role="group" aria-label="Filter by muscle">
-          <button type="button" aria-pressed="true" data-g="">All</button>
-          {GROUPS.filter((g) => library.some((mv) => groupOf(mv) === g.key)).map((g) => (
-            <button type="button" aria-pressed="false" data-g={g.key}>{g.name}</button>
-          ))}
-        </div>
+        <div class="pl-chips" id="pl-lib-filter" role="group" aria-label="Filter by muscle"></div>
       </div>
-      <ul class="pl-lib" id="pl-lib">
-        {library.map((mv) => {
-          const m = MOVES[mv];
-          return (
-            <li data-g={groupOf(mv)}>
-              <button type="button" class="pl-mv" data-move={mv}>
-                <svg class="pl-fig" data-demo={mv} aria-hidden="true"></svg>
-                <span class="pl-mv-name">{m.name}</span>
-                <span class="pl-mv-meta">{muscles(m.p) || 'Core'}</span>
-                <span class="pl-mv-where">{used.get(mv)!.join(' · ')}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      <ul class="pl-lib" id="pl-lib"></ul>
+      <p class="pl-credit">
+        Drawings by <a href="https://repdb.co" rel="nofollow">RepDB (repdb.co)</a> and
+        <a href="https://github.com/everkinetic/data">Everkinetic</a>, CC BY-SA 4.0; renders and
+        animation from <a href="https://wger.de">wger</a>, CC BY-SA 4.0. Each exercise names its source.
+      </p>
     </section>
 
     <section class="pl-view pl-manual" id="v-manual" aria-labelledby="pl-man-h" hidden>
       <h2 id="pl-man-h" class="pl-h2">The program</h2>
-      <p>
-        Five training days a week, each with two versions. Run Version A for 6 weeks, then
-        Version B for 6 weeks, then start A again and beat your old numbers. Built for 2 years
-        of training, a recomp goal and sessions of up to 2 hours. Recomp only works if the diet
-        matches: roughly 1.6–2.2 g of protein per kg of bodyweight a day, calories at or
-        slightly under maintenance, and 7–9 hours of sleep.
-      </p>
-
-      <h3 class="pl-h3">Weekly schedule</h3>
-      <p>Train 3 days, rest 1 day, train 2 days, rest 1 day, then repeat.</p>
-      <div class="pl-tablewrap">
-        <table class="pl-table">
-          <thead><tr><th scope="col">Session</th><th scope="col">Training</th><th scope="col">Version A focus</th><th scope="col">Version B focus</th></tr></thead>
-          <tbody>
-            <tr><th scope="row">Day 1</th><td>Chest + Biceps</td><td>Full chest, lower chest</td><td>Upper chest</td></tr>
-            <tr><th scope="row">Day 2</th><td>Back + Traps</td><td>Thickness</td><td>Width</td></tr>
-            <tr><th scope="row">Day 3</th><td>Shoulders + Triceps</td><td>Heavy press, free weights</td><td>Stretch, cables and machines</td></tr>
-            <tr class="pl-rest"><th scope="row">Rest</th><td colspan="3">Walking and mobility</td></tr>
-            <tr><th scope="row">Day 4</th><td>Legs + Calves</td><td>Squat-led, quads first</td><td>Leg extension first</td></tr>
-            <tr><th scope="row">Day 5</th><td>Arms + Abs + Cardio</td><td>Biceps focus</td><td>Triceps focus</td></tr>
-            <tr class="pl-rest"><th scope="row">Rest</th><td colspan="3">Full recovery</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <p>
-        Each session takes about 75–100 minutes including warm-up, inside your 2-hour limit. If a
-        day has to move, keep the order and keep at least one day between Day 2 and Day 4,
-        because deadlifts and squats both load the lower back.
-      </p>
-
-      <h3 class="pl-h3">How the rotation works</h3>
-      <p>
-        Each version runs for 6 weeks: 1 intro week, 4 beast-mode weeks and 1 deload week. Six
-        weeks gives you enough sessions to add weight on the same lifts, and the deload arrives
-        before this much intensity wears down your joints.
-      </p>
-      <div class="pl-tablewrap">
-        <table class="pl-table">
-          <thead><tr><th scope="col">Weeks</th><th scope="col">Version</th><th scope="col">Phase</th><th scope="col">How to train</th></tr></thead>
-          <tbody>
-            <tr><th scope="row">1</th><td>A</td><td><span class="pl-ph" data-phase="intro">Intro</span></td><td>{PHASES.intro.how}</td></tr>
-            <tr><th scope="row">2–5</th><td>A</td><td><span class="pl-ph" data-phase="beast">Beast mode</span></td><td>{PHASES.beast.how}</td></tr>
-            <tr><th scope="row">6</th><td>A</td><td><span class="pl-ph" data-phase="deload">Deload</span></td><td>{PHASES.deload.how}</td></tr>
-            <tr><th scope="row">7</th><td>B</td><td><span class="pl-ph" data-phase="intro">Intro</span></td><td>Same as week 1.</td></tr>
-            <tr><th scope="row">8–11</th><td>B</td><td><span class="pl-ph" data-phase="beast">Beast mode</span></td><td>Same as weeks 2–5.</td></tr>
-            <tr><th scope="row">12</th><td>B</td><td><span class="pl-ph" data-phase="deload">Deload</span></td><td>Same as week 6.</td></tr>
-            <tr><th scope="row">13 onward</th><td>A</td><td>New cycle</td><td>Start from your week 5 weights and beat them.</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <h3 class="pl-h3">Beast mode rules</h3>
-      <p>
-        Every machine, cable, isolation and bodyweight set goes to failure, rest stays short, and
-        heavy compound lifts stop 1 rep short. That gives you the most pump and fatigue without
-        wrecking your joints or your next session.
-      </p>
-      <dl class="pl-rules">
-        <div><dt>Warm-up</dt><dd>5 minutes of easy cardio. The first exercise of each day starts with 2 warm-up sets: about 50% of your working weight for 8 reps, then 75% for 4 reps. Deadlifts and rack pulls get 3–4 ramp-up sets instead, sumo deadlifts later in the session get 2, and Romanian deadlifts get 1. Every other exercise starts straight with working sets, and warm-up sets never count.</dd></div>
-        <div><dt>Heavy compound lifts</dt><dd>Squats, barbell, Smith and dumbbell presses, barbell and dumbbell rows, pull-ups, skull crushers: stop 1 rep short of failure (1 RIR). Deadlifts, rack pulls and Romanian deadlifts stay at 2 RIR. No forced reps, and use a technique only where the table lists one.</dd></div>
-        <div><dt>Machines, cables, isolation and bodyweight</dt><dd>Every working set goes to failure. The last set also gets the technique written next to it.</dd></div>
-        <div><dt>Tempo</dt><dd>3 seconds down on every isolation rep, with a 1-second pause in the stretch.</dd></div>
-        <div><dt>Rest</dt><dd>2 minutes on heavy compound lifts, 45–60 seconds on everything else, and 60 seconds after each superset round. The timer on the session page starts itself when you log a set.</dd></div>
-        <div><dt>Recovery check</dt><dd>If the first lift of a day goes down 2 sessions in a row, skip that day's finisher for one week. The session page watches for this and says so.</dd></div>
-        <div><dt>Joint pain</dt><dd>Not muscle burn: swap that exercise for a similar one from the other version.</dd></div>
-      </dl>
-
-      <h3 class="pl-h3">Techniques</h3>
-      <div class="pl-tablewrap">
-        <table class="pl-table">
-          <thead><tr><th scope="col">Technique</th><th scope="col">How to do it</th></tr></thead>
-          <tbody>
-            <tr><th scope="row">Superset (3A + 3B)</th><td>Do A, then B with no rest. Rest after the pair.</td></tr>
-            <tr><th scope="row">Drop set</th><td>Reach failure, cut the weight by 25–30% at once, go to failure again.</td></tr>
-            <tr><th scope="row">Double drop</th><td>A drop set with two drops.</td></tr>
-            <tr><th scope="row">Run the rack</th><td>Dumbbell drop set: reach failure, grab the next lighter pair, repeat 3 times.</td></tr>
-            <tr><th scope="row">Rest-pause</th><td>Reach failure, rest 10–15 seconds, do more reps. Repeat twice more.</td></tr>
-            <tr><th scope="row">Lengthened partials</th><td>After failure, keep doing half reps in the stretched half of the movement.</td></tr>
-            <tr><th scope="row">21s</th><td>7 reps in the bottom half, 7 in the top half, 7 full reps, no rest.</td></tr>
-            <tr><th scope="row">Finisher</th><td>One last pump exercise to failure, only while your form is still clean.</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <h3 class="pl-h3">Progression and logging</h3>
-      <p>
-        Add reps first, then weight, and log every working set so you always know what to beat.
-        Start each exercise at the bottom of its rep range. Add 1–2 reps a week with the same
-        weight and clean form. When every set reaches the top of the range, add weight next
-        session: 2.5–5 kg on compounds, 1–2 kg on isolation. Drop back to the bottom of the range
-        and build up again.
-      </p>
-      <ol class="pl-example" aria-label="Example: military press, 3 × 6–8 at 60 kg">
-        <li><span>Week 2</span><b>60 kg</b> 8 · 7 · 6</li>
-        <li><span>Week 3</span><b>60 kg</b> 8 · 8 · 7</li>
-        <li><span>Week 4</span><b>60 kg</b> 8 · 8 · 8</li>
-        <li><span>Week 5</span><b>62.5 kg</b> back to 6 · 6 · 6</li>
-      </ol>
-      <p>
-        Log weight × reps for each working set, plus any technique you used. On a recomp, lifts
-        going up while your waist goes down means it is working: the Progress page puts the two
-        side by side.
-      </p>
+      <div class="pl-manual-text" id="pl-manual-text"></div>
 
       <h3 class="pl-h3" id="numbers">Your numbers</h3>
       <p class="pl-note">
@@ -225,13 +89,7 @@ const muscles = (list: readonly string[] = []) => list.map((m) => MUSCLE_NAMES[m
         sign-in, never in the public code.
       </p>
       <form class="pl-lifts" id="pl-lifts">
-        {LIFTS.map((l) => (
-          <div class="pl-lift">
-            <label for={`lift-${l.key}`}>{l.name}{l.per && <small> · {l.per}</small>}</label>
-            <input id={`lift-${l.key}`} name={`${l.key}.e`} type="number" inputmode="decimal" step="0.5" min="0" max="1000" placeholder="max, kg" />
-            <input name={`${l.key}.note`} type="text" maxlength="80" aria-label={`${l.name}: where the number came from`} placeholder="from, e.g. 100 kg × 5" />
-          </div>
-        ))}
+        <div class="pl-lift-rows" id="pl-lift-rows"></div>
         <p class="pl-lifts-foot">
           <span class="pl-calc">Estimate a max: <input id="pl-calc-kg" type="number" inputmode="decimal" step="0.5" min="0" aria-label="Weight lifted, kg" placeholder="kg" /> × <input id="pl-calc-r" type="number" inputmode="numeric" min="1" max="30" aria-label="Reps" placeholder="reps" /> = <output id="pl-calc-out">—</output></span>
           <button type="submit" class="pl-btn">Save numbers</button>
@@ -250,11 +108,13 @@ const muscles = (list: readonly string[] = []) => list.map((m) => MUSCLE_NAMES[m
     <dialog class="pl-dialog" id="pl-move" aria-labelledby="pl-move-h">
       <div class="pl-dlg">
         <div class="pl-dlg-fig">
-          <svg class="pl-fig pl-fig-big" id="pl-move-fig" aria-hidden="true"></svg>
+          <div class="pl-media" id="pl-move-media"></div>
           <div class="pl-dlg-play">
             <button type="button" class="pl-btn pl-btn-quiet" id="pl-move-play" aria-pressed="false">Pause</button>
             <span class="pl-note" id="pl-move-tempo"></span>
           </div>
+          <figure class="pl-target" id="pl-move-map"></figure>
+          <p class="pl-credit" id="pl-move-credit"></p>
         </div>
         <div class="pl-dlg-text">
           <p class="pl-kicker" id="pl-move-gear"></p>
@@ -286,7 +146,7 @@ const muscles = (list: readonly string[] = []) => list.map((m) => MUSCLE_NAMES[m
 </BaseLayout>
 
 <script>
-  import '../../../scripts/palaestra.ts';
+  import '../../../scripts/arete.ts';
 </script>
 
 <style is:global>
@@ -303,7 +163,8 @@ const muscles = (list: readonly string[] = []) => list.map((m) => MUSCLE_NAMES[m
     max-width: min(100%, 84rem);
   }
   .pl-kicker { font-family: var(--font-mono); font-size: var(--t-xs); letter-spacing: 0.2em; text-transform: uppercase; color: var(--brass-text); margin: 0 0 0.7rem; }
-  .pl-h1 { font-size: clamp(var(--t-2xl), 6vw, 4.4rem); line-height: 1; margin: 0 0 1rem; }
+  .pl-h1 { font-size: clamp(var(--t-2xl), 6vw, 4.4rem); line-height: 1; margin: 0 0 0.5rem; }
+  .pl-gloss { font-family: var(--font-display); font-style: italic; font-size: var(--t-md); color: var(--fundus); margin: 0 0 1.1rem; max-width: 62ch; }
   .pl-h2 { font-size: clamp(1.5rem, 3vw, 2.1rem); line-height: 1.12; margin: 0 0 0.6rem; }
   .pl-h3 { font-size: var(--t-lg); line-height: 1.2; margin: 2.4rem 0 0.6rem; }
   .pl-h4 { font-family: var(--font-mono); font-size: var(--t-xs); font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase; color: var(--brass-text); margin: 1.2rem 0 0.35rem; }
@@ -403,7 +264,7 @@ const muscles = (list: readonly string[] = []) => list.map((m) => MUSCLE_NAMES[m
   .pl-group .pl-card { border-color: transparent; }
   .pl-card[data-done='true'] { box-shadow: inset 3px 0 0 var(--pl-done); }
   .pl-card-fig { grid-row: span 2; display: flex; flex-direction: column; gap: 0.3rem; align-items: center; border: 0; padding: 0; background: none; cursor: zoom-in; color: inherit; }
-  .pl-card-fig svg { width: 6.5rem; height: 5.2rem; border-radius: 8px; }
+  .pl-card-fig > :first-child { width: 6.5rem; height: 5.2rem; border-radius: 8px; }
   .pl-card-fig span { font-family: var(--font-mono); font-size: 0.65rem; letter-spacing: 0.08em; color: var(--ink-soft); }
   .pl-card-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.7rem; }
   .pl-num { font-family: var(--font-display); font-size: var(--t-lg); color: var(--fundus); line-height: 1; min-width: 1.8rem; }
@@ -431,7 +292,7 @@ const muscles = (list: readonly string[] = []) => list.map((m) => MUSCLE_NAMES[m
   .pl-link { border: 0; background: none; padding: 0; font: inherit; font-size: var(--t-sm); color: var(--fundus); cursor: pointer; text-decoration: underline; text-decoration-thickness: 0.5px; text-underline-offset: 0.18em; }
   @media (max-width: 40rem) {
     .pl-card { grid-template-columns: 4.6rem minmax(0, 1fr); padding: 0.85rem; gap: 0.35rem 0.8rem; }
-    .pl-card-fig svg { width: 4.6rem; height: 3.7rem; }
+    .pl-card-fig > :first-child { width: 4.6rem; height: 3.7rem; }
     .pl-card-fig span { display: none; }
     .pl-log { grid-column: 1 / -1; }
     .pl-pr, .pl-cnote { grid-column: 1 / -1; }
@@ -534,7 +395,7 @@ const muscles = (list: readonly string[] = []) => list.map((m) => MUSCLE_NAMES[m
     border: var(--rule) solid var(--pl-line); background: var(--pl-card); color: var(--ink); cursor: pointer; transition: border-color 0.2s var(--ease-out), translate 0.2s var(--ease-out);
   }
   .pl-mv:hover { border-color: color-mix(in srgb, var(--fundus) 60%, transparent); translate: 0 -2px; }
-  .pl-mv svg { width: 100%; height: auto; aspect-ratio: 5 / 4; border-radius: 8px; margin-bottom: 0.3rem; }
+  .pl-mv > :first-child { width: 100%; height: auto; aspect-ratio: 5 / 4; border-radius: 8px; margin-bottom: 0.3rem; }
   .pl-mv-name { font-family: var(--font-display); font-size: var(--t-md); line-height: 1.2; padding: 0 0.2rem; }
   .pl-mv-meta { font-size: var(--t-sm); color: var(--ink-soft); padding: 0 0.2rem; }
   .pl-mv-where { font-family: var(--font-mono); font-size: 0.65rem; letter-spacing: 0.08em; color: var(--brass-text); padding: 0 0.2rem; }
@@ -545,7 +406,37 @@ const muscles = (list: readonly string[] = []) => list.map((m) => MUSCLE_NAMES[m
     .pl-mv-meta { font-size: var(--t-xs); }
   }
 
-  /* ---- The figure (src/lib/palaestra/figure.ts) ---- */
+  /* ---- The drawings: plates in the colour of RepDB's ground, positive in
+     both themes and only dimmed in Nocturne, as the site's plates are
+     (global.css). Line art is multiplied so its white takes the plate's colour. ---- */
+  .pl-plate { position: relative; display: block; aspect-ratio: 5 / 4; background: #d9f0fd; border-radius: 8px; overflow: hidden; isolation: isolate; }
+  .pl-plate img, .pl-plate video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .pl-plate .ink { mix-blend-mode: multiply; }
+  [data-theme='nocturne'] .pl-plate { filter: brightness(0.86) saturate(0.92); }
+  .pl-flip img { animation: pl-a var(--rep, 4s) ease-in-out infinite; }
+  .pl-flip img + img { animation-name: pl-b; }
+  .pl-flip[data-paused] img { animation-play-state: paused; }
+  @keyframes pl-a { 0%, 38% { opacity: 1; } 50%, 88% { opacity: 0; } 100% { opacity: 1; } }
+  @keyframes pl-b { 0%, 38% { opacity: 0; } 50%, 88% { opacity: 1; } 100% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .pl-flip { display: grid; grid-template-columns: 1fr 1fr; }
+    .pl-flip img { position: static; animation: none; opacity: 1; }
+  }
+  .pl-mapthumb { display: flex; align-items: center; justify-content: center; background: color-mix(in oklab, var(--pl-card) 70%, var(--paper)); }
+  .pl-mapthumb .pl-map { height: 88%; gap: 6%; }
+  .pl-mapthumb .pl-map svg { width: auto; height: 100%; max-width: none; background: none; }
+  .pl-target { margin: 0.2rem 0 0; display: grid; gap: 0.35rem; }
+  .pl-target .pl-map svg { max-width: 8.5rem; }
+  .pl-key { display: flex; align-items: center; justify-content: center; gap: 0.35rem 0.5rem; font-family: var(--font-mono); font-size: 0.65rem; color: var(--ink-soft); }
+  .pl-key i { width: 0.8rem; height: 0.8rem; border-radius: 3px; background: var(--oxblood); }
+  .pl-key i.help { margin-left: 0.6rem; background: var(--brass); }
+  /* A movement's muscles, as wger draws them: red where it works, gold where it helps. */
+  .pl-fig .mg.help { color: var(--brass); }
+  .pl-credit { font-size: var(--t-xs); line-height: 1.5; color: var(--ink-soft); margin: 1.4rem 0 0; }
+  .pl-credit a { color: inherit; }
+  .pl-dlg-fig .pl-credit { margin: 0; }
+
+  /* ---- The figure (src/lib/arete/figure.ts) ---- */
   .pl-fig {
     --fig-bg: color-mix(in oklab, var(--pl-card) 70%, var(--paper));
     background: var(--fig-bg);
@@ -588,7 +479,7 @@ const muscles = (list: readonly string[] = []) => list.map((m) => MUSCLE_NAMES[m
   .pl-dlg-text { padding: 1.6rem 1.6rem 1.8rem; overflow-y: auto; max-height: calc(100dvh - 2rem); }
   .pl-dlg-text ol, .pl-dlg-text ul { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.3rem; }
   .pl-dlg-text p { margin: 0; }
-  .pl-x { position: absolute; top: 0.6rem; right: 0.7rem; width: 2.4rem; height: 2.4rem; border-radius: 50%; border: 0; background: var(--pl-soft); color: var(--ink); font-size: 1.4rem; cursor: pointer; }
+  .pl-x { position: absolute; z-index: 1; top: 0.6rem; right: 0.7rem; width: 2.4rem; height: 2.4rem; border-radius: 50%; border: 1px solid var(--pl-line); background: var(--pl-card); color: var(--ink); font-size: 1.4rem; cursor: pointer; }
   @media (max-width: 46rem) {
     .pl-dlg { grid-template-columns: minmax(0, 1fr); }
     .pl-dlg-text { max-height: none; padding: 1.2rem; }
@@ -597,7 +488,7 @@ const muscles = (list: readonly string[] = []) => list.map((m) => MUSCLE_NAMES[m
 
   /* ---- Manual ---- */
   .pl-manual { max-width: 52rem; font-size: var(--body-size); line-height: var(--body-leading); }
-  .pl-manual > p { margin: 0 0 1rem; }
+  .pl-manual > p, .pl-manual-text > p { margin: 0 0 1rem; }
   .pl-rules { margin: 1rem 0; display: grid; gap: 0.9rem; }
   .pl-rules div { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 1rem; border-top: var(--rule) solid var(--pl-line); padding-top: 0.7rem; }
   .pl-rules dt { font-family: var(--font-mono); font-size: var(--t-xs); letter-spacing: 0.1em; text-transform: uppercase; color: var(--brass-text); padding-top: 0.25rem; }

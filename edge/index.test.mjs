@@ -779,13 +779,13 @@ test('media ranges: anything that is not media passes through untouched', async 
 /* --- the training log -------------------------------------------------- */
 
 const putDoc = (key, doc, jwt) =>
-  call(`/artifacts/private/api/palaestra/doc/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify(doc) }, jwt);
+  call(`/artifacts/private/api/arete/doc/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify(doc) }, jwt);
 
 test('the training log is behind the same gate as the archive', async () => {
-  assert.equal((await call('/artifacts/private/api/palaestra', {}, null)).status, 401);
+  assert.equal((await call('/artifacts/private/api/arete', {}, null)).status, 401);
   const res = await putDoc('lifts', { u: new Date().toISOString(), bench: { e: 100 } }, null);
   assert.equal(res.status, 401);
-  assert.equal(await env.ARTIFACTS.get('palaestra:lifts'), null);
+  assert.equal(await env.ARTIFACTS.get('arete:lifts'), null);
 });
 
 test('a session, a check-in and the lifts are saved and read back together', async () => {
@@ -793,7 +793,7 @@ test('a session, a check-in and the lifts are saved and read back together', asy
   assert.equal((await putDoc('s:c1-w3-d2', { u, t: '2026-12-16', x: { 'A2-1': { kg: 120, r: [5, 5] } } })).status, 200);
   assert.equal((await putDoc('b:2026-12-16', { u, bw: 72.4, wa: 81 })).status, 200);
   assert.equal((await putDoc('lifts', { u, bench: { e: 100, note: '80 kg × 8' } })).status, 200);
-  const { docs } = await (await call('/artifacts/private/api/palaestra')).json();
+  const { docs } = await (await call('/artifacts/private/api/arete')).json();
   assert.deepEqual(docs['s:c1-w3-d2'].x['A2-1'], { kg: 120, r: [5, 5] });
   assert.equal(docs['b:2026-12-16'].bw, 72.4);
   assert.equal(docs.lifts.bench.e, 100);
@@ -804,11 +804,42 @@ test('a long log is read in bulk, a hundred keys at a time', async () => {
   const u = new Date().toISOString();
   for (let c = 1; c <= 3; c++) {
     for (let w = 1; w <= 12; w++) {
-      for (let d = 1; d <= 5; d++) await env.ARTIFACTS.put(`palaestra:s:c${c}-w${w}-d${d}`, JSON.stringify({ u, x: {} }));
+      for (let d = 1; d <= 5; d++) await env.ARTIFACTS.put(`arete:s:c${c}-w${w}-d${d}`, JSON.stringify({ u, x: {} }));
     }
   }
-  const { docs } = await (await call('/artifacts/private/api/palaestra')).json();
+  const { docs } = await (await call('/artifacts/private/api/arete')).json();
   assert.equal(Object.keys(docs).filter((k) => k.startsWith('s:')).length, 180);
+});
+
+test('the log\'s videos and drawings are behind the gate, with byte ranges for video', async () => {
+  await env.ARTIFACTS.put('arete-media:wg-abc.mp4', new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]).buffer);
+  await env.ARTIFACTS.put('arete-media:rd-row-start.webp', new Uint8Array([1, 2, 3]).buffer);
+  assert.equal((await call('/artifacts/private/api/arete/media/rd-row-start.webp', {}, null)).status, 401);
+
+  const pic = await call('/artifacts/private/api/arete/media/rd-row-start.webp');
+  assert.equal(pic.status, 200);
+  assert.equal(pic.headers.get('content-type'), 'image/webp');
+  assert.match(pic.headers.get('cache-control'), /^private/);
+  assert.equal((await pic.arrayBuffer()).byteLength, 3);
+
+  const part = await call('/artifacts/private/api/arete/media/wg-abc.mp4', { headers: { Range: 'bytes=0-1' } });
+  assert.equal(part.status, 206);
+  assert.equal(part.headers.get('content-range'), 'bytes 0-1/10');
+
+  for (const bad of ['nope.mp4', 'wg-missing.mp4', '..%2Farete%3Alifts', 'wg-abc.exe']) {
+    assert.equal((await call(`/artifacts/private/api/arete/media/${bad}`)).status, 404, bad);
+  }
+  const { docs } = await (await call('/artifacts/private/api/arete')).json();
+  assert.ok(!Object.keys(docs).some((k) => k.includes('media') || k.startsWith('wg-')), 'media stays out of the documents');
+});
+
+test('the program is read with the log and never written from the page', async () => {
+  const u = new Date().toISOString();
+  await env.ARTIFACTS.put('arete:program', JSON.stringify({ u, lede: 'x', days: [] }));
+  const { docs } = await (await call('/artifacts/private/api/arete')).json();
+  assert.equal(docs.program.lede, 'x');
+  assert.equal((await putDoc('program', { u, lede: 'changed' })).status, 404);
+  assert.equal(JSON.parse(await env.ARTIFACTS.get('arete:program')).lede, 'x');
 });
 
 test('only the log\'s own documents can be written', async () => {
@@ -822,6 +853,6 @@ test('only the log\'s own documents can be written', async () => {
   assert.equal((await putDoc('b:2026-12-16', { u, bw: -3 })).status, 400);
   const big = await putDoc('s:c1-w1-d1', { u, n: 'x'.repeat(40 * 1024), x: {} });
   assert.equal(big.status, 413);
-  const wrong = await call('/artifacts/private/api/palaestra/doc/lifts', { method: 'DELETE' });
+  const wrong = await call('/artifacts/private/api/arete/doc/lifts', { method: 'DELETE' });
   assert.equal(wrong.status, 405);
 });

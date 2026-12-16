@@ -11,6 +11,7 @@ import rehypeKatex from 'rehype-katex';
 import { SITE } from './src/consts.ts';
 import { KATEX_MACROS } from './src/lib/katex-macros.ts';
 import { runAllGuards } from './scripts/elementa/guards.mjs';
+import { areteDev } from './scripts/arete.mjs';
 
 /**
  * @typedef {object} HastNode
@@ -99,6 +100,8 @@ export default defineConfig({
     '/cv/edit': '/vitae/cv/edit',
     // PRISMA-Local was a research plate until it was recognised as a tool.
     '/works/prisma-local': '/home#prisma-local',
+    // The training log was Palaestra for its first day.
+    '/artifacts/private/palaestra': '/artifacts/private/arete',
   },
   build: { inlineStylesheets: 'auto' },
   prefetch: { prefetchAll: true, defaultStrategy: 'hover' },
@@ -120,6 +123,9 @@ export default defineConfig({
   vite: {
     plugins: [
       tailwindcss(),
+      // The training log's API in development, from private/arete/
+      // (gitignored). Not part of a build: the Worker answers it live.
+      areteDev(),
     ],
     /**
      * The toolchain adapter imports its Python shim as `./subprocess_shim.py?raw`.

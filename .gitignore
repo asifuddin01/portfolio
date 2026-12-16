@@ -36,3 +36,7 @@ public/emception/
 
 # Wrangler's local state from `wrangler dev`
 .wrangler/
+
+# Private data: the training program and the exercise library it draws on
+# (scripts/arete.mjs). Never committed: it goes to KV, behind Access.
+/private/
