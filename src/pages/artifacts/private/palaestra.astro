@@ -1,0 +1,639 @@
+---
+/**
+ * Palaestra: the owner's training log, behind the same Cloudflare Access gate
+ * as the private archive (/artifacts/private/*), so only the owner reaches it.
+ *
+ * The program, the form guides and the demonstrations are rendered here and
+ * are public in the repository; what is logged, and the lifts that set the
+ * start weights, come from /artifacts/private/api/palaestra (edge/palaestra.js)
+ * and stay behind Access. The page keeps a copy on the device, so a set logged
+ * with no signal is saved there and uploaded when the connection returns.
+ *
+ * Noindexed, out of the sitemap, disallowed in robots.txt, out of the search.
+ */
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import { AUTHOR } from '../../../consts';
+import { MOVES, GROUPS, MUSCLE_NAMES } from '../../../lib/palaestra/moves.ts';
+import { EX, LIFTS, PHASES } from '../../../lib/palaestra/program.ts';
+
+const VIEWS = [
+  ['session', 'Session'],
+  ['weeks', 'Twelve weeks'],
+  ['progress', 'Progress'],
+  ['exercises', 'Exercises'],
+  ['manual', 'Manual'],
+] as const;
+
+// The library: every movement the program uses, by the muscle it works most.
+const used = new Map<string, string[]>();
+for (const x of Object.values(EX)) {
+  const where = `${x.v}${x.day}`;
+  const list = used.get(x.mv) ?? [];
+  if (!list.includes(where)) list.push(where);
+  used.set(x.mv, list);
+}
+const firstGroup = (mv: string) => {
+  const i = GROUPS.findIndex((g) => MOVES[mv].p.some((m) => g.muscles.includes(m)));
+  return i < 0 ? GROUPS.length : i;
+};
+const library = [...used.keys()].sort((a, b) => firstGroup(a) - firstGroup(b) || MOVES[a].name.localeCompare(MOVES[b].name));
+const groupOf = (mv: string) => GROUPS[firstGroup(mv)]?.key ?? 'other';
+const muscles = (list: readonly string[] = []) => list.map((m) => MUSCLE_NAMES[m as keyof typeof MUSCLE_NAMES]).join(', ');
+---
+<BaseLayout
+  title={`Palaestra — ${AUTHOR}`}
+  description="The private training log: a five-day Classic Physique program in two versions."
+  folio="P"
+  noindex
+  router={false}
+>
+  <div class="codex pl" id="pl" data-state="loading">
+    <header class="pl-head">
+      <p class="pl-kicker">Private · only you can see this</p>
+      <h1 class="pl-h1">Palaestra</h1>
+      <p class="pl-lede">
+        Five training days a week, each with two versions. Version A runs for six weeks, then
+        Version B for six, then A again to beat your old numbers. Every target below is worked
+        out from what you logged.
+      </p>
+      <dl class="pl-figs" id="pl-figs">
+        <div><dt>Up next</dt><dd data-fig="next">—</dd></div>
+        <div><dt>This week</dt><dd data-fig="week">—</dd></div>
+        <div><dt>Sessions logged</dt><dd data-fig="count">—</dd></div>
+        <div><dt>Records</dt><dd data-fig="prs">—</dd></div>
+      </dl>
+    </header>
+
+    <nav class="pl-tabs" aria-label="Views">
+      {VIEWS.map(([id, label]) => <a href={`#${id}`} data-view={id}>{label}</a>)}
+    </nav>
+
+    <div class="pl-bar" id="pl-bar">
+      <label class="pl-cyc"><span>Cycle</span><select id="pl-cycle" aria-label="Cycle"></select></label>
+      <div class="pl-weeks" id="pl-weeks" role="group" aria-label="Week"></div>
+      <div class="pl-days" id="pl-days" role="group" aria-label="Day"></div>
+      <p class="pl-sync" id="pl-sync" role="status" aria-live="polite"></p>
+    </div>
+
+    <section class="pl-view" id="v-session" aria-label="Session" data-bar></section>
+    <section class="pl-view" id="v-weeks" aria-label="Twelve weeks" data-bar hidden></section>
+    <section class="pl-view" id="v-progress" aria-label="Progress" data-bar hidden></section>
+
+    <section class="pl-view" id="v-exercises" aria-labelledby="pl-lib-h" hidden>
+      <div class="pl-libhead">
+        <h2 id="pl-lib-h" class="pl-h2">How to perform every exercise</h2>
+        <p class="pl-note">
+          Each figure lifts at the program's tempo: three seconds down on isolation work, the
+          pause in the stretch, the squeeze where the program asks for one. The muscle that
+          works is drawn in red. Open one for the setup, the steps and what to avoid.
+        </p>
+        <div class="pl-chips" id="pl-lib-filter" role="group" aria-label="Filter by muscle">
+          <button type="button" aria-pressed="true" data-g="">All</button>
+          {GROUPS.filter((g) => library.some((mv) => groupOf(mv) === g.key)).map((g) => (
+            <button type="button" aria-pressed="false" data-g={g.key}>{g.name}</button>
+          ))}
+        </div>
+      </div>
+      <ul class="pl-lib" id="pl-lib">
+        {library.map((mv) => {
+          const m = MOVES[mv];
+          return (
+            <li data-g={groupOf(mv)}>
+              <button type="button" class="pl-mv" data-move={mv}>
+                <svg class="pl-fig" data-demo={mv} aria-hidden="true"></svg>
+                <span class="pl-mv-name">{m.name}</span>
+                <span class="pl-mv-meta">{muscles(m.p) || 'Core'}</span>
+                <span class="pl-mv-where">{used.get(mv)!.join(' · ')}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+
+    <section class="pl-view pl-manual" id="v-manual" aria-labelledby="pl-man-h" hidden>
+      <h2 id="pl-man-h" class="pl-h2">The program</h2>
+      <p>
+        Five training days a week, each with two versions. Run Version A for 6 weeks, then
+        Version B for 6 weeks, then start A again and beat your old numbers. Built for 2 years
+        of training, a recomp goal and sessions of up to 2 hours. Recomp only works if the diet
+        matches: roughly 1.6–2.2 g of protein per kg of bodyweight a day, calories at or
+        slightly under maintenance, and 7–9 hours of sleep.
+      </p>
+
+      <h3 class="pl-h3">Weekly schedule</h3>
+      <p>Train 3 days, rest 1 day, train 2 days, rest 1 day, then repeat.</p>
+      <div class="pl-tablewrap">
+        <table class="pl-table">
+          <thead><tr><th scope="col">Session</th><th scope="col">Training</th><th scope="col">Version A focus</th><th scope="col">Version B focus</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Day 1</th><td>Chest + Biceps</td><td>Full chest, lower chest</td><td>Upper chest</td></tr>
+            <tr><th scope="row">Day 2</th><td>Back + Traps</td><td>Thickness</td><td>Width</td></tr>
+            <tr><th scope="row">Day 3</th><td>Shoulders + Triceps</td><td>Heavy press, free weights</td><td>Stretch, cables and machines</td></tr>
+            <tr class="pl-rest"><th scope="row">Rest</th><td colspan="3">Walking and mobility</td></tr>
+            <tr><th scope="row">Day 4</th><td>Legs + Calves</td><td>Squat-led, quads first</td><td>Leg extension first</td></tr>
+            <tr><th scope="row">Day 5</th><td>Arms + Abs + Cardio</td><td>Biceps focus</td><td>Triceps focus</td></tr>
+            <tr class="pl-rest"><th scope="row">Rest</th><td colspan="3">Full recovery</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        Each session takes about 75–100 minutes including warm-up, inside your 2-hour limit. If a
+        day has to move, keep the order and keep at least one day between Day 2 and Day 4,
+        because deadlifts and squats both load the lower back.
+      </p>
+
+      <h3 class="pl-h3">How the rotation works</h3>
+      <p>
+        Each version runs for 6 weeks: 1 intro week, 4 beast-mode weeks and 1 deload week. Six
+        weeks gives you enough sessions to add weight on the same lifts, and the deload arrives
+        before this much intensity wears down your joints.
+      </p>
+      <div class="pl-tablewrap">
+        <table class="pl-table">
+          <thead><tr><th scope="col">Weeks</th><th scope="col">Version</th><th scope="col">Phase</th><th scope="col">How to train</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">1</th><td>A</td><td><span class="pl-ph" data-phase="intro">Intro</span></td><td>{PHASES.intro.how}</td></tr>
+            <tr><th scope="row">2–5</th><td>A</td><td><span class="pl-ph" data-phase="beast">Beast mode</span></td><td>{PHASES.beast.how}</td></tr>
+            <tr><th scope="row">6</th><td>A</td><td><span class="pl-ph" data-phase="deload">Deload</span></td><td>{PHASES.deload.how}</td></tr>
+            <tr><th scope="row">7</th><td>B</td><td><span class="pl-ph" data-phase="intro">Intro</span></td><td>Same as week 1.</td></tr>
+            <tr><th scope="row">8–11</th><td>B</td><td><span class="pl-ph" data-phase="beast">Beast mode</span></td><td>Same as weeks 2–5.</td></tr>
+            <tr><th scope="row">12</th><td>B</td><td><span class="pl-ph" data-phase="deload">Deload</span></td><td>Same as week 6.</td></tr>
+            <tr><th scope="row">13 onward</th><td>A</td><td>New cycle</td><td>Start from your week 5 weights and beat them.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="pl-h3">Beast mode rules</h3>
+      <p>
+        Every machine, cable, isolation and bodyweight set goes to failure, rest stays short, and
+        heavy compound lifts stop 1 rep short. That gives you the most pump and fatigue without
+        wrecking your joints or your next session.
+      </p>
+      <dl class="pl-rules">
+        <div><dt>Warm-up</dt><dd>5 minutes of easy cardio. The first exercise of each day starts with 2 warm-up sets: about 50% of your working weight for 8 reps, then 75% for 4 reps. Deadlifts and rack pulls get 3–4 ramp-up sets instead, sumo deadlifts later in the session get 2, and Romanian deadlifts get 1. Every other exercise starts straight with working sets, and warm-up sets never count.</dd></div>
+        <div><dt>Heavy compound lifts</dt><dd>Squats, barbell, Smith and dumbbell presses, barbell and dumbbell rows, pull-ups, skull crushers: stop 1 rep short of failure (1 RIR). Deadlifts, rack pulls and Romanian deadlifts stay at 2 RIR. No forced reps, and use a technique only where the table lists one.</dd></div>
+        <div><dt>Machines, cables, isolation and bodyweight</dt><dd>Every working set goes to failure. The last set also gets the technique written next to it.</dd></div>
+        <div><dt>Tempo</dt><dd>3 seconds down on every isolation rep, with a 1-second pause in the stretch.</dd></div>
+        <div><dt>Rest</dt><dd>2 minutes on heavy compound lifts, 45–60 seconds on everything else, and 60 seconds after each superset round. The timer on the session page starts itself when you log a set.</dd></div>
+        <div><dt>Recovery check</dt><dd>If the first lift of a day goes down 2 sessions in a row, skip that day's finisher for one week. The session page watches for this and says so.</dd></div>
+        <div><dt>Joint pain</dt><dd>Not muscle burn: swap that exercise for a similar one from the other version.</dd></div>
+      </dl>
+
+      <h3 class="pl-h3">Techniques</h3>
+      <div class="pl-tablewrap">
+        <table class="pl-table">
+          <thead><tr><th scope="col">Technique</th><th scope="col">How to do it</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Superset (3A + 3B)</th><td>Do A, then B with no rest. Rest after the pair.</td></tr>
+            <tr><th scope="row">Drop set</th><td>Reach failure, cut the weight by 25–30% at once, go to failure again.</td></tr>
+            <tr><th scope="row">Double drop</th><td>A drop set with two drops.</td></tr>
+            <tr><th scope="row">Run the rack</th><td>Dumbbell drop set: reach failure, grab the next lighter pair, repeat 3 times.</td></tr>
+            <tr><th scope="row">Rest-pause</th><td>Reach failure, rest 10–15 seconds, do more reps. Repeat twice more.</td></tr>
+            <tr><th scope="row">Lengthened partials</th><td>After failure, keep doing half reps in the stretched half of the movement.</td></tr>
+            <tr><th scope="row">21s</th><td>7 reps in the bottom half, 7 in the top half, 7 full reps, no rest.</td></tr>
+            <tr><th scope="row">Finisher</th><td>One last pump exercise to failure, only while your form is still clean.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="pl-h3">Progression and logging</h3>
+      <p>
+        Add reps first, then weight, and log every working set so you always know what to beat.
+        Start each exercise at the bottom of its rep range. Add 1–2 reps a week with the same
+        weight and clean form. When every set reaches the top of the range, add weight next
+        session: 2.5–5 kg on compounds, 1–2 kg on isolation. Drop back to the bottom of the range
+        and build up again.
+      </p>
+      <ol class="pl-example" aria-label="Example: military press, 3 × 6–8 at 60 kg">
+        <li><span>Week 2</span><b>60 kg</b> 8 · 7 · 6</li>
+        <li><span>Week 3</span><b>60 kg</b> 8 · 8 · 7</li>
+        <li><span>Week 4</span><b>60 kg</b> 8 · 8 · 8</li>
+        <li><span>Week 5</span><b>62.5 kg</b> back to 6 · 6 · 6</li>
+      </ol>
+      <p>
+        Log weight × reps for each working set, plus any technique you used. On a recomp, lifts
+        going up while your waist goes down means it is working: the Progress page puts the two
+        side by side.
+      </p>
+
+      <h3 class="pl-h3" id="numbers">Your numbers</h3>
+      <p class="pl-note">
+        The intro weeks start from these: an estimated one-rep max for each lift, from a set you
+        have done. Each starting weight is that max worked back to the bottom of the exercise's
+        rep range with two reps in hand, rounded down to a plate. They are stored behind your
+        sign-in, never in the public code.
+      </p>
+      <form class="pl-lifts" id="pl-lifts">
+        {LIFTS.map((l) => (
+          <div class="pl-lift">
+            <label for={`lift-${l.key}`}>{l.name}{l.per && <small> · {l.per}</small>}</label>
+            <input id={`lift-${l.key}`} name={`${l.key}.e`} type="number" inputmode="decimal" step="0.5" min="0" max="1000" placeholder="max, kg" />
+            <input name={`${l.key}.note`} type="text" maxlength="80" aria-label={`${l.name}: where the number came from`} placeholder="from, e.g. 100 kg × 5" />
+          </div>
+        ))}
+        <p class="pl-lifts-foot">
+          <span class="pl-calc">Estimate a max: <input id="pl-calc-kg" type="number" inputmode="decimal" step="0.5" min="0" aria-label="Weight lifted, kg" placeholder="kg" /> × <input id="pl-calc-r" type="number" inputmode="numeric" min="1" max="30" aria-label="Reps" placeholder="reps" /> = <output id="pl-calc-out">—</output></span>
+          <button type="submit" class="pl-btn">Save numbers</button>
+        </p>
+      </form>
+
+      <h3 class="pl-h3">How this page keeps your log</h3>
+      <p class="pl-note">
+        Every set is saved on this device the moment you type it, then sent to the archive behind
+        your sign-in, so the log is the same on your phone and your computer. With no signal, the
+        sets wait on the device and go up when the connection returns. Each session is stored on
+        its own, so saving Tuesday's can never overwrite Monday's.
+      </p>
+    </section>
+
+    <dialog class="pl-dialog" id="pl-move" aria-labelledby="pl-move-h">
+      <div class="pl-dlg">
+        <div class="pl-dlg-fig">
+          <svg class="pl-fig pl-fig-big" id="pl-move-fig" aria-hidden="true"></svg>
+          <div class="pl-dlg-play">
+            <button type="button" class="pl-btn pl-btn-quiet" id="pl-move-play" aria-pressed="false">Pause</button>
+            <span class="pl-note" id="pl-move-tempo"></span>
+          </div>
+        </div>
+        <div class="pl-dlg-text">
+          <p class="pl-kicker" id="pl-move-gear"></p>
+          <h2 class="pl-h2" id="pl-move-h"></h2>
+          <p class="pl-note" id="pl-move-muscles"></p>
+          <h3 class="pl-h4">Setup</h3>
+          <p id="pl-move-setup"></p>
+          <h3 class="pl-h4">The rep</h3>
+          <ol id="pl-move-steps"></ol>
+          <h3 class="pl-h4">Avoid</h3>
+          <ul id="pl-move-avoid"></ul>
+          <div id="pl-move-log"></div>
+        </div>
+        <button type="button" class="pl-x" id="pl-move-close" aria-label="Close">×</button>
+      </div>
+    </dialog>
+
+    <div class="pl-timer" id="pl-timer" hidden>
+      <div class="pl-timer-fill" id="pl-timer-fill"></div>
+      <p class="pl-timer-text"><span id="pl-timer-label">Rest</span> <b id="pl-timer-time">0:00</b></p>
+      <button type="button" class="pl-btn pl-btn-quiet" data-timer="-15">−15 s</button>
+      <button type="button" class="pl-btn pl-btn-quiet" data-timer="15">+15 s</button>
+      <button type="button" class="pl-btn pl-btn-quiet" data-timer="sound" aria-pressed="false">Sound</button>
+      <button type="button" class="pl-btn" data-timer="stop">Done</button>
+    </div>
+
+    <noscript><p class="pl-note">The log needs JavaScript.</p></noscript>
+  </div>
+</BaseLayout>
+
+<script>
+  import '../../../scripts/palaestra.ts';
+</script>
+
+<style is:global>
+  /* Global rather than scoped: most of the page is built by the script, and
+     scoped styles do not reach what a script creates. Every rule is prefixed. */
+  .pl {
+    --pl-card: var(--paper-raised);
+    --pl-line: color-mix(in srgb, var(--ink) 16%, transparent);
+    --pl-soft: color-mix(in srgb, var(--ink) 7%, transparent);
+    --pl-work: var(--oxblood);
+    --pl-done: var(--verdigris);
+    padding-top: clamp(2rem, 6vh, 4.5rem);
+    padding-bottom: 7rem;
+    max-width: min(100%, 84rem);
+  }
+  .pl-kicker { font-family: var(--font-mono); font-size: var(--t-xs); letter-spacing: 0.2em; text-transform: uppercase; color: var(--brass-text); margin: 0 0 0.7rem; }
+  .pl-h1 { font-size: clamp(var(--t-2xl), 6vw, 4.4rem); line-height: 1; margin: 0 0 1rem; }
+  .pl-h2 { font-size: clamp(1.5rem, 3vw, 2.1rem); line-height: 1.12; margin: 0 0 0.6rem; }
+  .pl-h3 { font-size: var(--t-lg); line-height: 1.2; margin: 2.4rem 0 0.6rem; }
+  .pl-h4 { font-family: var(--font-mono); font-size: var(--t-xs); font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase; color: var(--brass-text); margin: 1.2rem 0 0.35rem; }
+  .pl-lede { font-size: var(--body-size); line-height: var(--body-leading); color: var(--ink-soft); max-width: 62ch; margin: 0; }
+  .pl-note { color: var(--ink-soft); font-size: var(--t-sm); line-height: 1.6; margin: 0; }
+  .pl-mono { font-family: var(--font-mono); font-size: var(--t-xs); letter-spacing: 0.06em; }
+  .pl [hidden] { display: none !important; }
+
+  /* ---- Figures at a glance ---- */
+  .pl-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem 1.6rem; margin: 2rem 0 0; }
+  .pl-figs div { border-top: var(--rule) solid color-mix(in srgb, var(--brass) 55%, transparent); padding-top: 0.5rem; min-width: 0; }
+  .pl-figs dt { font-family: var(--font-mono); font-size: var(--t-xs); letter-spacing: 0.14em; text-transform: uppercase; color: var(--brass-text); }
+  .pl-figs dd { margin: 0.2rem 0 0; font-family: var(--font-display); font-size: clamp(1.45rem, 3vw, 2.3rem); line-height: 1.1; color: var(--fundus); font-variant-numeric: lining-nums; }
+  .pl-figs dd small { display: block; font-family: var(--font-body); font-size: var(--t-sm); color: var(--ink-soft); margin-top: 0.15rem; }
+  @media (max-width: 44rem) { .pl-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  /* ---- Views and the bar ---- */
+  .pl-tabs { display: flex; gap: 0.25rem; margin: 2.2rem 0 0; border-bottom: var(--rule) solid var(--pl-line); overflow-x: auto; scrollbar-width: none; }
+  .pl-tabs a {
+    padding: 0.7rem 0.9rem 0.6rem; font-family: var(--font-mono); font-size: var(--t-xs); letter-spacing: 0.12em; text-transform: uppercase;
+    color: var(--ink-soft); text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap;
+  }
+  .pl-tabs a:hover { color: var(--ink); }
+  .pl-tabs a[aria-current='page'] { color: var(--ink); border-bottom-color: var(--fundus); }
+  .pl-bar {
+    position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem;
+    padding: 0.7rem 0; margin-bottom: 1.4rem;
+    background: color-mix(in srgb, var(--paper) 92%, transparent); backdrop-filter: blur(8px);
+    border-bottom: var(--rule) solid var(--pl-line);
+  }
+  .pl-cyc { display: flex; align-items: center; gap: 0.4rem; font-family: var(--font-mono); font-size: var(--t-xs); letter-spacing: 0.1em; text-transform: uppercase; color: var(--brass-text); }
+  .pl select, .pl input, .pl textarea {
+    font: inherit; color: var(--ink); background: var(--pl-card); border: var(--rule) solid color-mix(in srgb, var(--ink) 30%, transparent);
+    border-radius: 6px; padding: 0.3rem 0.5rem;
+  }
+  .pl input:focus-visible, .pl select:focus-visible, .pl textarea:focus-visible, .pl button:focus-visible { outline: 2px solid var(--fundus); outline-offset: 1px; }
+  .pl-weeks, .pl-days { display: flex; gap: 3px; flex-wrap: wrap; }
+  .pl-wk, .pl-day {
+    position: relative; min-width: 2.1rem; height: 2.3rem; padding: 0 0.45rem; border: var(--rule) solid var(--pl-line); border-radius: 6px;
+    background: var(--pl-card); color: var(--ink); cursor: pointer; font-family: var(--font-mono); font-size: var(--t-xs);
+  }
+  .pl-wk[data-phase='intro'] { border-style: dashed; }
+  .pl-wk[data-phase='deload'] { color: var(--ink-soft); background: transparent; }
+  .pl-wk[aria-pressed='true'], .pl-day[aria-pressed='true'] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .pl-wk i { position: absolute; left: 50%; bottom: 3px; translate: -50% 0; display: flex; gap: 1.5px; }
+  .pl-wk i b { width: 3px; height: 3px; border-radius: 50%; background: color-mix(in srgb, currentColor 25%, transparent); }
+  .pl-wk i b.on { background: var(--pl-done); }
+  .pl-wk[aria-pressed='true'] i b.on { background: color-mix(in srgb, var(--pl-done) 60%, var(--paper)); }
+  .pl-day { display: inline-flex; align-items: center; gap: 0.4rem; height: 2.3rem; }
+  .pl-day span { font-family: var(--font-body); font-size: var(--t-sm); }
+  .pl-day.done::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--pl-done); }
+  @media (max-width: 52rem) { .pl-day span { display: none; } }
+  .pl-sync { margin: 0 0 0 auto; font-family: var(--font-mono); font-size: var(--t-xs); color: var(--ink-soft); }
+  .pl-sync[data-tone='warn'] { color: var(--oxblood-text); }
+  .pl-sync a { color: inherit; }
+  @media (max-width: 40rem) {
+    /* A phone keeps its screen for the session: the bar scrolls away, weeks
+       sit in two rows of six (Version A above, B below), days in one row. */
+    .pl-bar { position: static; gap: 0.5rem; }
+    .pl-weeks { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%; }
+    .pl-days { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); width: 100%; }
+    .pl-day { justify-content: center; padding: 0; }
+    .pl-sync { margin: 0; }
+    .pl-tabs { padding-right: 2rem; mask-image: linear-gradient(90deg, #000 calc(100% - 2rem), transparent); }
+    .pl-tabs a { padding-inline: 0.6rem; letter-spacing: 0.08em; }
+  }
+
+  /* ---- Buttons ---- */
+  .pl-btn {
+    display: inline-flex; align-items: center; gap: 0.35rem; font-family: var(--font-mono); font-size: var(--t-xs); letter-spacing: 0.08em;
+    padding: 0.45rem 0.8rem; border-radius: 6px; cursor: pointer; border: var(--rule) solid var(--ink); background: var(--ink); color: var(--paper);
+  }
+  .pl-btn:hover { background: color-mix(in srgb, var(--ink) 85%, var(--fundus)); }
+  .pl-btn-quiet { background: transparent; color: var(--ink); border-color: var(--pl-line); }
+  .pl-btn-quiet:hover { background: var(--pl-soft); }
+  .pl-btn[aria-pressed='true'] { background: var(--fundus); border-color: var(--fundus); color: var(--paper); }
+
+  /* ---- Session ---- */
+  .pl-sess-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.8rem 2rem; align-items: end; margin-bottom: 1.2rem; }
+  .pl-sess-head .pl-h2 { margin: 0.1rem 0 0.3rem; }
+  .pl-sess-meta { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; justify-content: end; }
+  .pl-sess-meta label { display: flex; gap: 0.4rem; align-items: center; font-family: var(--font-mono); font-size: var(--t-xs); color: var(--ink-soft); }
+  @media (max-width: 44rem) { .pl-sess-head { grid-template-columns: minmax(0, 1fr); } .pl-sess-meta { justify-content: start; } }
+  .pl-ph { display: inline-block; font-family: var(--font-mono); font-size: var(--t-xs); letter-spacing: 0.1em; text-transform: uppercase; padding: 0.15rem 0.5rem; border-radius: 999px; border: var(--rule) solid currentColor; }
+  .pl-ph[data-phase='intro'] { color: var(--brass-text); }
+  .pl-ph[data-phase='beast'] { color: var(--oxblood-text); }
+  .pl-ph[data-phase='deload'] { color: var(--verdigris); }
+  .pl-flag { border-left: 3px solid var(--oxblood); background: color-mix(in srgb, var(--oxblood) 9%, transparent); padding: 0.7rem 1rem; border-radius: 0 6px 6px 0; margin: 0 0 1rem; }
+  .pl-flag p { margin: 0; }
+  .pl-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.9rem; }
+  .pl-group { border: var(--rule) solid var(--pl-line); border-radius: 12px; padding: 0.25rem; display: grid; gap: 0.25rem; }
+  .pl-group > p { margin: 0.35rem 0.75rem 0.1rem; }
+  .pl-card {
+    display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0.4rem 1.1rem; padding: 1rem 1.1rem;
+    background: var(--pl-card); border-radius: 10px; border: var(--rule) solid var(--pl-line);
+  }
+  .pl-group .pl-card { border-color: transparent; }
+  .pl-card[data-done='true'] { box-shadow: inset 3px 0 0 var(--pl-done); }
+  .pl-card-fig { grid-row: span 2; display: flex; flex-direction: column; gap: 0.3rem; align-items: center; border: 0; padding: 0; background: none; cursor: zoom-in; color: inherit; }
+  .pl-card-fig svg { width: 6.5rem; height: 5.2rem; border-radius: 8px; }
+  .pl-card-fig span { font-family: var(--font-mono); font-size: 0.65rem; letter-spacing: 0.08em; color: var(--ink-soft); }
+  .pl-card-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.7rem; }
+  .pl-num { font-family: var(--font-display); font-size: var(--t-lg); color: var(--fundus); line-height: 1; min-width: 1.8rem; }
+  .pl-card h3 { font-family: var(--font-display); font-size: var(--t-md); font-weight: 500; margin: 0; }
+  .pl-rx { font-family: var(--font-mono); font-size: var(--t-xs); color: var(--ink-soft); letter-spacing: 0.04em; width: 100%; }
+  .pl-tech { color: var(--oxblood-text); }
+  .pl-lines { display: grid; gap: 0.2rem; font-size: var(--t-sm); line-height: 1.5; margin: 0.35rem 0 0; }
+  .pl-lines p { margin: 0; }
+  .pl-lines b { font-family: var(--font-mono); font-size: var(--t-xs); font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--brass-text); margin-right: 0.4rem; }
+  .pl-why { color: var(--ink-soft); }
+  .pl-log { grid-column: 2; display: flex; flex-wrap: wrap; align-items: end; gap: 0.55rem; margin-top: 0.3rem; }
+  .pl-field { display: grid; gap: 0.15rem; }
+  .pl-field > span { font-family: var(--font-mono); font-size: 0.65rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-soft); }
+  .pl-field input { width: 4.6rem; height: 2.6rem; font-family: var(--font-mono); font-size: var(--t-md); text-align: center; padding: 0.2rem; }
+  .pl-field.kg input { width: 5.6rem; }
+  .pl-field input::placeholder { color: color-mix(in srgb, var(--ink) 38%, transparent); }
+  .pl-field input[type='date'] { width: auto; font-size: var(--t-sm); font-family: var(--font-mono); }
+  .pl-field input.met { border-color: var(--pl-done); box-shadow: inset 0 -2px 0 var(--pl-done); }
+  .pl-field input.miss { border-color: var(--oxblood); }
+  .pl-fill { height: 2.6rem; }
+  .pl-pr { grid-column: 2; margin: 0.2rem 0 0; font-size: var(--t-sm); color: var(--pl-done); }
+  .pl-pr::before { content: '▲ '; }
+  .pl-cnote { grid-column: 2; }
+  .pl-cnote textarea { width: 100%; min-height: 2.6rem; font-size: var(--t-sm); }
+  .pl-link { border: 0; background: none; padding: 0; font: inherit; font-size: var(--t-sm); color: var(--fundus); cursor: pointer; text-decoration: underline; text-decoration-thickness: 0.5px; text-underline-offset: 0.18em; }
+  @media (max-width: 40rem) {
+    .pl-card { grid-template-columns: 4.6rem minmax(0, 1fr); padding: 0.85rem; gap: 0.35rem 0.8rem; }
+    .pl-card-fig svg { width: 4.6rem; height: 3.7rem; }
+    .pl-card-fig span { display: none; }
+    .pl-log { grid-column: 1 / -1; }
+    .pl-pr, .pl-cnote { grid-column: 1 / -1; }
+    .pl-field input { width: 3.6rem; }
+    .pl-field.kg input { width: 4.8rem; }
+  }
+  .pl-end { margin: 1.4rem 0 0; display: grid; gap: 1rem; }
+  .pl-end textarea { width: 100%; min-height: 4.5rem; }
+  .pl-summary { display: flex; flex-wrap: wrap; gap: 0.6rem 1.6rem; align-items: center; }
+  .pl-summary div { font-size: var(--t-sm); color: var(--ink-soft); }
+  .pl-summary strong { display: block; font-family: var(--font-display); font-weight: 500; font-size: var(--t-lg); color: var(--ink); }
+
+  /* ---- Twelve weeks ---- */
+  .pl-cal { display: grid; grid-template-columns: 5.2rem repeat(5, minmax(0, 1fr)); gap: 4px; margin: 0.5rem 0 2rem; }
+  .pl-cal > span { font-family: var(--font-mono); font-size: var(--t-xs); color: var(--ink-soft); align-self: center; }
+  .pl-cal > span.hd { text-align: center; }
+  .pl-cal button {
+    position: relative; min-height: 2.6rem; border-radius: 6px; border: var(--rule) solid var(--pl-line); background: var(--pl-card);
+    color: var(--ink); cursor: pointer; text-align: left; padding: 0.35rem 0.5rem; font-size: var(--t-xs); font-family: var(--font-mono); overflow: hidden;
+  }
+  .pl-cal button[data-phase='deload'] { background: transparent; }
+  .pl-cal button .bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--pl-done); }
+  .pl-cal button[aria-current='true'] { outline: 2px solid var(--fundus); outline-offset: -2px; }
+  .pl-cal button small { display: block; color: var(--ink-soft); font-size: 0.65rem; }
+  @media (max-width: 40rem) {
+    .pl-cal { grid-template-columns: 3.4rem repeat(5, minmax(0, 1fr)); gap: 3px; }
+    .pl-cal button { padding: 0.3rem 0.2rem; text-align: center; font-size: 0.68rem; letter-spacing: -0.02em; }
+    .pl-cal button small { display: none; }
+  }
+  .pl-tablewrap { overflow-x: auto; margin: 0.6rem 0 1rem; border: var(--rule) solid var(--pl-line); border-radius: 8px; }
+  .pl-table { border-collapse: collapse; width: 100%; font-size: var(--t-sm); }
+  .pl-table th, .pl-table td { padding: 0.5rem 0.75rem; text-align: left; vertical-align: top; border-bottom: var(--rule) solid var(--pl-line); }
+  .pl-table thead th { font-family: var(--font-mono); font-size: var(--t-xs); font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--brass-text); white-space: nowrap; }
+  .pl-table tbody th { font-weight: 500; }
+  .pl-table tr:last-child > * { border-bottom: 0; }
+  .pl-table .pl-rest { color: var(--ink-soft); font-style: italic; }
+  .pl-table td.n { font-family: var(--font-mono); font-size: var(--t-xs); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .pl-table td.sug { color: color-mix(in srgb, var(--ink) 50%, transparent); font-style: italic; }
+  .pl-table td.cur { background: var(--pl-soft); }
+  .pl-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0 0; }
+
+  /* ---- Progress ---- */
+  .pl-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.4rem 2rem; }
+  @media (max-width: 52rem) { .pl-grid2 { grid-template-columns: minmax(0, 1fr); } }
+  .pl-panel { background: var(--pl-card); border: var(--rule) solid var(--pl-line); border-radius: 12px; padding: 1.1rem 1.2rem; min-width: 0; }
+  .pl-panel h2, .pl-panel h3 { font-family: var(--font-display); font-weight: 500; font-size: var(--t-md); margin: 0 0 0.2rem; }
+  .pl-panel + .pl-panel, .pl-grid2 + .pl-panel, .pl-panel + .pl-grid2, .pl-grid2 + .pl-grid2 { margin-top: 1.4rem; }
+  .pl-row { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; justify-content: space-between; }
+  .pl-row select { max-width: 100%; }
+  .pl-chart { position: relative; margin-top: 0.6rem; }
+  .pl-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .pl-chart .grid { stroke: var(--pl-line); stroke-width: 0.5; }
+  .pl-chart .axis { fill: var(--ink-soft); font-family: var(--font-mono); font-size: 11px; }
+  .pl-chart .line { fill: none; stroke: var(--fundus); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .pl-chart .dot { fill: var(--fundus); stroke: var(--pl-card); stroke-width: 2; }
+  .pl-chart .dot.best { fill: var(--pl-card); stroke: var(--fundus); }
+  .pl-chart .ref { stroke: var(--ink-soft); stroke-width: 1.5; stroke-dasharray: 4 4; }
+  .pl-chart .reflbl { fill: var(--ink-soft); font-family: var(--font-mono); font-size: 11px; }
+  .pl-chart .cross { stroke: var(--ink-soft); stroke-width: 1; }
+  .pl-chart .bar { fill: var(--fundus); }
+  .pl-chart .hit { fill: transparent; }
+  .pl-tip {
+    position: absolute; pointer-events: none; z-index: 2; background: var(--paper); color: var(--ink); border: var(--rule) solid var(--pl-line);
+    border-radius: 6px; padding: 0.35rem 0.55rem; font-size: var(--t-xs); line-height: 1.4; box-shadow: 0 4px 14px color-mix(in srgb, var(--ink) 18%, transparent);
+    white-space: nowrap; translate: -50% calc(-100% - 10px);
+  }
+  .pl-tip b { font-family: var(--font-mono); font-weight: 500; }
+  .pl-empty { color: var(--ink-soft); font-size: var(--t-sm); padding: 1.5rem 0; text-align: center; }
+  .pl-multi { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 1rem; margin-top: 0.8rem; }
+  .pl-multi > div { min-width: 0; }
+  .pl-multi h4 { font-family: var(--font-body); font-weight: 500; font-size: var(--t-sm); margin: 0; }
+  .pl-multi p { margin: 0; font-family: var(--font-mono); font-size: var(--t-xs); color: var(--ink-soft); }
+  .pl-vol { display: grid; grid-template-columns: minmax(0, 1fr) minmax(12rem, 20rem); gap: 1.5rem 2.5rem; align-items: center; }
+  @media (max-width: 40rem) { .pl-vol { grid-template-columns: minmax(0, 1fr); } }
+  .pl-bars { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; gap: 0.45rem; }
+  .pl-bars li { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) 3.2rem; gap: 0.6rem; align-items: center; font-size: var(--t-sm); }
+  .pl-bars .track { position: relative; height: 12px; border-radius: 0 4px 4px 0; background: var(--pl-soft); }
+  .pl-bars .fill { position: absolute; inset: 0 auto 0 0; border-radius: 0 4px 4px 0; background: var(--pl-work); }
+  .pl-bars .n { font-family: var(--font-mono); font-size: var(--t-xs); color: var(--ink-soft); text-align: right; font-variant-numeric: tabular-nums; }
+  .pl-map { display: flex; gap: 0.3rem; justify-content: center; }
+  .pl-map svg { width: 50%; max-width: 9.5rem; height: auto; background: none; }
+  .pl-map path[data-g] { cursor: help; }
+  .pl-legend { display: flex; align-items: center; gap: 0.4rem; font-family: var(--font-mono); font-size: 0.65rem; color: var(--ink-soft); justify-content: center; margin-top: 0.4rem; }
+  .pl-legend i { width: 4.5rem; height: 6px; border-radius: 3px; background: linear-gradient(90deg, color-mix(in oklab, var(--oxblood) 8%, var(--pl-card)), var(--oxblood)); }
+  .pl-check { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: end; margin-top: 0.8rem; }
+  .pl-prs { list-style: none; margin: 0.5rem 0 0; padding: 0; columns: 2 16rem; column-gap: 2rem; }
+  .pl-prs li { break-inside: avoid; display: flex; justify-content: space-between; gap: 1rem; padding: 0.35rem 0; border-bottom: var(--rule) solid var(--pl-line); font-size: var(--t-sm); }
+  .pl-prs li span:last-child { font-family: var(--font-mono); font-size: var(--t-xs); white-space: nowrap; }
+  .pl details > summary { cursor: pointer; font-family: var(--font-mono); font-size: var(--t-xs); color: var(--ink-soft); margin-top: 0.6rem; }
+
+  /* ---- Exercises ---- */
+  .pl-libhead { display: grid; gap: 0.6rem; margin-bottom: 1.2rem; }
+  .pl-libhead .pl-note { max-width: 70ch; }
+  .pl-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .pl-chips button { font-family: var(--font-mono); font-size: var(--t-xs); padding: 0.35rem 0.7rem; border-radius: 999px; border: var(--rule) solid var(--pl-line); background: transparent; color: var(--ink); cursor: pointer; }
+  .pl-chips button[aria-pressed='true'] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .pl-lib { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: 0.9rem; }
+  .pl-mv {
+    display: grid; gap: 0.25rem; width: 100%; height: 100%; text-align: left; padding: 0.55rem 0.55rem 0.8rem; border-radius: 12px;
+    border: var(--rule) solid var(--pl-line); background: var(--pl-card); color: var(--ink); cursor: pointer; transition: border-color 0.2s var(--ease-out), translate 0.2s var(--ease-out);
+  }
+  .pl-mv:hover { border-color: color-mix(in srgb, var(--fundus) 60%, transparent); translate: 0 -2px; }
+  .pl-mv svg { width: 100%; height: auto; aspect-ratio: 5 / 4; border-radius: 8px; margin-bottom: 0.3rem; }
+  .pl-mv-name { font-family: var(--font-display); font-size: var(--t-md); line-height: 1.2; padding: 0 0.2rem; }
+  .pl-mv-meta { font-size: var(--t-sm); color: var(--ink-soft); padding: 0 0.2rem; }
+  .pl-mv-where { font-family: var(--font-mono); font-size: 0.65rem; letter-spacing: 0.08em; color: var(--brass-text); padding: 0 0.2rem; }
+  @media (max-width: 30rem) {
+    .pl-lib { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+    .pl-mv { padding: 0.4rem 0.4rem 0.6rem; }
+    .pl-mv-name { font-size: var(--t-base); }
+    .pl-mv-meta { font-size: var(--t-xs); }
+  }
+
+  /* ---- The figure (src/lib/palaestra/figure.ts) ---- */
+  .pl-fig {
+    --fig-bg: color-mix(in oklab, var(--pl-card) 70%, var(--paper));
+    background: var(--fig-bg);
+    --fb: var(--ink);
+    --fb-far: color-mix(in oklab, var(--ink) 42%, var(--fig-bg));
+    --fw: var(--oxblood);
+    --fw-far: color-mix(in oklab, var(--oxblood) 48%, var(--fig-bg));
+  }
+  .pl-fig path { stroke-linecap: round; stroke-linejoin: round; }
+  .pl-fig .l { fill: none; stroke: currentColor; }
+  .pl-fig .p { fill: currentColor; stroke: currentColor; }
+  .pl-fig .e { fill: currentColor; stroke: none; }
+  .pl-fig .g { fill: currentColor; stroke: var(--fig-bg); }
+  .pl-fig .h { color: var(--fig-bg); }
+  .pl-fig .fb { color: var(--fb); }
+  .pl-fig .fb.far { color: var(--fb-far); }
+  .pl-fig .fw { color: var(--fw); }
+  .pl-fig .fw.far { color: var(--fw-far); }
+  .pl-fig .fg-bar, .pl-fig .fg-cable, .pl-fig .fg-pulley { color: var(--ink-soft); }
+  .pl-fig .fg-rail, .pl-fig .fg-frame { color: color-mix(in oklab, var(--ink) 24%, var(--fig-bg)); }
+  .pl-fig .fg-pad, .pl-fig .fg-padroll { color: color-mix(in oklab, var(--ink) 14%, var(--fig-bg)); }
+  .pl-fig .fg-plate { color: var(--brass); stroke: var(--fig-bg); stroke-width: 0.012; }
+  .pl-fig .fg-rope { color: color-mix(in oklab, var(--brass) 55%, var(--ink)); }
+  .pl-fig .fg-floor { color: color-mix(in oklab, var(--ink) 6%, var(--fig-bg)); }
+  .pl-fig .ghost { opacity: 0.28; }
+  .pl-fig .mb { color: color-mix(in oklab, var(--ink) 16%, var(--fig-bg)); }
+  .pl-fig .mg { color: color-mix(in oklab, var(--oxblood) calc(var(--v, 0) * 92% + 8%), color-mix(in oklab, var(--ink) 16%, var(--fig-bg))); }
+  .pl-fig .mg[data-none] { color: color-mix(in oklab, var(--ink) 16%, var(--fig-bg)); }
+
+  /* ---- The movement dialog ---- */
+  .pl-dialog {
+    margin: auto; width: min(64rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 0; border: 0; border-radius: 14px;
+    background: var(--paper); color: var(--ink); box-shadow: 0 24px 80px rgb(0 0 0 / 0.35);
+  }
+  .pl-dialog::backdrop { background: rgb(0 0 0 / 0.45); backdrop-filter: blur(3px); }
+  .pl-dlg { position: relative; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+  .pl-dlg-fig { padding: 1rem; display: grid; gap: 0.6rem; align-content: start; background: var(--paper-raised); }
+  .pl-fig-big { width: 100%; height: auto; aspect-ratio: 5 / 4; border-radius: 10px; }
+  .pl-dlg-play { display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; }
+  .pl-dlg-text { padding: 1.6rem 1.6rem 1.8rem; overflow-y: auto; max-height: calc(100dvh - 2rem); }
+  .pl-dlg-text ol, .pl-dlg-text ul { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.3rem; }
+  .pl-dlg-text p { margin: 0; }
+  .pl-x { position: absolute; top: 0.6rem; right: 0.7rem; width: 2.4rem; height: 2.4rem; border-radius: 50%; border: 0; background: var(--pl-soft); color: var(--ink); font-size: 1.4rem; cursor: pointer; }
+  @media (max-width: 46rem) {
+    .pl-dlg { grid-template-columns: minmax(0, 1fr); }
+    .pl-dlg-text { max-height: none; padding: 1.2rem; }
+    .pl-dialog { overflow-y: auto; }
+  }
+
+  /* ---- Manual ---- */
+  .pl-manual { max-width: 52rem; font-size: var(--body-size); line-height: var(--body-leading); }
+  .pl-manual > p { margin: 0 0 1rem; }
+  .pl-rules { margin: 1rem 0; display: grid; gap: 0.9rem; }
+  .pl-rules div { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 1rem; border-top: var(--rule) solid var(--pl-line); padding-top: 0.7rem; }
+  .pl-rules dt { font-family: var(--font-mono); font-size: var(--t-xs); letter-spacing: 0.1em; text-transform: uppercase; color: var(--brass-text); padding-top: 0.25rem; }
+  .pl-rules dd { margin: 0; font-size: var(--t-base); }
+  @media (max-width: 40rem) { .pl-rules div { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; } }
+  .pl-example { list-style: none; padding: 0; margin: 1rem 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; }
+  .pl-example li { background: var(--pl-card); border-radius: 8px; padding: 0.6rem 0.8rem; font-family: var(--font-mono); font-size: var(--t-xs); border: var(--rule) solid var(--pl-line); }
+  .pl-example li:last-child { border-color: var(--pl-done); }
+  .pl-example span { display: block; color: var(--brass-text); letter-spacing: 0.1em; text-transform: uppercase; font-size: 0.65rem; }
+  .pl-example b { display: block; font-family: var(--font-display); font-weight: 500; font-size: var(--t-lg); }
+  @media (max-width: 40rem) { .pl-example { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .pl-lifts { display: grid; gap: 0.5rem; margin-top: 0.8rem; font-size: var(--t-base); }
+  .pl-lift { display: grid; grid-template-columns: 13rem 7rem minmax(0, 1fr); gap: 0.6rem; align-items: center; }
+  .pl-lift small { color: var(--ink-soft); }
+  .pl-lift input { width: 100%; }
+  @media (max-width: 40rem) { .pl-lift { grid-template-columns: minmax(0, 1fr) 6rem; } .pl-lift input[type='text'] { grid-column: 1 / -1; } }
+  .pl-lifts-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.8rem; margin: 0.6rem 0 0; }
+  .pl-calc { font-size: var(--t-sm); color: var(--ink-soft); display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
+  .pl-calc input { width: 4.5rem; }
+  .pl-calc output { font-family: var(--font-mono); color: var(--ink); }
+
+  /* ---- Rest timer ---- */
+  .pl-timer {
+    position: fixed; left: 50%; bottom: max(1rem, env(safe-area-inset-bottom)); translate: -50% 0; z-index: 20; overflow: hidden;
+    display: flex; align-items: center; gap: 0.5rem; padding: 0.55rem 0.6rem 0.55rem 1rem; border-radius: 999px;
+    background: var(--ink); color: var(--paper); box-shadow: 0 10px 30px rgb(0 0 0 / 0.3); width: max-content; max-width: calc(100vw - 1rem);
+  }
+  .pl-timer-fill { position: absolute; inset: auto 0 0 0; height: 3px; background: var(--fundus); transform-origin: left; }
+  .pl-timer-text { margin: 0 0.4rem 0 0; font-family: var(--font-mono); font-size: var(--t-xs); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+  .pl-timer-text b { font-size: var(--t-lg); font-weight: 500; letter-spacing: 0; margin-left: 0.3rem; font-variant-numeric: tabular-nums; }
+  .pl-timer .pl-btn-quiet { color: var(--paper); border-color: color-mix(in srgb, var(--paper) 30%, transparent); }
+  .pl-timer .pl-btn-quiet:hover { background: color-mix(in srgb, var(--paper) 12%, transparent); }
+  .pl-timer .pl-btn:not(.pl-btn-quiet) { background: var(--paper); color: var(--ink); border-color: var(--paper); }
+  .pl-timer[data-over] { background: var(--fundus); }
+  @media (max-width: 30rem) { .pl-timer [data-timer='-15'], .pl-timer [data-timer='sound'] { display: none; } }
+
+  .pl[data-state='loading'] .pl-view { opacity: 0.6; }
+  @media (prefers-reduced-motion: reduce) { .pl-mv { transition: none; } }
+</style>

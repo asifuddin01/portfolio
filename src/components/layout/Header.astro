@@ -37,11 +37,12 @@ const isGroup = (item: NavLink | NavGroup): item is NavGroup => 'children' in it
               </button>
               <ul class="hd-menu" id={`hd-menu-${item.label.toLowerCase()}`} hidden data-nav-menu>
                 {item.children.map((c) => (
-                  <li>
+                  <li class:list={{ 'hd-owner': c.owner }}>
                     <a
                       href={c.href}
                       class:list={['hd-menu-link', { 'is-here': isActive(c.href) }]}
                       aria-current={isActive(c.href) ? 'page' : undefined}
+                      data-astro-reload={c.owner ? true : undefined}
                     >
                       <span class="hd-menu-label">{c.label}</span>
                       {c.gloss && <span class="hd-menu-gloss">{c.gloss}</span>}

@@ -1,0 +1,1373 @@
+/**
+ * The training log (src/pages/artifacts/private/palaestra.astro).
+ *
+ * Local first: every change is written to this device at once and then sent to
+ * /artifacts/private/api/palaestra, one document per session, so a set logged
+ * with no signal is never lost and two devices never overwrite each other's
+ * sessions. A document carries `u`, when it last changed; the newer one wins.
+ *
+ * The numbers come from src/lib/palaestra/engine.ts, the drawings from
+ * figure.ts, the form guides from moves.ts.
+ */
+import {
+  DAYS, KINDS, LIFTS, PHASES, WEEKS, MAX_CYCLE, EX, phaseOf, dayList, sessionKey, blockStart, versionOf,
+  type Exercise, type Lifts,
+} from '../lib/palaestra/program.ts';
+import { MOVES, GROUPS, MUSCLE_NAMES, restOf, tempoOf, groupsOf } from '../lib/palaestra/moves.ts';
+import { Player, timing, phase, muscleMap, type Timing } from '../lib/palaestra/figure.ts';
+import {
+  targetFor, tgtText, lastLog, cell, fmt, rng, unitOf, got, history, metricOf, volume, plannedVolume,
+  tonnage, daysDone, sessionSets, recoveryFlag, nextUp, dayInfo, e1rm, logText,
+  type Ctx, type Session, type Entry, type Check, type Docs, type Point,
+} from '../lib/palaestra/engine.ts';
+
+const API = '/artifacts/private/api/palaestra';
+const CACHE = 'palaestra-cache-v1';
+const UI_KEY = 'palaestra-ui';
+const REST_KEY = 'palaestra-rest';
+
+/* ------------------------------------------------------------- DOM ---- */
+
+type Kid = Node | string | number | null | undefined | false;
+type Attrs = Record<string, string | number | boolean | null | undefined | EventListener>;
+
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ...kids: Kid[]): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (typeof v === 'function') el.addEventListener(k.slice(2), v);
+    else if (k === 'value') (el as HTMLInputElement).value = String(v);
+    else el.setAttribute(k, v === true ? '' : String(v));
+  }
+  for (const c of kids) if (c != null && c !== false) el.append(typeof c === 'number' ? String(c) : c);
+  return el;
+}
+const NS = 'http://www.w3.org/2000/svg';
+function s<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}, ...kids: (Node | string)[]): SVGElementTagNameMap[K] {
+  const el = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  el.append(...kids);
+  return el;
+}
+const $ = <T extends Element>(sel: string, root: ParentNode = document) => root.querySelector<T>(sel);
+const $$ = <T extends Element>(sel: string, root: ParentNode = document) => [...root.querySelectorAll<T>(sel)];
+
+/* ----------------------------------------------------------- state ---- */
+
+let docs: Docs = {};
+let dirty = new Set<string>();
+type Mode = 'loading' | 'live' | 'saving' | 'local' | 'offline' | 'expired' | 'error';
+let mode: Mode = 'loading';
+const ui = { c: 1, w: 1, d: 1, view: 'session', mv: '' };
+const ctx = (): Ctx => ({ docs, lifts: ((docs.lifts as Lifts | undefined) ?? {}) as Lifts });
+
+const today = (): string => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const nice = (iso?: string): string =>
+  iso ? new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
+const where = (c: number, w: number, d: number): string => `C${c} · W${w} · D${d}`;
+
+function loadCache(): void {
+  try {
+    const j = JSON.parse(localStorage.getItem(CACHE) ?? 'null');
+    if (j && typeof j === 'object') {
+      docs = j.docs ?? {};
+      dirty = new Set(j.dirty ?? []);
+    }
+  } catch {
+    /* a broken cache is replaced by the server's copy */
+  }
+}
+function saveCache(): void {
+  try {
+    localStorage.setItem(CACHE, JSON.stringify({ docs, dirty: [...dirty] }));
+  } catch {
+    /* storage full or blocked: the server copy still works */
+  }
+}
+function loadUI(): boolean {
+  try {
+    const j = JSON.parse(localStorage.getItem(UI_KEY) ?? 'null');
+    if (!j) return false;
+    ui.c = clamp(+j.c || 1, 1, MAX_CYCLE);
+    ui.w = clamp(+j.w || 1, 1, WEEKS);
+    ui.d = clamp(+j.d || 1, 1, 5);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function saveUI(): void {
+  try {
+    localStorage.setItem(UI_KEY, JSON.stringify({ c: ui.c, w: ui.w, d: ui.d }));
+  } catch {
+    /* ignore */
+  }
+}
+const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
+
+/* ------------------------------------------------------------ sync ---- */
+
+async function call(path = '', init: RequestInit = {}): Promise<Response> {
+  const res = await fetch(API + path, {
+    ...init,
+    redirect: 'manual',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (res.type === 'opaqueredirect' || res.status === 0) throw Object.assign(new Error('expired'), { expired: true });
+  return res;
+}
+const stamp = (d: unknown): number => {
+  const u = d && typeof d === 'object' ? (d as { u?: unknown }).u : undefined;
+  return typeof u === 'string' ? Date.parse(u) || 0 : 0;
+};
+
+async function pull(): Promise<void> {
+  try {
+    const res = await call();
+    const json = (res.headers.get('content-type') ?? '').includes('json');
+    if (!json) return setMode('local');
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return setMode('error', body.message ?? `The log server answered ${res.status}.`);
+    const server: Docs = body.docs ?? {};
+    for (const [k, v] of Object.entries(server)) {
+      if (stamp(docs[k]) > stamp(v)) dirty.add(k);
+      else if (stamp(docs[k]) < stamp(v) || !(k in docs)) {
+        docs[k] = v;
+        dirty.delete(k);
+      }
+    }
+    for (const k of Object.keys(docs)) if (!(k in server)) dirty.add(k);
+    saveCache();
+    try {
+      localStorage.setItem('codex-owner', '1');
+      document.documentElement.dataset.owner = '';
+    } catch {
+      /* the menu entry stays hidden, nothing else changes */
+    }
+    setMode('live');
+    render(true);
+    void flush();
+  } catch (err) {
+    setMode((err as { expired?: boolean }).expired ? 'expired' : 'offline');
+  }
+}
+
+let flushing = false;
+let flushTimer = 0;
+function save(key: string, doc: object): void {
+  docs[key] = { ...doc, u: new Date().toISOString() };
+  dirty.add(key);
+  saveCache();
+  clearTimeout(flushTimer);
+  if (mode === 'live' || mode === 'saving' || mode === 'error') {
+    setMode('saving');
+    flushTimer = window.setTimeout(() => void flush(), 700);
+  }
+}
+async function flush(): Promise<void> {
+  if (flushing || !dirty.size) return;
+  flushing = true;
+  try {
+    for (const key of [...dirty]) {
+      const doc = docs[key];
+      const res = await call(`/doc/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify(doc) });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setMode('error', `Not saved: ${body.message ?? `HTTP ${res.status}`}`);
+        return;
+      }
+      if (docs[key] === doc) dirty.delete(key);
+    }
+    saveCache();
+    setMode('live');
+  } catch (err) {
+    setMode((err as { expired?: boolean }).expired ? 'expired' : 'offline');
+  } finally {
+    flushing = false;
+    if (dirty.size && mode === 'live') flushTimer = window.setTimeout(() => void flush(), 700);
+  }
+}
+addEventListener('online', () => void (mode === 'offline' ? pull() : flush()));
+let lastWidth = innerWidth;
+let resizeTimer = 0;
+addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = window.setTimeout(() => {
+    if (innerWidth === lastWidth) return;
+    lastWidth = innerWidth;
+    if (ui.view === 'progress') renderProgress();
+  }, 200);
+});
+// Another tab saved: take its copy, so two open tabs never undo each other.
+addEventListener('storage', (e) => {
+  if (e.key !== CACHE) return;
+  loadCache();
+  render(true);
+});
+
+function setMode(m: Mode, msg = ''): void {
+  mode = m;
+  const el = $<HTMLElement>('#pl-sync');
+  $('#pl')?.setAttribute('data-state', m === 'loading' ? 'loading' : 'ready');
+  if (!el) return;
+  const wait = dirty.size ? ` ${dirty.size === 1 ? 'One change waits' : `${dirty.size} changes wait`} on this device.` : '';
+  const text: Record<Mode, string> = {
+    loading: 'Opening your log…',
+    live: 'Saved',
+    saving: 'Saving…',
+    local: 'Saved on this device only: the log server is not reachable here.',
+    offline: `Offline.${wait || ' Everything is on this device.'}`,
+    expired: `Your sign-in has expired.${wait}`,
+    error: msg + wait,
+  };
+  el.textContent = text[m];
+  el.dataset.tone = m === 'expired' || m === 'error' || m === 'offline' ? 'warn' : '';
+  if (m === 'expired') el.append(' ', h('a', { href: location.href }, 'Sign in again'));
+}
+
+/* ---------------------------------------------------------- render ---- */
+
+const VIEWS = ['session', 'weeks', 'progress', 'exercises', 'manual'];
+
+function showView(v: string): void {
+  ui.view = VIEWS.includes(v) ? v : 'session';
+  for (const id of VIEWS) {
+    const sec = $<HTMLElement>(`#v-${id}`);
+    if (sec) sec.hidden = id !== ui.view;
+  }
+  for (const a of $$<HTMLAnchorElement>('.pl-tabs a')) {
+    if (a.dataset.view === ui.view) {
+      a.setAttribute('aria-current', 'page');
+      // On a phone the tabs scroll sideways: keep the open one in sight.
+      a.parentElement?.scrollTo({ left: a.offsetLeft - 16 });
+    } else a.removeAttribute('aria-current');
+  }
+  const bar = $<HTMLElement>('#pl-bar');
+  if (bar) bar.hidden = !$(`#v-${ui.view}`)?.hasAttribute('data-bar');
+  render();
+}
+
+/** Re-render what is on screen. `fromServer` leaves a field being typed in alone. */
+function render(fromServer = false): void {
+  renderFigs();
+  renderBar();
+  const typing = document.activeElement?.closest('#v-session') && document.activeElement?.matches('input, textarea');
+  if (ui.view === 'session' && !(fromServer && typing)) renderSession();
+  if (ui.view === 'weeks') renderWeeks();
+  if (ui.view === 'progress') renderProgress();
+  if (ui.view === 'manual') fillLifts();
+}
+
+function go(c: number, w: number, d: number, view?: string): void {
+  ui.c = c;
+  ui.w = w;
+  ui.d = d;
+  saveUI();
+  if (view && view !== ui.view) location.hash = view;
+  else render();
+  if (view) scrollTo({ top: ($('.pl-tabs') as HTMLElement | null)?.offsetTop ?? 0, behavior: 'smooth' });
+}
+
+/* ---- figures at a glance ---- */
+
+function renderFigs(): void {
+  const k = ctx();
+  const nx = nextUp(k);
+  const fig = (name: string, main: Node | string | number, small?: string) => {
+    const dd = $<HTMLElement>(`[data-fig="${name}"]`);
+    if (dd) dd.replaceChildren(typeof main === 'number' ? String(main) : main, small ? h('small', {}, small) : '');
+  };
+  fig('next', h('button', { type: 'button', class: 'pl-link', onclick: () => go(nx.c, nx.w, nx.d, 'session') }, `W${nx.w} · Day ${nx.d}`), `${DAYS[nx.d - 1].name}${nx.c > 1 ? ` · cycle ${nx.c}` : ''}`);
+  let done = 0;
+  let planned = 0;
+  for (let d = 1; d <= 5; d++) {
+    const x = sessionSets(k, ui.c, ui.w, d);
+    done += x.done;
+    planned += x.planned;
+  }
+  fig('week', `${done} / ${planned}`, `sets in week ${ui.w} · ${PHASES[phaseOf(ui.w)].label.toLowerCase()}`);
+  const logged = sessions().filter(([, sx]) => Object.values(sx.x ?? {}).some(Boolean));
+  const first = logged.map(([, sx]) => sx.t).filter(Boolean).sort()[0];
+  fig('count', logged.length, first ? `since ${nice(first)}` : 'none yet');
+  const recs = records().filter((r) => r.p.c === ui.c);
+  fig('prs', recs.length, `new bests in cycle ${ui.c}`);
+}
+
+function sessions(): [string, Session][] {
+  return Object.entries(docs).filter(([k]) => k.startsWith('s:')) as [string, Session][];
+}
+
+/** Every session that beat the movement's best before it. */
+function records(): { mv: string; p: Point; was: number }[] {
+  const out: { mv: string; p: Point; was: number }[] = [];
+  const k = ctx();
+  for (const mv of new Set(Object.values(EX).map((x) => x.mv))) {
+    let best = 0;
+    for (const p of history(k, mv)) {
+      if (p.m > best) {
+        if (best > 0) out.push({ mv, p, was: best });
+        best = p.m;
+      }
+    }
+  }
+  return out;
+}
+
+/* ---- the bar ---- */
+
+function renderBar(): void {
+  const sel = $<HTMLSelectElement>('#pl-cycle');
+  if (sel && sel.options.length !== MAX_CYCLE) {
+    sel.replaceChildren(...Array.from({ length: MAX_CYCLE }, (_, i) => h('option', { value: i + 1 }, `${i + 1}`)));
+  }
+  if (sel) sel.value = String(ui.c);
+  const k = ctx();
+  const weeks = $<HTMLElement>('#pl-weeks');
+  weeks?.replaceChildren(
+    ...Array.from({ length: WEEKS }, (_, i) => {
+      const w = i + 1;
+      const done = daysDone(k, ui.c, w);
+      return h(
+        'button',
+        {
+          type: 'button', class: 'pl-wk', 'data-phase': phaseOf(w), 'aria-pressed': String(w === ui.w),
+          title: `Week ${w} · Version ${versionOf(w)} · ${PHASES[phaseOf(w)].label}`, onclick: () => go(ui.c, w, ui.d),
+        },
+        w,
+        h('i', { 'aria-hidden': 'true' }, ...done.map((on) => h('b', { class: on ? 'on' : '' }))),
+      );
+    }),
+  );
+  const days = $<HTMLElement>('#pl-days');
+  const done = daysDone(k, ui.c, ui.w);
+  days?.replaceChildren(
+    ...DAYS.map((d, i) =>
+      h(
+        'button',
+        { type: 'button', class: `pl-day${done[i] ? ' done' : ''}`, 'aria-pressed': String(ui.d === i + 1), title: d.name, onclick: () => go(ui.c, ui.w, i + 1) },
+        `Day ${i + 1}`,
+        h('span', {}, d.name),
+      ),
+    ),
+  );
+}
+
+/* -------------------------------------------------------- session ---- */
+
+const sessOf = (c: number, w: number, d: number): Session => (docs[sessionKey(c, w, d)] as Session | undefined) ?? {};
+
+function renderSession(): void {
+  const root = $<HTMLElement>('#v-session');
+  if (!root) return;
+  const { c, w, d } = ui;
+  const k = ctx();
+  const info = dayInfo(w, d);
+  const ph = phaseOf(w);
+  const sx = sessOf(c, w, d);
+  const list = dayList(w, d);
+  const flag = recoveryFlag(k, c, w, d);
+
+  const head = h(
+    'div',
+    { class: 'pl-sess-head' },
+    h(
+      'div',
+      {},
+      h('p', { class: 'pl-kicker' }, `Cycle ${c} · Week ${w} · Day ${d}`),
+      h('h2', { class: 'pl-h2' }, DAYS[d - 1].name),
+      h('p', { class: 'pl-note' }, `Version ${info.v}: ${info.focus.toLowerCase()} · ${info.vol}`),
+    ),
+    h(
+      'div',
+      { class: 'pl-sess-meta' },
+      h('span', { class: 'pl-ph', 'data-phase': ph }, PHASES[ph].label),
+      h(
+        'label',
+        {},
+        'Trained',
+        h('input', {
+          type: 'date', value: sx.t ?? '', max: today(),
+          onchange: (e: Event) => save(sessionKey(c, w, d), { ...sessOf(c, w, d), t: (e.target as HTMLInputElement).value || undefined }),
+        }),
+      ),
+    ),
+  );
+  const notes = h(
+    'div',
+    { class: 'pl-lines' },
+    h('p', {}, h('b', {}, PHASES[ph].label), PHASES[ph].how),
+    h('p', {}, h('b', {}, 'Today'), DAYS[d - 1].note),
+  );
+  const flagBox = flag
+    ? h('div', { class: 'pl-flag', role: 'note' }, h('p', {}, h('strong', {}, 'Recovery check. '), `Your first lift, ${list[0].name.toLowerCase()}, went down two sessions in a row: skip today's finisher this week.`))
+    : null;
+
+  // Supersets (3A + 3B) share a frame, as the program pairs them.
+  const items: HTMLElement[] = [];
+  for (let i = 0; i < list.length; i++) {
+    const x = list[i];
+    const pair = /A$/.test(x.n) && list[i + 1] && list[i + 1].n === x.n.replace('A', 'B') ? list[i + 1] : null;
+    if (pair && ph !== 'deload') {
+      items.push(
+        h(
+          'li',
+          { class: 'pl-group' },
+          h('p', { class: 'pl-note' }, `Superset ${x.n} + ${pair.n}: ${x.name.toLowerCase()}, then ${pair.name.toLowerCase()} with no rest. Rest after the pair.`),
+          card(x, flag, 'A'),
+          card(pair, flag, 'B'),
+        ),
+      );
+      i++;
+    } else items.push(h('li', {}, card(x, flag)));
+  }
+
+  const end = h('div', { class: 'pl-end' });
+  detachFigures(root);
+  root.replaceChildren(head, notes, flagBox ?? '', h('ol', { class: 'pl-cards', style: 'margin-top:1.2rem' }, ...items), end);
+  renderEnd(end);
+  attachFigures(root);
+}
+
+/** One exercise: what to do, what you did last time, and the fields to log it. */
+function card(x: Exercise, flag: boolean, superset?: 'A' | 'B'): HTMLElement {
+  const { c, w, d } = ui;
+  const k = KINDS[x.k];
+  const t = targetFor(ctx(), x, c, w);
+  const ph = phaseOf(w);
+  const sets = t.n ?? x.s;
+  const L = sessOf(c, w, d).x?.[x.id];
+  const finisher = /finisher/i.test(x.t);
+  const tempo = tempoOf(x.mv);
+  const rest = superset === 'A' ? 'no rest, straight into B' : superset === 'B' ? '60 s rest after the pair' : restOf(x.mv) === 120 ? '2 min rest' : '45–60 s rest';
+  const last = lastLog(ctx(), x, c, w);
+  const lift = x.ref ? LIFTS.find((l) => l.key === x.ref) : null;
+  const ref = x.ref ? ctx().lifts[x.ref] : null;
+
+  const el = h('article', { class: 'pl-card', 'data-id': x.id, 'data-done': String(!!L && (L.r ?? []).filter((v) => v != null).length >= sets) });
+  const fig = h(
+    'button',
+    { type: 'button', class: 'pl-card-fig', 'aria-label': `How to do ${x.name.toLowerCase()}`, onclick: () => openMove(x.mv) },
+    svgFor(x.mv),
+    h('span', {}, 'Form guide'),
+  );
+  const top = h(
+    'div',
+    {},
+    h(
+      'div',
+      { class: 'pl-card-top' },
+      h('span', { class: 'pl-num' }, x.n),
+      h('h3', {}, x.name),
+      h(
+        'span',
+        { class: 'pl-rx' },
+        `${sets} × ${rng(x)}${x.each ? ` ${x.each}` : ''}${x.w ? ` · ${x.w}` : ''} · `,
+        ph === 'deload' ? h('s', { class: 'pl-tech', title: 'Not in a deload week' }, x.t) : h('span', { class: 'pl-tech' }, x.t),
+      ),
+    ),
+    h(
+      'div',
+      { class: 'pl-lines' },
+      h('p', {}, h('b', {}, 'Target'), tgtText(x, t), ' ', h('span', { class: 'pl-why' }, `· ${t.why}`)),
+      last ? h('p', {}, h('b', {}, 'Last'), last) : null,
+      h('p', { class: 'pl-why' }, [tempo, rest].filter(Boolean).join(' · ')),
+      x.hint ? h('p', { class: 'pl-why' }, x.hint) : null,
+      lift && ref?.note ? h('p', { class: 'pl-why' }, `A rough guide: your ${lift.name.toLowerCase()}, ${ref.note}.`) : null,
+      finisher && flag ? h('p', { class: 'pl-tech' }, 'Skip this finisher this week: the recovery check.') : null,
+    ),
+  );
+
+  // The fields: one weight, one box per set. Placeholders hold the target.
+  const log = h('div', { class: 'pl-log' });
+  const kgIn = k.bw || k.sec
+    ? null
+    : h('input', {
+        type: 'text', inputmode: 'decimal', autocomplete: 'off', 'aria-label': `${x.name}: weight`,
+        value: L?.kg != null ? fmt(L.kg) : '', placeholder: t.kg != null ? fmt(t.kg) : '',
+      });
+  if (kgIn) log.append(h('label', { class: 'pl-field kg' }, h('span', {}, x.k === 'bx' ? 'Added kg' : x.k === 'st' || x.hint?.includes('per dumbbell') ? 'kg each' : 'kg'), kgIn));
+  const repIns: HTMLInputElement[] = [];
+  for (let i = 0; i < sets; i++) {
+    const r = L?.r?.[i];
+    const inp = h('input', {
+      type: 'text', inputmode: 'numeric', autocomplete: 'off', 'aria-label': `${x.name}: set ${i + 1}, ${k.sec ? 'seconds' : x.k === 'st' ? 'steps' : 'reps'}`,
+      value: r != null ? r : '', placeholder: t.r[i] != null ? String(t.r[i]) : k.bw ? 'max' : '',
+    });
+    repIns.push(inp);
+    log.append(h('label', { class: 'pl-field' }, h('span', {}, `Set ${i + 1}${unitOf(x)}`), inp));
+  }
+  const fillBtn = h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-fill', title: 'Fill the empty fields with the target' }, '✓ As planned');
+  if (t.r.slice(0, sets).some((v) => v != null) || t.kg != null) log.append(fillBtn);
+  const noteBtn = h('button', { type: 'button', class: 'pl-link' }, L?.n ? 'Note' : 'Add a note');
+  log.append(noteBtn);
+  const note = h('div', { class: 'pl-cnote', hidden: !L?.n }, h('textarea', { 'aria-label': `${x.name}: note`, rows: 2, placeholder: 'Drop set to 40 kg, seat on 4…' }, L?.n ?? ''));
+  const pr = h('p', { class: 'pl-pr', hidden: true });
+
+  const read = (): Entry | null => {
+    const num = (v: string, int: boolean) => {
+      const n = int ? parseInt(v, 10) : parseFloat(v.replace(',', '.'));
+      return Number.isFinite(n) && n >= 0 && n < 10000 ? n : null;
+    };
+    const r = Array.from({ length: x.s }, (_, i) => (repIns[i] ? num(repIns[i].value, true) : (L?.r?.[i] ?? null)));
+    const kg = kgIn ? num(kgIn.value, false) : null;
+    const n = $<HTMLTextAreaElement>('textarea', note)?.value.trim() ?? '';
+    if (kg == null && r.every((v) => v == null) && !n) return null;
+    return { kg, r, ...(n ? { n } : {}) };
+  };
+  const mark = () => {
+    repIns.forEach((inp, i) => {
+      const v = parseInt(inp.value, 10);
+      const want = t.r[i];
+      inp.classList.toggle('met', Number.isFinite(v) && want != null && v >= want);
+      inp.classList.toggle('miss', Number.isFinite(v) && x.lo != null && !k.sec && v < x.lo && ph !== 'deload');
+    });
+    // A new best, against every session of the movement before this one.
+    const k2 = ctx();
+    const here = history(k2, x.mv).find((p) => p.c === c && p.w === w && p.day === d && p.id === x.id);
+    const before = history(k2, x.mv).filter((p) => p.c * 1000 + p.w * 10 + p.day < c * 1000 + w * 10 + d && p.m > 0);
+    const best = before.length ? Math.max(...before.map((p) => p.m)) : 0;
+    const unit = metricOf(x.mv).unit;
+    pr.hidden = !(here && best > 0 && here.m > best);
+    if (!pr.hidden && here) pr.textContent = `New best: ${metricOf(x.mv).label.toLowerCase()} ${fmt(here.m)} ${unit}, up from ${fmt(best)}.`;
+    el.dataset.done = String(repIns.filter((inp) => inp.value.trim() !== '').length >= sets);
+  };
+  const commit = () => {
+    const key = sessionKey(c, w, d);
+    const cur = sessOf(c, w, d);
+    const xs = { ...(cur.x ?? {}) };
+    const e = read();
+    if (e) xs[x.id] = e;
+    else delete xs[x.id];
+    const now = Date.now();
+    save(key, { ...cur, x: xs, t: cur.t ?? (e ? today() : undefined), a: cur.a ?? (e ? now : undefined), b: e ? now : cur.b });
+    mark();
+    renderFigs();
+    renderBar();
+    const end = $<HTMLElement>('.pl-end');
+    if (end) renderEnd(end);
+  };
+  for (const inp of [kgIn, ...repIns]) if (inp) inp.addEventListener('input', commit);
+  repIns.forEach((inp, i) =>
+    inp.addEventListener('change', () => {
+      if (inp.value.trim() === '') return;
+      if (superset === 'A') return; // straight into B
+      startRest(superset === 'B' ? 60 : restOf(x.mv), `${x.name} · set ${i + 1} done`);
+    }),
+  );
+  $<HTMLTextAreaElement>('textarea', note)?.addEventListener('input', commit);
+  noteBtn.addEventListener('click', () => {
+    note.hidden = !note.hidden;
+    if (!note.hidden) $<HTMLTextAreaElement>('textarea', note)?.focus();
+  });
+  fillBtn.addEventListener('click', () => {
+    if (kgIn && !kgIn.value && t.kg != null) kgIn.value = fmt(t.kg);
+    repIns.forEach((inp, i) => {
+      if (!inp.value && t.r[i] != null) inp.value = String(t.r[i]);
+    });
+    commit();
+  });
+
+  el.append(fig, top, log, note, pr);
+  mark();
+  return el;
+}
+
+/** The bottom of a session: totals, the day's closing note, a note of your own. */
+function renderEnd(end: HTMLElement): void {
+  const { c, w, d } = ui;
+  const k = ctx();
+  const sx = sessOf(c, w, d);
+  const ss = sessionSets(k, c, w, d);
+  let tons = 0;
+  for (const x of dayList(w, d)) {
+    const L = got(k, c, x, w);
+    if (!L || KINDS[x.k].bw || KINDS[x.k].sec) continue;
+    tons += (L.kg ?? 0) * (L.r ?? []).reduce<number>((a, v) => a + (v ?? 0), 0);
+  }
+  const mins = sx.a && sx.b ? Math.round((sx.b - sx.a) / 60000) : 0;
+  const recs = records().filter((r) => r.p.c === c && r.p.w === w && r.p.day === d).length;
+  const prev = end.querySelector('textarea');
+  const focused = prev && document.activeElement === prev;
+  if (focused) {
+    // Keep the note being typed; only the totals move.
+    end.querySelector('.pl-summary')?.replaceWith(summary());
+    return;
+  }
+  function summary() {
+    return h(
+      'div',
+      { class: 'pl-summary' },
+      h('div', {}, h('strong', {}, `${ss.done} / ${ss.planned}`), 'working sets'),
+      h('div', {}, h('strong', {}, tons ? `${Math.round(tons).toLocaleString()} kg` : '—'), 'lifted, weight × reps'),
+      h('div', {}, h('strong', {}, mins ? `${Math.floor(mins / 60) ? `${Math.floor(mins / 60)} h ` : ''}${mins % 60} min` : '—'), 'first set to last'),
+      h('div', {}, h('strong', {}, recs || '—'), recs === 1 ? 'new best' : 'new bests'),
+    );
+  }
+  const endNote = (DAYS[d - 1] as { end?: string }).end;
+  end.replaceChildren(
+    endNote ? h('p', { class: 'pl-lines' }, h('span', {}, h('b', {}, 'To finish'), endNote)) : '',
+    summary(),
+    h(
+      'label',
+      { class: 'pl-field' },
+      h('span', {}, 'Session note'),
+      h('textarea', {
+        rows: 2, placeholder: 'How it felt, sleep, anything to change next time',
+        oninput: (e: Event) => save(sessionKey(c, w, d), { ...sessOf(c, w, d), n: (e.target as HTMLTextAreaElement).value || undefined }),
+      }, sx.n ?? ''),
+    ),
+    h(
+      'div',
+      { class: 'pl-actions' },
+      h('button', { type: 'button', class: 'pl-btn pl-btn-quiet', onclick: () => copy(sessionText(c, w, d), 'Session copied') }, 'Copy as text'),
+      d < 5 || w < WEEKS
+        ? h('button', { type: 'button', class: 'pl-btn', onclick: () => (d < 5 ? go(c, w, d + 1, 'session') : go(c, w + 1, 1, 'session')) }, d < 5 ? `Next: Day ${d + 1} →` : `Next: week ${w + 1} →`)
+        : '',
+    ),
+  );
+}
+
+function sessionText(c: number, w: number, d: number): string {
+  const k = ctx();
+  const sx = sessOf(c, w, d);
+  const lines = [`${DAYS[d - 1].name} — cycle ${c}, week ${w}, day ${d}${sx.t ? `, ${sx.t}` : ''}`];
+  for (const x of dayList(w, d)) {
+    const L = got(k, c, x, w);
+    if (L) lines.push(`${x.n}. ${x.name}: ${logText(x, L)}${L.n ? ` (${L.n})` : ''}`);
+  }
+  if (sx.n) lines.push('', sx.n);
+  return lines.join('\n');
+}
+
+async function copy(text: string, said: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(said);
+  } catch {
+    toast('Copying was blocked by the browser.');
+  }
+}
+function toast(msg: string): void {
+  const el = $<HTMLElement>('#pl-sync');
+  if (!el) return;
+  el.textContent = msg;
+  setTimeout(() => {
+    if (el.textContent === msg) setMode(mode);
+  }, 2200);
+}
+
+/* ---------------------------------------------------- rest timer ---- */
+
+const rest = { end: 0, total: 0, label: '', fired: false, sound: false };
+let restTick = 0;
+let lock: { release(): Promise<void> } | null = null;
+const baseTitle = document.title;
+
+function startRest(sec: number, label: string): void {
+  Object.assign(rest, { end: Date.now() + sec * 1000, total: sec, label, fired: false });
+  persistRest();
+  const box = $<HTMLElement>('#pl-timer');
+  if (box) box.hidden = false;
+  void (navigator as Navigator & { wakeLock?: { request(t: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock
+    ?.request('screen')
+    .then((l) => (lock = l))
+    .catch(() => {});
+  tickRest();
+}
+function stopRest(): void {
+  rest.end = 0;
+  persistRest();
+  clearTimeout(restTick);
+  const box = $<HTMLElement>('#pl-timer');
+  if (box) {
+    box.hidden = true;
+    box.removeAttribute('data-over');
+  }
+  document.title = baseTitle;
+  void lock?.release().catch(() => {});
+  lock = null;
+}
+function persistRest(): void {
+  try {
+    localStorage.setItem(REST_KEY, JSON.stringify(rest));
+  } catch {
+    /* ignore */
+  }
+}
+function tickRest(): void {
+  clearTimeout(restTick);
+  if (!rest.end) return;
+  const left = Math.round((rest.end - Date.now()) / 1000);
+  const box = $<HTMLElement>('#pl-timer');
+  const mmss = (n: number) => `${Math.floor(Math.abs(n) / 60)}:${String(Math.abs(n) % 60).padStart(2, '0')}`;
+  const time = $<HTMLElement>('#pl-timer-time');
+  const lbl = $<HTMLElement>('#pl-timer-label');
+  const fill = $<HTMLElement>('#pl-timer-fill');
+  if (left > 0) {
+    if (time) time.textContent = mmss(left);
+    if (lbl) lbl.textContent = 'Rest';
+    if (fill) fill.style.transform = `scaleX(${Math.max(0, left / rest.total)})`;
+    document.title = `${mmss(left)} rest · Palaestra`;
+  } else {
+    if (!rest.fired) {
+      rest.fired = true;
+      persistRest();
+      navigator.vibrate?.([220, 120, 220]);
+      if (rest.sound) beep();
+    }
+    box?.setAttribute('data-over', '');
+    if (time) time.textContent = mmss(left);
+    if (lbl) lbl.textContent = 'Go · over by';
+    if (fill) fill.style.transform = 'scaleX(0)';
+    document.title = 'Next set · Palaestra';
+    if (left < -90) return stopRest();
+  }
+  restTick = window.setTimeout(tickRest, 250);
+}
+function beep(): void {
+  try {
+    const ac = new AudioContext();
+    const o = ac.createOscillator();
+    const g = ac.createGain();
+    o.frequency.value = 880;
+    g.gain.setValueAtTime(0.0001, ac.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.3, ac.currentTime + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.5);
+    o.connect(g).connect(ac.destination);
+    o.start();
+    o.stop(ac.currentTime + 0.55);
+  } catch {
+    /* no audio */
+  }
+}
+function initTimer(): void {
+  try {
+    Object.assign(rest, JSON.parse(localStorage.getItem(REST_KEY) ?? '{}'));
+  } catch {
+    /* ignore */
+  }
+  const snd = $<HTMLElement>('[data-timer="sound"]');
+  snd?.setAttribute('aria-pressed', String(rest.sound));
+  $('#pl-timer')?.addEventListener('click', (e) => {
+    const b = (e.target as Element).closest<HTMLElement>('[data-timer]');
+    if (!b) return;
+    const a = b.dataset.timer!;
+    if (a === 'stop') return stopRest();
+    if (a === 'sound') {
+      rest.sound = !rest.sound;
+      b.setAttribute('aria-pressed', String(rest.sound));
+      persistRest();
+      return;
+    }
+    rest.end = Math.max(Date.now(), rest.end) + Number(a) * 1000;
+    rest.total = Math.max(rest.total, Math.round((rest.end - Date.now()) / 1000));
+    rest.fired = rest.end <= Date.now();
+    $('#pl-timer')?.removeAttribute('data-over');
+    persistRest();
+    tickRest();
+  });
+  if (rest.end && rest.end > Date.now() - 60000) {
+    const box = $<HTMLElement>('#pl-timer');
+    if (box) box.hidden = false;
+    tickRest();
+  } else rest.end = 0;
+}
+
+/* --------------------------------------------------- twelve weeks ---- */
+
+function renderWeeks(): void {
+  const root = $<HTMLElement>('#v-weeks');
+  if (!root) return;
+  const k = ctx();
+  const { c } = ui;
+  const cal = h('div', { class: 'pl-cal', role: 'group', 'aria-label': `Cycle ${c}, week by week` });
+  cal.append(h('span', {}), ...DAYS.map((dd, i) => h('span', { class: 'hd', title: dd.name }, `Day ${i + 1}`)));
+  for (let w = 1; w <= WEEKS; w++) {
+    cal.append(h('span', { title: PHASES[phaseOf(w)].label }, `W${w} · ${versionOf(w)}${phaseOf(w) === 'beast' ? '' : phaseOf(w) === 'intro' ? ' · intro' : ' · deload'}`));
+    for (let d = 1; d <= 5; d++) {
+      const ss = sessionSets(k, c, w, d);
+      const t = sessOf(c, w, d).t;
+      cal.append(
+        h(
+          'button',
+          {
+            type: 'button', 'data-phase': phaseOf(w), 'aria-current': String(w === ui.w && d === ui.d),
+            'aria-label': `Week ${w}, day ${d}: ${ss.done} of ${ss.planned} sets`, onclick: () => go(c, w, d, 'session'),
+          },
+          ss.done ? `${ss.done}/${ss.planned}` : '',
+          t && ss.done ? h('small', {}, nice(t)) : '',
+          h('span', { class: 'bar', style: `width:${Math.min(100, (ss.done / ss.planned) * 100)}%` }),
+        ),
+      );
+    }
+  }
+
+  // The block table, as the original log had it: every exercise of the day
+  // across the six weeks of its version, logged where logged, target where not.
+  const w0 = blockStart(ui.w);
+  const list = dayList(ui.w, ui.d);
+  const rows = list.map((x) => {
+    const plan = Array.from({ length: 6 }, (_, i) => targetFor(k, x, c, w0 + i));
+    return h(
+      'tr',
+      {},
+      h('th', { scope: 'row' }, `${x.n} · ${x.name}`, h('br'), h('span', { class: 'pl-why' }, `${x.s} × ${rng(x)}`)),
+      ...plan.map((t, i) => {
+        const L = got(k, c, x, w0 + i);
+        return h('td', { class: `n${L ? '' : ' sug'}${w0 + i === ui.w ? ' cur' : ''}` }, L ? cell(x, L) : cell(x, t, true));
+      }),
+    );
+  });
+  const table = h(
+    'table',
+    { class: 'pl-table' },
+    h('caption', { class: 'pl-note', style: 'text-align:left;padding:0.6rem 0.75rem;caption-side:top' }, `Day ${ui.d}, ${DAYS[ui.d - 1].name}, weeks ${w0}–${w0 + 5}. Grey italics are targets, ink is what you logged.`),
+    h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Exercise'), ...Array.from({ length: 6 }, (_, i) => h('th', { scope: 'col' }, `W${w0 + i}${i === 0 ? ' intro' : i === 5 ? ' deload' : ''}`)))),
+    h('tbody', {}, ...rows),
+  );
+  root.replaceChildren(
+    h('h2', { class: 'pl-h2' }, `Cycle ${c}, twelve weeks`),
+    h('p', { class: 'pl-note' }, 'Each square is a session: sets logged against the sets planned. Open one to log it.'),
+    cal,
+    h('h2', { class: 'pl-h2' }, `Day ${ui.d} across Version ${versionOf(ui.w)}`),
+    h('div', { class: 'pl-tablewrap' }, table),
+    h(
+      'div',
+      { class: 'pl-actions' },
+      h('button', { type: 'button', class: 'pl-btn pl-btn-quiet', onclick: () => copy(tableText(table), 'Table copied') }, 'Copy this table'),
+      h('button', { type: 'button', class: 'pl-btn pl-btn-quiet', onclick: downloadCSV }, 'Download the whole log (CSV)'),
+    ),
+  );
+}
+
+function tableText(t: HTMLTableElement): string {
+  return [...t.rows].map((r) => [...r.cells].map((c) => (c.textContent ?? '').replace(/\s+/g, ' ').trim()).join('\t')).join('\n');
+}
+
+function downloadCSV(): void {
+  const q = (v: unknown) => {
+    const s2 = v == null ? '' : String(v);
+    return /[",\n]/.test(s2) ? `"${s2.replace(/"/g, '""')}"` : s2;
+  };
+  const out = [['cycle', 'week', 'day', 'date', 'exercise', 'name', 'set', 'kg', 'reps', 'note'].join(',')];
+  const keyed = sessions()
+    .map(([key, sx]) => {
+      const m = /^s:c(\d+)-w(\d+)-d(\d)$/.exec(key)!;
+      return { c: +m[1], w: +m[2], d: +m[3], sx };
+    })
+    .sort((a, b) => a.c - b.c || a.w - b.w || a.d - b.d);
+  for (const { c, w, d, sx } of keyed) {
+    for (const x of dayList(w, d)) {
+      const L = sx.x?.[x.id];
+      if (!L) continue;
+      (L.r ?? []).forEach((r, i) => {
+        if (r == null) return;
+        out.push([c, w, d, sx.t, x.id, x.name, i + 1, L.kg, r, i === 0 ? L.n : ''].map(q).join(','));
+      });
+    }
+  }
+  const url = URL.createObjectURL(new Blob([out.join('\n')], { type: 'text/csv' }));
+  h('a', { href: url, download: `palaestra-log-${today()}.csv` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/* -------------------------------------------------------- progress ---- */
+
+interface Pt {
+  x: string;
+  y: number;
+  tip: string;
+}
+
+function ticks(lo: number, hi: number, n: number): number[] {
+  const raw = (hi - lo) / n;
+  const mag = 10 ** Math.floor(Math.log10(raw || 1));
+  const step = [1, 2, 2.5, 5, 10].map((f) => f * mag).find((v) => v >= raw) ?? raw;
+  const out: number[] = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(6));
+  return out;
+}
+
+/** A line or bar chart with a hover readout; the same numbers are in a table under it. */
+function chart(pts: Pt[], o: { unit: string; label: string; bars?: boolean; small?: boolean; best?: boolean }): HTMLElement {
+  const wrap = h('div', { class: 'pl-chart' });
+  if (!pts.length) {
+    wrap.append(h('p', { class: 'pl-empty' }, 'Nothing logged yet.'));
+    return wrap;
+  }
+  const plot = h('div', { style: 'position:relative' });
+  wrap.append(plot);
+  // Drawn once the chart is on the page, at its real width, so the labels
+  // are true pixel sizes in a narrow panel as in a wide one.
+  requestAnimationFrame(() => plot.replaceChildren(...drawChart(pts, o, Math.round(plot.clientWidth) || (o.small ? 280 : 640))));
+  if (!o.small) {
+    wrap.append(
+      h(
+        'details',
+        {},
+        h('summary', {}, 'Show the numbers'),
+        h(
+          'div',
+          { class: 'pl-tablewrap' },
+          h('table', { class: 'pl-table' }, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'When'), h('th', { scope: 'col' }, o.label))), h('tbody', {}, ...pts.map((p) => h('tr', {}, h('th', { scope: 'row' }, p.tip), h('td', { class: 'n' }, `${fmt(p.y)} ${o.unit}`))))),
+        ),
+      ),
+    );
+  }
+  return wrap;
+}
+
+function drawChart(pts: Pt[], o: { unit: string; label: string; bars?: boolean; small?: boolean; best?: boolean }, W: number): Node[] {
+  const H = o.small ? 120 : Math.round(Math.min(260, Math.max(180, W * 0.34)));
+  const m = { l: o.small ? 30 : 42, r: 12, t: 14, b: o.small ? 18 : 26 };
+  const ys = pts.map((p) => p.y);
+  let lo = o.bars ? 0 : Math.min(...ys);
+  let hi = Math.max(...ys);
+  if (hi === lo) {
+    hi += 1;
+    lo = o.bars ? 0 : lo - 1;
+  }
+  if (!o.bars) lo -= (hi - lo) * 0.15;
+  hi += (hi - lo) * 0.12;
+  const tk = ticks(lo, hi, o.small ? 2 : 4);
+  const iw = W - m.l - m.r;
+  const X = (i: number) => (o.bars ? m.l + ((i + 0.5) * iw) / pts.length : m.l + (pts.length === 1 ? iw / 2 : (i * iw) / (pts.length - 1)));
+  const Y = (v: number) => m.t + (1 - (v - lo) / (hi - lo)) * (H - m.t - m.b);
+  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${o.label}: ${pts.length} points, from ${fmt(pts[0].y)} to ${fmt(pts.at(-1)!.y)} ${o.unit}` });
+  for (const v of tk) {
+    svg.append(s('line', { class: 'grid', x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }), s('text', { class: 'axis', x: m.l - 6, y: Y(v) + 3, 'text-anchor': 'end' }, fmt(v)));
+  }
+  // Dates along the bottom: the last always, the others only where they
+  // clear their neighbour (11px mono glyphs are 6.6px wide).
+  const anchor = (i: number): string => (o.bars ? 'middle' : i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle');
+  const span = (i: number): [number, number] => {
+    const w = pts[i].x.length * 6.6 + 10;
+    const a = anchor(i);
+    return a === 'start' ? [X(i), X(i) + w] : a === 'end' ? [X(i) - w, X(i)] : [X(i) - w / 2, X(i) + w / 2];
+  };
+  const shown: number[] = [];
+  for (let i = pts.length - 1; i >= 0; i--) {
+    if (!shown.length || span(i)[1] <= span(shown[0])[0]) shown.unshift(i);
+  }
+  for (const i of shown) svg.append(s('text', { class: 'axis', x: X(i), y: H - 6, 'text-anchor': anchor(i) }, pts[i].x));
+  if (o.bars) {
+    const bw = Math.min(24, (iw / pts.length) * 0.62);
+    pts.forEach((p, i) => {
+      if (!p.y) return;
+      const x0 = X(i) - bw / 2;
+      const y = Y(p.y);
+      const base = Y(0);
+      const r = Math.min(4, (base - y) / 2, bw / 2);
+      svg.append(s('path', { class: 'bar', d: `M${x0} ${base}V${y + r}Q${x0} ${y} ${x0 + r} ${y}H${x0 + bw - r}Q${x0 + bw} ${y} ${x0 + bw} ${y + r}V${base}Z` }));
+    });
+  } else {
+    if (o.best && pts.length > 1) {
+      const top = Math.max(...ys);
+      svg.append(s('line', { class: 'ref', x1: m.l, x2: W - m.r, y1: Y(top), y2: Y(top) }));
+      if (!o.small) svg.append(s('text', { class: 'reflbl', x: m.l + 4, y: Y(top) - 6 }, `Best ${fmt(top)} ${o.unit}`));
+    }
+    svg.append(s('path', { class: 'line', d: pts.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(p.y).toFixed(1)}`).join('') }));
+    const top = Math.max(...ys);
+    pts.forEach((p, i) => svg.append(s('circle', { class: `dot${p.y === top && o.best ? ' best' : ''}`, cx: X(i), cy: Y(p.y), r: o.small ? 3.5 : 4.5 })));
+  }
+  const cross = s('line', { class: 'cross', y1: m.t, y2: H - m.b, visibility: 'hidden' });
+  svg.append(cross, s('rect', { class: 'hit', x: m.l - 8, y: 0, width: iw + 16, height: H }));
+  const tip = h('div', { class: 'pl-tip', hidden: true });
+  svg.addEventListener('pointermove', (e) => {
+    const box = svg.getBoundingClientRect();
+    const vx = ((e.clientX - box.left) / box.width) * W;
+    let i = 0;
+    for (let j = 1; j < pts.length; j++) if (Math.abs(X(j) - vx) < Math.abs(X(i) - vx)) i = j;
+    cross.setAttribute('x1', String(X(i)));
+    cross.setAttribute('x2', String(X(i)));
+    cross.setAttribute('visibility', 'visible');
+    tip.hidden = false;
+    tip.replaceChildren(h('b', {}, `${fmt(pts[i].y)} ${o.unit}`), h('br'), pts[i].tip);
+    tip.style.left = `${(X(i) / W) * 100}%`;
+    tip.style.top = `${(Y(pts[i].y) / H) * 100}%`;
+  });
+  svg.addEventListener('pointerleave', () => {
+    tip.hidden = true;
+    cross.setAttribute('visibility', 'hidden');
+  });
+  return [svg, tip];
+}
+
+function liftPts(mv: string): Pt[] {
+  const x0 = Object.values(EX).find((e) => e.mv === mv);
+  return history(ctx(), mv)
+    .filter((p) => p.m > 0)
+    .map((p) => ({
+      x: p.t ? nice(p.t) : `W${p.w}`,
+      y: p.m,
+      tip: `${where(p.c, p.w, p.day)}${p.t ? ` · ${nice(p.t)}` : ''} · ${x0 ? logText(EX[p.id], { kg: p.kg, r: p.r }) : ''}`,
+    }));
+}
+
+function renderProgress(): void {
+  const root = $<HTMLElement>('#v-progress');
+  if (!root) return;
+  const k = ctx();
+  const logged = [...new Set(Object.values(EX).map((x) => x.mv))].filter((mv) => history(k, mv).some((p) => p.m > 0));
+  const firstOfDay = dayList(ui.w, ui.d)[0].mv;
+  if (!ui.mv || !MOVES[ui.mv]) ui.mv = logged.includes(firstOfDay) ? firstOfDay : (logged[0] ?? firstOfDay);
+
+  // One lift over time.
+  const pick = h(
+    'select',
+    { 'aria-label': 'Exercise', onchange: (e: Event) => { ui.mv = (e.target as HTMLSelectElement).value; renderProgress(); } },
+    ...[...new Set(Object.values(EX).map((x) => x.mv))]
+      .sort((a, b) => MOVES[a].name.localeCompare(MOVES[b].name))
+      .map((mv) => h('option', { value: mv, selected: mv === ui.mv }, `${MOVES[mv].name}${logged.includes(mv) ? '' : ' (not logged)'}`)),
+  );
+  const met = metricOf(ui.mv);
+  const lift = h(
+    'section',
+    { class: 'pl-panel' },
+    h('div', { class: 'pl-row' }, h('div', {}, h('h2', {}, 'One lift over time'), h('p', { class: 'pl-note' }, `${met.label}, from the best set of each session.`)), pick),
+    chart(liftPts(ui.mv), { unit: met.unit, label: met.label, best: true }),
+  );
+
+  // The first lift of each day, side by side.
+  const keyLifts = h(
+    'section',
+    { class: 'pl-panel' },
+    h('h2', {}, `Key lifts, Version ${versionOf(ui.w)}`),
+    h('p', { class: 'pl-note' }, 'The first lift of each day: the one the recovery check watches.'),
+    h(
+      'div',
+      { class: 'pl-multi' },
+      ...[1, 2, 3, 4, 5].map((d) => {
+        const x = dayList(ui.w, d)[0];
+        const pts = liftPts(x.mv);
+        const mm = metricOf(x.mv);
+        return h('div', {}, h('h4', {}, x.name), h('p', {}, pts.length ? `${fmt(pts.at(-1)!.y)} ${mm.unit} now · best ${fmt(Math.max(...pts.map((p) => p.y)))}` : `Day ${d}: nothing yet`), chart(pts, { unit: mm.unit, label: mm.label, small: true, best: true }));
+      }),
+    ),
+  );
+
+  // Sets per muscle this week against the plan: a map, then the exact numbers.
+  const done = volume(k, ui.c, ui.w);
+  const plan = plannedVolume(ui.w);
+  const bars = h(
+    'ul',
+    { class: 'pl-bars' },
+    ...GROUPS.filter((g) => plan[g.key]).map((g) =>
+      h(
+        'li',
+        {},
+        h('span', {}, g.name),
+        h('span', { class: 'track', title: `${done[g.key]} of ${plan[g.key]} sets` }, h('span', { class: 'fill', style: `width:${Math.min(100, (done[g.key] / plan[g.key]) * 100)}%` })),
+        h('span', { class: 'n' }, `${done[g.key]}/${plan[g.key]}`),
+      ),
+    ),
+  );
+  const maps = h('div', { class: 'pl-map' }, mapSvg('front', done, plan), mapSvg('back', done, plan));
+  const vol = h(
+    'section',
+    { class: 'pl-panel' },
+    h('h2', {}, `Sets per muscle, week ${ui.w}`),
+    h('p', { class: 'pl-note' }, `Working sets logged against the ${phaseOf(ui.w) === 'deload' ? 'halved deload' : 'planned'} sets. Darker means closer to the plan.`),
+    h('div', { class: 'pl-vol' }, bars, h('div', {}, maps, h('p', { class: 'pl-legend' }, '0', h('i'), 'the plan'))),
+  );
+
+  // Tonnage, week by week.
+  const tons = Array.from({ length: WEEKS }, (_, i) => ({ x: `W${i + 1}`, y: Math.round(tonnage(k, ui.c, i + 1)), tip: `Week ${i + 1}, cycle ${ui.c}` }));
+  const tonPanel = h('section', { class: 'pl-panel' }, h('h2', {}, `Weight lifted, cycle ${ui.c}`), h('p', { class: 'pl-note' }, 'Weight × reps over every working set of the week. The deloads should dip.'), tons.some((t) => t.y) ? chart(tons, { unit: 'kg', label: 'Weight lifted', bars: true }) : h('p', { class: 'pl-empty' }, 'Nothing logged in this cycle yet.'));
+
+  // The body: bodyweight and waist, each on its own scale.
+  const checks = Object.entries(docs)
+    .filter(([key]) => key.startsWith('b:'))
+    .map(([key, v]) => ({ t: key.slice(2), ...(v as Check) }))
+    .sort((a, b) => a.t.localeCompare(b.t));
+  const bwPts = checks.filter((c2) => c2.bw).map((c2) => ({ x: nice(c2.t), y: c2.bw!, tip: nice(c2.t) }));
+  const waPts = checks.filter((c2) => c2.wa).map((c2) => ({ x: nice(c2.t), y: c2.wa!, tip: nice(c2.t) }));
+  const dateIn = h('input', { type: 'date', value: today(), max: today(), 'aria-label': 'Date' });
+  const bwIn = h('input', { type: 'text', inputmode: 'decimal', placeholder: 'kg', 'aria-label': 'Bodyweight, kg', style: 'width:5.5rem' });
+  const waIn = h('input', { type: 'text', inputmode: 'decimal', placeholder: 'cm', 'aria-label': 'Waist, cm', style: 'width:5.5rem' });
+  const fillCheck = () => {
+    const c2 = docs[`b:${dateIn.value}`] as Check | undefined;
+    bwIn.value = c2?.bw != null ? fmt(c2.bw) : '';
+    waIn.value = c2?.wa != null ? fmt(c2.wa) : '';
+  };
+  dateIn.addEventListener('change', fillCheck);
+  fillCheck();
+  const num = (v: string) => {
+    const n = parseFloat(v.replace(',', '.'));
+    return Number.isFinite(n) && n > 0 && n < 1000 ? n : null;
+  };
+  const body = h(
+    'section',
+    { class: 'pl-panel' },
+    h('h2', {}, 'Body'),
+    h('p', { class: 'pl-note' }, 'On a recomp, lifts going up while your waist goes down means it is working. Weigh in the morning, waist at the navel, once or twice a week.'),
+    h(
+      'form',
+      {
+        class: 'pl-check',
+        onsubmit: (e: Event) => {
+          e.preventDefault();
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIn.value)) return;
+          save(`b:${dateIn.value}`, { bw: num(bwIn.value), wa: num(waIn.value) });
+          renderProgress();
+          toast('Check-in saved');
+        },
+      },
+      h('label', { class: 'pl-field' }, h('span', {}, 'Date'), dateIn),
+      h('label', { class: 'pl-field' }, h('span', {}, 'Bodyweight'), bwIn),
+      h('label', { class: 'pl-field' }, h('span', {}, 'Waist'), waIn),
+      h('button', { type: 'submit', class: 'pl-btn' }, 'Save check-in'),
+    ),
+    h('div', { class: 'pl-grid2', style: 'margin-top:0.6rem' }, h('div', {}, h('h3', {}, 'Bodyweight'), chart(bwPts, { unit: 'kg', label: 'Bodyweight' })), h('div', {}, h('h3', {}, 'Waist'), chart(waPts, { unit: 'cm', label: 'Waist' }))),
+  );
+
+  // Every movement's best.
+  const best = [...new Set(Object.values(EX).map((x) => x.mv))]
+    .map((mv) => {
+      const hs = history(k, mv).filter((p) => p.m > 0);
+      if (!hs.length) return null;
+      const top = hs.reduce((a, b) => (b.m > a.m ? b : a));
+      return { mv, top };
+    })
+    .filter((v): v is { mv: string; top: Point } => !!v)
+    .sort((a, b) => MOVES[a.mv].name.localeCompare(MOVES[b.mv].name));
+  const recPanel = h(
+    'section',
+    { class: 'pl-panel' },
+    h('h2', {}, 'Bests'),
+    h('p', { class: 'pl-note' }, 'The best session of every movement so far: estimated max for weights, total reps for bodyweight, the longest hold.'),
+    best.length
+      ? h('ul', { class: 'pl-prs' }, ...best.map(({ mv, top }) => h('li', {}, h('span', {}, MOVES[mv].name), h('span', {}, `${fmt(top.m)} ${metricOf(mv).unit} · ${where(top.c, top.w, top.day)}`))))
+      : h('p', { class: 'pl-empty' }, 'Your bests appear here as you log.'),
+  );
+
+  root.replaceChildren(lift, keyLifts, vol, tonPanel, body, recPanel);
+}
+
+function mapSvg(view: 'front' | 'back', done: Record<string, number>, plan: Record<string, number>): SVGSVGElement {
+  const mm = muscleMap(view);
+  const svg = s('svg', { class: 'pl-fig', viewBox: mm.viewBox, role: 'img', 'aria-label': `Muscle map, ${view}` });
+  for (const sh of mm.shapes) {
+    const p = s('path', { d: sh.d, class: sh.c });
+    if (sh.w != null) p.setAttribute('stroke-width', String(sh.w));
+    if (sh.g) {
+      const g = GROUPS.find((x) => x.key === sh.g);
+      p.dataset.g = sh.g;
+      if (!plan[sh.g]) p.setAttribute('data-none', '');
+      else p.style.setProperty('--v', String(Math.min(1, done[sh.g] / plan[sh.g])));
+      p.append(s('title', {}, `${g?.name ?? sh.g}: ${done[sh.g] ?? 0} of ${plan[sh.g] ?? 0} sets`));
+    }
+    svg.append(p);
+  }
+  return svg;
+}
+
+/* ------------------------------------------------- demonstrations ---- */
+
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const players = new WeakMap<SVGSVGElement, Player>();
+const live = new Map<SVGSVGElement, { p: Player; tm: Timing; t0: number }>();
+let raf = 0;
+let last = 0;
+
+function svgFor(mv: string): SVGSVGElement {
+  return s('svg', { class: 'pl-fig', 'data-demo': mv, 'aria-hidden': 'true' });
+}
+function playerFor(svg: SVGSVGElement): Player | null {
+  const mv = svg.dataset.demo ?? '';
+  if (!MOVES[mv]) return null;
+  let p = players.get(svg);
+  if (!p) {
+    p = new Player(svg, MOVES[mv].demo);
+    players.set(svg, p);
+  }
+  return p;
+}
+function play(svg: SVGSVGElement): void {
+  const p = playerFor(svg);
+  if (!p) return;
+  if (reduced.matches) return p.still();
+  const m = MOVES[svg.dataset.demo!];
+  // Offsets, so a page of figures does not move in lockstep.
+  live.set(svg, { p, tm: timing(m), t0: performance.now() - Math.random() * 4000 });
+  p.draw(0);
+  if (!raf) raf = requestAnimationFrame(tick);
+}
+function tick(now: number): void {
+  raf = 0;
+  if (document.hidden) return;
+  if (now - last > 33) {
+    last = now;
+    for (const v of live.values()) v.p.draw(phase(v.tm, (now - v.t0) / 1000));
+  }
+  if (live.size) raf = requestAnimationFrame(tick);
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && live.size && !raf) raf = requestAnimationFrame(tick);
+});
+const seen = 'IntersectionObserver' in window
+  ? new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        const svg = e.target as SVGSVGElement;
+        if (e.isIntersecting) play(svg);
+        else live.delete(svg);
+      }
+    }, { rootMargin: '80px' })
+  : null;
+function detachFigures(root: ParentNode): void {
+  for (const svg of $$<SVGSVGElement>('svg[data-demo]', root)) {
+    seen?.unobserve(svg);
+    live.delete(svg);
+  }
+}
+function attachFigures(root: ParentNode): void {
+  for (const svg of $$<SVGSVGElement>('svg[data-demo]', root)) {
+    if (seen) seen.observe(svg);
+    else play(svg);
+  }
+}
+
+/* ---- the movement dialog ---- */
+
+let bigPlaying = true;
+function openMove(mv: string): void {
+  const m = MOVES[mv];
+  const dlg = $<HTMLDialogElement>('#pl-move');
+  const fig = $<SVGSVGElement>('#pl-move-fig');
+  if (!m || !dlg || !fig) return;
+  const set = (id: string, text: string) => {
+    const el = $<HTMLElement>(id);
+    if (el) el.textContent = text;
+  };
+  set('#pl-move-h', m.name);
+  set('#pl-move-gear', m.gear);
+  const names = (list?: readonly string[]) => (list ?? []).map((x) => MUSCLE_NAMES[x as keyof typeof MUSCLE_NAMES]).join(', ');
+  set('#pl-move-muscles', `Works ${names(m.p) || 'the core'}${m.s?.length ? `, with help from ${names(m.s).toLowerCase()}` : ''}.`);
+  set('#pl-move-setup', m.setup);
+  $('#pl-move-steps')?.replaceChildren(...m.steps.map((x) => h('li', {}, x)));
+  $('#pl-move-avoid')?.replaceChildren(...m.avoid.map((x) => h('li', {}, x)));
+  const tm = timing(m);
+  const tempo = tempoOf(mv);
+  set('#pl-move-tempo', `${tempo || `${tm.down} s down, ${tm.up} s up`} · ${restOf(mv) === 120 ? '2 min rest' : '45–60 s rest'}`);
+  const uses = Object.values(EX).filter((x) => x.mv === mv);
+  const pts = liftPts(mv);
+  $('#pl-move-log')?.replaceChildren(
+    h('h3', { class: 'pl-h4' }, 'In the program'),
+    h('p', { class: 'pl-note' }, uses.map((x) => `Version ${x.v}, day ${x.day}: ${x.s} × ${rng(x)}, ${x.t.toLowerCase()}`).join('. ') + '.'),
+    pts.length ? h('h3', { class: 'pl-h4' }, 'Your log') : '',
+    pts.length ? chart(pts, { unit: metricOf(mv).unit, label: metricOf(mv).label, small: true, best: true }) : '',
+  );
+  fig.dataset.demo = mv;
+  players.delete(fig);
+  live.delete(fig);
+  bigPlaying = !reduced.matches;
+  const btn = $<HTMLButtonElement>('#pl-move-play');
+  if (btn) {
+    btn.textContent = bigPlaying ? 'Pause' : 'Play';
+    btn.setAttribute('aria-pressed', String(!bigPlaying));
+  }
+  if (!dlg.open) dlg.showModal();
+  if (bigPlaying) play(fig);
+  else playerFor(fig)?.still();
+}
+function initDialog(): void {
+  const dlg = $<HTMLDialogElement>('#pl-move');
+  const fig = $<SVGSVGElement>('#pl-move-fig');
+  if (!dlg || !fig) return;
+  $('#pl-move-close')?.addEventListener('click', () => dlg.close());
+  dlg.addEventListener('click', (e) => {
+    if (e.target === dlg) dlg.close();
+  });
+  dlg.addEventListener('close', () => live.delete(fig));
+  $('#pl-move-play')?.addEventListener('click', (e) => {
+    bigPlaying = !bigPlaying;
+    const b = e.currentTarget as HTMLButtonElement;
+    b.textContent = bigPlaying ? 'Pause' : 'Play';
+    b.setAttribute('aria-pressed', String(!bigPlaying));
+    if (bigPlaying) play(fig);
+    else {
+      live.delete(fig);
+      playerFor(fig)?.still();
+    }
+  });
+}
+
+/* ------------------------------------------------------- library ---- */
+
+function initLibrary(): void {
+  attachFigures($('#pl-lib') ?? document);
+  $('#pl-lib')?.addEventListener('click', (e) => {
+    const b = (e.target as Element).closest<HTMLElement>('[data-move]');
+    if (b) openMove(b.dataset.move!);
+  });
+  $('#pl-lib-filter')?.addEventListener('click', (e) => {
+    const b = (e.target as Element).closest<HTMLButtonElement>('button[data-g]');
+    if (!b) return;
+    for (const x of $$<HTMLButtonElement>('#pl-lib-filter button')) x.setAttribute('aria-pressed', String(x === b));
+    for (const li of $$<HTMLElement>('#pl-lib > li')) {
+      const g = b.dataset.g;
+      li.hidden = !!g && li.dataset.g !== g && !groupsOf(($('[data-move]', li) as HTMLElement).dataset.move!).includes(g);
+    }
+  });
+}
+
+/* -------------------------------------------------------- numbers ---- */
+
+function fillLifts(): void {
+  const form = $<HTMLFormElement>('#pl-lifts');
+  if (!form || form.contains(document.activeElement)) return;
+  const lifts = ctx().lifts;
+  for (const l of LIFTS) {
+    const e = form.elements.namedItem(`${l.key}.e`) as HTMLInputElement | null;
+    const n = form.elements.namedItem(`${l.key}.note`) as HTMLInputElement | null;
+    if (e) e.value = lifts[l.key]?.e != null ? fmt(lifts[l.key]!.e) : '';
+    if (n) n.value = lifts[l.key]?.note ?? '';
+  }
+}
+function initLifts(): void {
+  const form = $<HTMLFormElement>('#pl-lifts');
+  form?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const out: Record<string, { e: number | null; note?: string }> = {};
+    for (const l of LIFTS) {
+      const ev = parseFloat(((form.elements.namedItem(`${l.key}.e`) as HTMLInputElement).value || '').replace(',', '.'));
+      const note = (form.elements.namedItem(`${l.key}.note`) as HTMLInputElement).value.trim();
+      out[l.key] = { e: Number.isFinite(ev) && ev > 0 ? ev : null, ...(note ? { note } : {}) };
+    }
+    save('lifts', out);
+    toast('Numbers saved: the intro weeks follow them');
+  });
+  const kg = $<HTMLInputElement>('#pl-calc-kg');
+  const r = $<HTMLInputElement>('#pl-calc-r');
+  const out = $<HTMLOutputElement>('#pl-calc-out');
+  const calc = () => {
+    const a = parseFloat(kg?.value ?? '');
+    const b = parseInt(r?.value ?? '', 10);
+    if (out) out.textContent = a > 0 && b > 0 ? `${fmt(Math.round(e1rm(a, b) * 10) / 10)} kg` : '—';
+  };
+  kg?.addEventListener('input', calc);
+  r?.addEventListener('input', calc);
+}
+
+/* ----------------------------------------------------------- start ---- */
+
+function start(): void {
+  loadCache();
+  const had = loadUI();
+  if (!had) Object.assign(ui, nextUp(ctx()));
+  setMode('loading');
+  $('#pl-cycle')?.addEventListener('change', (e) => go(+(e.target as HTMLSelectElement).value, ui.w, ui.d));
+  addEventListener('hashchange', () => showView(location.hash.slice(1)));
+  initTimer();
+  initDialog();
+  initLibrary();
+  initLifts();
+  showView(location.hash.slice(1) || 'session');
+  void pull();
+}
+
+start();

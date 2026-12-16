@@ -67,6 +67,17 @@ class KV {
     const e = this.m.get(k);
     return e ? { value: e.v, metadata: e.meta } : { value: null, metadata: null };
   }
+  /** Single and bulk reads; a bulk read takes at most 100 keys and answers with a Map. */
+  async get(k, type) {
+    const one = (key) => {
+      const e = this.m.get(key);
+      if (!e) return null;
+      return type === 'json' || type?.type === 'json' ? JSON.parse(e.v) : e.v;
+    };
+    if (!Array.isArray(k)) return one(k);
+    if (k.length > 100) throw new Error('KV bulk get: at most 100 keys');
+    return new Map(k.map((key) => [key, one(key)]));
+  }
   async delete(k) {
     this.m.delete(k);
   }
@@ -763,4 +774,54 @@ test('media ranges: anything that is not media passes through untouched', async 
   } finally {
     env.ASSETS = assets;
   }
+});
+
+/* --- the training log -------------------------------------------------- */
+
+const putDoc = (key, doc, jwt) =>
+  call(`/artifacts/private/api/palaestra/doc/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify(doc) }, jwt);
+
+test('the training log is behind the same gate as the archive', async () => {
+  assert.equal((await call('/artifacts/private/api/palaestra', {}, null)).status, 401);
+  const res = await putDoc('lifts', { u: new Date().toISOString(), bench: { e: 100 } }, null);
+  assert.equal(res.status, 401);
+  assert.equal(await env.ARTIFACTS.get('palaestra:lifts'), null);
+});
+
+test('a session, a check-in and the lifts are saved and read back together', async () => {
+  const u = new Date().toISOString();
+  assert.equal((await putDoc('s:c1-w3-d2', { u, t: '2026-12-16', x: { 'A2-1': { kg: 120, r: [5, 5] } } })).status, 200);
+  assert.equal((await putDoc('b:2026-12-16', { u, bw: 72.4, wa: 81 })).status, 200);
+  assert.equal((await putDoc('lifts', { u, bench: { e: 100, note: '80 kg × 8' } })).status, 200);
+  const { docs } = await (await call('/artifacts/private/api/palaestra')).json();
+  assert.deepEqual(docs['s:c1-w3-d2'].x['A2-1'], { kg: 120, r: [5, 5] });
+  assert.equal(docs['b:2026-12-16'].bw, 72.4);
+  assert.equal(docs.lifts.bench.e, 100);
+  assert.ok(!Object.keys(docs).some((k) => k.startsWith('item:')), 'archive keys stay out of the log');
+});
+
+test('a long log is read in bulk, a hundred keys at a time', async () => {
+  const u = new Date().toISOString();
+  for (let c = 1; c <= 3; c++) {
+    for (let w = 1; w <= 12; w++) {
+      for (let d = 1; d <= 5; d++) await env.ARTIFACTS.put(`palaestra:s:c${c}-w${w}-d${d}`, JSON.stringify({ u, x: {} }));
+    }
+  }
+  const { docs } = await (await call('/artifacts/private/api/palaestra')).json();
+  assert.equal(Object.keys(docs).filter((k) => k.startsWith('s:')).length, 180);
+});
+
+test('only the log\'s own documents can be written', async () => {
+  const u = new Date().toISOString();
+  assert.equal((await putDoc('item:abc', { u })).status, 404);
+  assert.equal((await putDoc('s:c1-w13-d1', { u, x: {} })).status, 404);
+  assert.equal((await putDoc('s:c1-w1-d6', { u, x: {} })).status, 404);
+  assert.equal((await putDoc('s:c1-w1-d1', { x: {} })).status, 400, 'no `u`');
+  assert.equal((await putDoc('s:c1-w1-d1', { u, x: { 'Z9-1': { kg: 1, r: [] } } })).status, 400);
+  assert.equal((await putDoc('s:c1-w1-d1', { u, x: { 'A1-1': { kg: 'heavy', r: [] } } })).status, 400);
+  assert.equal((await putDoc('b:2026-12-16', { u, bw: -3 })).status, 400);
+  const big = await putDoc('s:c1-w1-d1', { u, n: 'x'.repeat(40 * 1024), x: {} });
+  assert.equal(big.status, 413);
+  const wrong = await call('/artifacts/private/api/palaestra/doc/lifts', { method: 'DELETE' });
+  assert.equal(wrong.status, 405);
 });
