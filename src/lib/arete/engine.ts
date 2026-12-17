@@ -14,7 +14,7 @@ import {
   KINDS, LIFTS, VERSIONS, EX, WEEKS, sessionKey, blockStart, phaseOf, dayList,
   type Exercise, type Lifts,
 } from './program.ts';
-import { GROUPS, MOVES, groupsOf } from './moves.ts';
+import { GROUPS, groupsOf } from './moves.ts';
 
 /** One exercise as logged: the working weight and the reps of each set. */
 export interface Entry {
@@ -22,6 +22,8 @@ export interface Entry {
   r: (number | null)[];
   /** A note for this exercise in this session. */
   n?: string;
+  /** Every set done as planned: a set left blank was done, its count not typed. */
+  d?: boolean;
 }
 /** One session, filed as `s:c<cycle>-w<week>-d<day>`. */
 export interface Session {
@@ -35,6 +37,8 @@ export interface Session {
   /** First and last set logged, ms since epoch: the session's length. */
   a?: number;
   b?: number;
+  /** Marked complete. */
+  f?: boolean;
 }
 /** A body check-in, filed as `b:YYYY-MM-DD`. */
 export interface Check {
@@ -78,8 +82,11 @@ export function session(ctx: Ctx, key: string): Session | null {
 /** The exercise as logged that week, or null when nothing was typed. */
 export function got(ctx: Ctx, c: number, x: Exercise, w: number): Entry | null {
   const L = session(ctx, sessionKey(c, w, x.day))?.x?.[x.id];
-  return L && (L.kg != null || (L.r ?? []).some((v) => v != null)) ? L : null;
+  return L && (L.kg != null || L.d || (L.r ?? []).some((v) => v != null)) ? L : null;
 }
+
+/** Sets done of the `n` planned: all of them where the exercise was marked done as planned. */
+const setsDone = (L: Entry | null, n: number): number => (L?.d ? n : (L?.r ?? []).filter((v) => v != null).length);
 
 /** The start weight's estimated one-rep max, from the owner's numbers. */
 export function startE(ctx: Ctx, x: Exercise): number | null {
@@ -209,7 +216,7 @@ export function logText(x: Exercise, L: Entry): string {
   const kg = k.bw || k.sec || L.kg == null
     ? ''
     : x.k === 'bx' ? (L.kg ? `+${fmt(L.kg)} kg × ` : 'bodyweight × ') : `${fmt(L.kg)} kg × `;
-  return kg + (r.length ? r.join(' · ') + unitOf(x) : 'no reps logged');
+  return kg + (r.length ? r.join(' · ') + unitOf(x) : L.d ? 'done, reps not counted' : 'no reps logged');
 }
 
 /** A block-table cell: what was logged, or the target in its place. */
@@ -221,7 +228,7 @@ export function cell(x: Exercise, e: Entry | Target, sug = false): string {
   const rs = r.every((v) => v == null) ? (sug && k.bw ? 'max' : '') : r.map((v) => (v == null ? '–' : v)).join('/');
   const kg = k.bw || k.sec ? '' : e.kg == null ? (sug ? '?' : '') : x.k === 'bx' ? (e.kg ? `+${fmt(e.kg)}` : 'BW') : fmt(e.kg);
   const out = (kg && rs ? `${kg} × ${rs}` : kg || rs) + (k.sec && rs ? ' s' : '');
-  return (sug && t.n ? 'deload ' : '') + (out || '–');
+  return (sug && t.n ? 'deload ' : '') + (out || (!sug && (e as Entry).d ? '✓' : '–'));
 }
 
 export function lastLog(ctx: Ctx, x: Exercise, c: number, w: number): string {
@@ -281,14 +288,13 @@ export function metricOf(mv: string): { label: string; unit: string } {
 
 /** Every logged session of a movement, across both versions and every cycle, in order. */
 export function history(ctx: Ctx, mv: string): Point[] {
-  const ids = Object.values(EX).filter((e) => e.mv === mv);
   const out: Point[] = [];
   for (const [key, raw] of Object.entries(ctx.docs)) {
     const m = /^s:c(\d+)-w(\d+)-d(\d)$/.exec(key);
     if (!m) continue;
     const s = raw as Session;
-    for (const x of ids) {
-      if (x.day !== +m[3] || blockStart(+m[2]) !== (x.v === 'A' ? 1 : 7)) continue;
+    for (const x of dayList(+m[2], +m[3], +m[1])) {
+      if (x.mv !== mv) continue;
       const L = s.x?.[x.id];
       const r = (L?.r ?? []).filter((v): v is number => v != null);
       if (!L || (!r.length && L.kg == null)) continue;
@@ -323,9 +329,8 @@ export function bestBefore(ctx: Ctx, mv: string, c: number, w: number, d: number
 export function volume(ctx: Ctx, c: number, w: number): Record<string, number> {
   const out: Record<string, number> = Object.fromEntries(GROUPS.map((g) => [g.key, 0]));
   for (let d = 1; d <= 5; d++) {
-    for (const x of dayList(w, d)) {
-      const L = got(ctx, c, x, w);
-      const sets = (L?.r ?? []).filter((v) => v != null).length;
+    for (const x of dayList(w, d, c)) {
+      const sets = setsDone(got(ctx, c, x, w), phaseOf(w) === 'deload' ? Math.ceil(x.s / 2) : x.s);
       if (!sets) continue;
       for (const g of groupsOf(x.mv)) out[g] += sets;
     }
@@ -333,24 +338,15 @@ export function volume(ctx: Ctx, c: number, w: number): Record<string, number> {
   return out;
 }
 
-/** Working sets the program plans per muscle group in one week. */
-export function plannedVolume(w: number): Record<string, number> {
+/** Working sets the program plans per muscle group in one week of a cycle. */
+export function plannedVolume(w: number, c: number): Record<string, number> {
   const out: Record<string, number> = Object.fromEntries(GROUPS.map((g) => [g.key, 0]));
   const deload = phaseOf(w) === 'deload';
   for (let d = 1; d <= 5; d++) {
-    for (const x of dayList(w, d)) {
+    for (const x of dayList(w, d, c)) {
       const sets = deload ? Math.ceil(x.s / 2) : x.s;
       for (const g of groupsOf(x.mv)) out[g] += sets;
     }
-  }
-  return out;
-}
-
-/** Sets planned for one day, per group: the day's muscles. */
-export function dayMuscles(w: number, d: number): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const x of dayList(w, d)) {
-    for (const m of MOVES[x.mv]?.p ?? []) out[m] = (out[m] ?? 0) + x.s;
   }
   return out;
 }
@@ -359,7 +355,7 @@ export function dayMuscles(w: number, d: number): Record<string, number> {
 export function tonnage(ctx: Ctx, c: number, w: number): number {
   let t = 0;
   for (let d = 1; d <= 5; d++) {
-    for (const x of dayList(w, d)) {
+    for (const x of dayList(w, d, c)) {
       const L = got(ctx, c, x, w);
       if (!L || !L.kg || KINDS[x.k].bw || KINDS[x.k].sec) continue;
       t += L.kg * (L.r ?? []).reduce<number>((a, b) => a + (b ?? 0), 0);
@@ -368,9 +364,9 @@ export function tonnage(ctx: Ctx, c: number, w: number): number {
   return Math.round(t);
 }
 
-/** Which days of a week have anything logged. */
+/** Which days of a week have anything logged, or are marked complete. */
 export function daysDone(ctx: Ctx, c: number, w: number): boolean[] {
-  return [1, 2, 3, 4, 5].map((d) => dayList(w, d).some((x) => got(ctx, c, x, w)));
+  return [1, 2, 3, 4, 5].map((d) => !!session(ctx, sessionKey(c, w, d))?.f || dayList(w, d, c).some((x) => got(ctx, c, x, w)));
 }
 
 /** Sets logged in one session, and how many the program asks for. */
@@ -378,9 +374,10 @@ export function sessionSets(ctx: Ctx, c: number, w: number, d: number): { done: 
   const deload = phaseOf(w) === 'deload';
   let done = 0;
   let planned = 0;
-  for (const x of dayList(w, d)) {
-    planned += deload ? Math.ceil(x.s / 2) : x.s;
-    done += (got(ctx, c, x, w)?.r ?? []).filter((v) => v != null).length;
+  for (const x of dayList(w, d, c)) {
+    const n = deload ? Math.ceil(x.s / 2) : x.s;
+    planned += n;
+    done += Math.min(n, setsDone(got(ctx, c, x, w), n));
   }
   return { done, planned };
 }
@@ -391,7 +388,8 @@ export function sessionSets(ctx: Ctx, c: number, w: number, d: number): { done: 
  * weeks are left out, since both are meant to be lighter.
  */
 export function recoveryFlag(ctx: Ctx, c: number, w: number, d: number): boolean {
-  const x = dayList(w, d)[0];
+  const x = dayList(w, d, c)[0];
+  if (!x) return false;
   const pts = history(ctx, x.mv).filter(
     (p) => p.id === x.id && order(p.c, p.w, p.day) < order(c, w, d) && phaseOf(p.w) === 'beast' && p.m > 0,
   );
@@ -406,7 +404,7 @@ export function nextUp(ctx: Ctx): { c: number; w: number; d: number } {
     const m = /^s:c(\d+)-w(\d+)-d(\d)$/.exec(key);
     if (!m) continue;
     const s = raw as Session;
-    const any = Object.values(s.x ?? {}).some((L) => L && (L.kg != null || (L.r ?? []).some((v) => v != null)));
+    const any = s.f || Object.values(s.x ?? {}).some((L) => L && (L.kg != null || L.d || (L.r ?? []).some((v) => v != null)));
     if (!any) continue;
     const t: [number, number, number] = [+m[1], +m[2], +m[3]];
     if (!best || order(...t) > order(...best)) best = t;

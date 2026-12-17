@@ -9,6 +9,8 @@
  *   arete:s:c<cycle>-w<week>-d<day>   one session's sets
  *   arete:b:<YYYY-MM-DD>              one body check-in
  *   arete:lifts                       the numbers that set the start weights
+ *   arete:p:<A|B><day>-c<cycle>-w<week>  the owner's change to a day: from that
+ *                                         cycle and week on, these exercises
  *   arete:program                     the program itself, read only: written
  *                                         by `npm run arete -- push`, never here
  *   arete-media:<name>                its videos and drawings, a prefix apart so
@@ -26,7 +28,9 @@ const MEDIA_PREFIX = 'arete-media:';
 /** A library file's served name (scripts/arete.mjs): source, then its own name. */
 const MEDIA_NAME = /^(?:rd|ek|wg|wv)-[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(mp4|jpg|webp|png|svg|gif)$/;
 const TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg', webp: 'image/webp', png: 'image/png', svg: 'image/svg+xml', gif: 'image/gif' };
-const KEY = /^(s:c[1-9]-w(?:[1-9]|1[0-2])-d[1-5]|b:\d{4}-\d{2}-\d{2}|lifts)$/;
+const WEEK = '(?:[1-9]|1[0-2])';
+const KEY = new RegExp(`^(s:c[1-9]\\d?-w${WEEK}-d[1-5]|p:[AB][1-5]-c[1-9]\\d?-w${WEEK}|b:\\d{4}-\\d{2}-\\d{2}|lifts)$`);
+const KINDS = new Set(['bb', 'bl', 'dl', 'db', 'ds', 'mc', 'm5', 'bw', 'bx', 'sec', 'st']);
 /** Far more than a session needs; a cap so nothing unbounded is stored. */
 const MAX_BYTES = 32 * 1024;
 
@@ -95,16 +99,50 @@ function invalid(key, doc) {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return 'A document is a JSON object.';
   if (typeof doc.u !== 'string' || Number.isNaN(Date.parse(doc.u))) return 'A document says when it changed, as `u`.';
   const num = (v) => v == null || (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 10000);
+  const flag = (v) => v == null || typeof v === 'boolean';
   if (key.startsWith('s:')) {
     if (doc.x != null && (typeof doc.x !== 'object' || Array.isArray(doc.x))) return 'A session keeps its exercises in `x`.';
+    if (!flag(doc.f)) return 'Complete or not, `f` is true or false.';
     for (const [id, e] of Object.entries(doc.x ?? {})) {
       if (!/^[AB][1-5]-\d{1,2}$/.test(id)) return `No exercise is called ${id}.`;
-      if (!e || typeof e !== 'object' || !num(e.kg) || !Array.isArray(e.r) || e.r.length > 8 || !e.r.every(num)) {
+      if (!e || typeof e !== 'object' || !num(e.kg) || !Array.isArray(e.r) || e.r.length > 8 || !e.r.every(num) || !flag(e.d)) {
         return `${id} needs a weight and a list of reps.`;
       }
     }
+  } else if (key.startsWith('p:')) {
+    return doc.list === null ? '' : badDay(key, doc.list);
   } else if (key.startsWith('b:')) {
     if (!num(doc.bw) || !num(doc.wa)) return 'A check-in is a bodyweight and a waist, in numbers.';
+  }
+  return '';
+}
+
+/** Why a day's exercises, as the page changed them, cannot be stored. */
+function badDay(key, list) {
+  const day = key.slice(2, 4);
+  const week = Number(key.split('-w')[1]);
+  if ((day[0] === 'A') !== (week <= 6)) return `Version ${day[0]} is not trained in week ${week}.`;
+  if (!Array.isArray(list) || list.length > 20) return 'A day is a list of up to 20 exercises, or null for the program\'s.';
+  const text = (v, n) => typeof v === 'string' && v.length <= n;
+  const int = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
+  const ids = new Set();
+  for (const x of list) {
+    if (!x || typeof x !== 'object' || !text(x.id, 5) || !x.id.startsWith(`${day}-`) || !/^[AB][1-5]-\d{1,2}$/.test(x.id) || ids.has(x.id)) {
+      return `Every exercise has an id of its own on ${day}.`;
+    }
+    ids.add(x.id);
+    if (!text(x.n, 4) || !text(x.name, 120) || !text(x.t, 120) || !/^[a-z0-9-]{1,60}$/.test(x.mv ?? '') || !KINDS.has(x.k)) {
+      return `${x.id} needs a number, a name, a note, a movement and a kind.`;
+    }
+    const range = x.lo === null ? x.hi === null : int(x.lo, 1, 999) && int(x.hi, x.lo, 999);
+    if (!int(x.s, 1, 8) || !range) return `${x.id}: 1 to 8 sets, and a rep range or none.`;
+    if (['w', 'hint', 'each', 'ref'].some((f) => x[f] != null && !text(x[f], 200)) || (x.rir != null && !int(x.rir, 0, 5))) {
+      return `${x.id}: a note field is too long, or the reps in reserve are not 0 to 5.`;
+    }
+    const b = x.base;
+    if (b != null && (typeof b !== 'object' || !text(b.lift, 40) || !(b.ratio > 0 && b.ratio <= 3) || (b.why != null && !text(b.why, 200)))) {
+      return `${x.id}: a start weight is a lift and a share of it.`;
+    }
   }
   return '';
 }

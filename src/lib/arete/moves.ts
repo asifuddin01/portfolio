@@ -77,6 +77,8 @@ export interface Move {
   setup: string;
   steps: readonly string[];
   avoid: readonly string[];
+  /** Other exercises for the same target muscles, by name. One the program uses opens its own guide. */
+  alt?: readonly string[];
 }
 
 /**

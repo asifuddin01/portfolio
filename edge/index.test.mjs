@@ -842,6 +842,38 @@ test('the program is read with the log and never written from the page', async (
   assert.equal(JSON.parse(await env.ARTIFACTS.get('arete:program')).lede, 'x');
 });
 
+test('cycles go past 9, and a day can be marked complete', async () => {
+  const u = new Date().toISOString();
+  assert.equal((await putDoc('s:c10-w1-d1', { u, f: true, x: { 'A1-1': { kg: null, r: [null, null], d: true } } })).status, 200);
+  assert.equal((await putDoc('s:c99-w12-d5', { u, x: {} })).status, 200);
+  assert.equal((await putDoc('s:c100-w1-d1', { u, x: {} })).status, 404);
+  assert.equal((await putDoc('s:c0-w1-d1', { u, x: {} })).status, 404);
+  assert.equal((await putDoc('s:c1-w1-d1', { u, f: 'yes', x: {} })).status, 400);
+  assert.equal((await putDoc('s:c1-w1-d1', { u, x: { 'A1-1': { kg: null, r: [], d: 1 } } })).status, 400);
+  const { docs } = await (await call('/artifacts/private/api/arete')).json();
+  assert.equal(docs['s:c10-w1-d1'].f, true);
+});
+
+test('the owner can change a day of the program from a week on, within limits', async () => {
+  const u = new Date().toISOString();
+  const x = { id: 'A1-12', n: '5', name: 'Cable fly', s: 3, lo: 12, hi: 15, k: 'mc', t: '0 RIR', mv: 'cable-fly' };
+  assert.equal((await putDoc('p:A1-c2-w3', { u, list: [x, { ...x, id: 'A1-2', lo: null, hi: null, k: 'bw' }] })).status, 200);
+  assert.equal((await putDoc('p:B5-c1-w7', { u, list: null })).status, 200, 'null puts the program back');
+  const { docs } = await (await call('/artifacts/private/api/arete')).json();
+  assert.equal(docs['p:A1-c2-w3'].list[0].name, 'Cable fly');
+  for (const [key, list, why] of [
+    ['p:A1-c1-w7', [x], 'Version A is not trained in week 7'],
+    ['p:A1-c1-w3', [{ ...x, id: 'B1-1' }], 'an id from another day'],
+    ['p:A1-c1-w3', [x, x], 'the same id twice'],
+    ['p:A1-c1-w3', [{ ...x, s: 9 }], 'nine sets'],
+    ['p:A1-c1-w3', [{ ...x, lo: 12, hi: null }], 'half a rep range'],
+    ['p:A1-c1-w3', [{ ...x, k: 'zz' }], 'no such kind'],
+    ['p:A1-c1-w3', [{ ...x, mv: '../program' }], 'not a movement id'],
+    ['p:A1-c1-w3', 'chest day', 'not a list'],
+  ]) assert.equal((await putDoc(key, { u, list })).status, 400, why);
+  assert.equal((await putDoc('p:A6-c1-w1', { u, list: null })).status, 404, 'no day 6');
+});
+
 test('only the log\'s own documents can be written', async () => {
   const u = new Date().toISOString();
   assert.equal((await putDoc('item:abc', { u })).status, 404);

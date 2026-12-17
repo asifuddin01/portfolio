@@ -126,6 +126,11 @@ const VIEWS = [
           <ol id="pl-move-steps"></ol>
           <h3 class="pl-h4">Avoid</h3>
           <ul id="pl-move-avoid"></ul>
+          <div id="pl-move-alts" hidden>
+            <h3 class="pl-h4">Alternatives</h3>
+            <p class="pl-note">Other exercises for the same muscles. Those the program has open their own guide.</p>
+            <ul id="pl-move-alt"></ul>
+          </div>
           <div id="pl-move-log"></div>
         </div>
         <button type="button" class="pl-x" id="pl-move-close" aria-label="Close">×</button>
@@ -285,6 +290,24 @@ const VIEWS = [
   .pl-field input.met { border-color: var(--pl-done); box-shadow: inset 0 -2px 0 var(--pl-done); }
   .pl-field input.miss { border-color: var(--oxblood); }
   .pl-fill { height: 2.6rem; }
+  .pl-fill[aria-pressed='true'] { background: var(--pl-done); border-color: var(--pl-done); color: var(--paper); }
+  .pl-ph[data-phase='done'] { color: var(--pl-done); }
+  /* Changing a day: the same cards, as fields. */
+  .pl-edit { display: grid; gap: 1rem; margin-top: 1rem; }
+  .pl-edit > .pl-note { margin: 0; }
+  .pl-erow {
+    display: grid; grid-template-columns: 2.2rem minmax(0, 1fr); gap: 0.4rem 0.8rem; padding: 0.9rem 1rem;
+    background: var(--pl-card); border-radius: 10px; border: var(--rule) solid var(--pl-line);
+  }
+  .pl-erow .pl-why { margin: 0.3rem 0 0; font-size: var(--t-sm); }
+  .pl-field.pl-ename input { width: 100%; text-align: left; font-family: var(--font-display); font-size: var(--t-md); }
+  .pl-field.pl-enote { flex: 1 1 12rem; }
+  .pl-field.pl-enote input { width: 100%; text-align: left; font-size: var(--t-sm); }
+  .pl-eacts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.2rem; margin-top: 0.7rem; }
+  .pl-eacts select, .pl-eadd select { max-width: 100%; }
+  .pl-eadd { justify-self: start; max-width: 100%; }
+  #pl-move-alt .pl-link { font-size: inherit; text-align: left; }
+  #pl-move-alt small { margin-left: 0.5rem; }
   .pl-pr { grid-column: 2; margin: 0.2rem 0 0; font-size: var(--t-sm); color: var(--pl-done); }
   .pl-pr::before { content: '▲ '; }
   .pl-cnote { grid-column: 2; }
@@ -317,6 +340,8 @@ const VIEWS = [
   .pl-cal button .bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--pl-done); }
   .pl-cal button[aria-current='true'] { outline: 2px solid var(--fundus); outline-offset: -2px; }
   .pl-cal button small { display: block; color: var(--ink-soft); font-size: 0.65rem; }
+  .pl-cal button[data-done='true'] { background: color-mix(in srgb, var(--pl-done) 16%, var(--pl-card)); border-color: color-mix(in srgb, var(--pl-done) 55%, var(--pl-line)); }
+  .pl-cal button .ok { position: absolute; top: 0.2rem; right: 0.35rem; color: var(--pl-done); font-size: 0.8rem; line-height: 1; }
   @media (max-width: 40rem) {
     .pl-cal { grid-template-columns: 3.4rem repeat(5, minmax(0, 1fr)); gap: 3px; }
     .pl-cal button { padding: 0.3rem 0.2rem; text-align: center; font-size: 0.68rem; letter-spacing: -0.02em; }

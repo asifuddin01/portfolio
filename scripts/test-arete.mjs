@@ -12,10 +12,10 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { EX, VERSIONS, KINDS, sessionKey, loadProgram } from '../src/lib/arete/program.ts';
+import { EX, VERSIONS, KINDS, sessionKey, loadProgram, applyEdits, dayList, editKey } from '../src/lib/arete/program.ts';
 import { MOVES, groupsOf } from '../src/lib/arete/moves.ts';
 import {
-  plan, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, e1rm, bestBefore,
+  plan, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, e1rm, bestBefore, sessionSets, daysDone,
 } from '../src/lib/arete/engine.ts';
 
 let passed = 0;
@@ -159,8 +159,8 @@ check('holds grow by 5 seconds up to the top of the range', () => {
 check('weekly volume: logged sets per group against the plan', () => {
   const ctx = ctxOf({ 'A1-1': { 2: [60, [8, 8, null]] }, 'A1-2': { 2: [30, [10, 10, 9]] } });
   assert.equal(volume(ctx, 1, 2).chest, 5);
-  assert.equal(plannedVolume(2).chest, 9);
-  assert.equal(plannedVolume(6).chest, 6); // deload: 2 + 2 + 2, each rounded up
+  assert.equal(plannedVolume(2, 1).chest, 9);
+  assert.equal(plannedVolume(6, 1).chest, 6); // deload: 2 + 2 + 2, each rounded up
 });
 
 check('progress: estimated max per session, and the best before a session', () => {
@@ -182,6 +182,33 @@ check('up next: the session after the last one logged', () => {
   assert.deepEqual(nextUp(ctxOf({})), { c: 1, w: 1, d: 1 });
   assert.deepEqual(nextUp(ctxOf({ 'A2-1': { 3: [100, [5, 5]] } })), { c: 1, w: 3, d: 3 });
   assert.deepEqual(nextUp(ctxOf({ 'B5-1': { 12: [30, [10, 10, 10]] } })), { c: 2, w: 1, d: 1 });
+});
+
+check('a day marked complete counts as trained, and a set done as planned counts as done', () => {
+  const ctx = ctxOf({}, 1, { [sessionKey(1, 2, 4)]: { f: true, x: {} } });
+  assert.deepEqual(nextUp(ctx), { c: 1, w: 2, d: 5 });
+  assert.deepEqual(daysDone(ctx, 1, 2), [false, false, false, true, false]);
+  const done = ctxOf({}, 1, { [sessionKey(1, 2, 2)]: { x: { 'A2-2': { kg: null, r: [9, null, null], d: true } } } });
+  assert.deepEqual(sessionSets(done, 1, 2, 2), { done: 3, planned: 5 });
+});
+
+check("the owner's change to a day holds from its week on, and the sessions before keep theirs", () => {
+  const fly = { id: 'A1-5', n: '5', name: 'Fly', s: 4, lo: 12, hi: 15, k: 'mc', t: '', mv: 'press-b' };
+  const docs = { [editKey('A', 1, 1, 3)]: { list: [EX['A1-1'], fly] }, [editKey('A', 1, 2, 2)]: { list: null } };
+  applyEdits(docs);
+  assert.equal(dayList(2, 1, 1).length, 4, 'week 2 is before the change');
+  assert.deepEqual(dayList(3, 1, 1).map((x) => x.id), ['A1-1', 'A1-5']);
+  assert.deepEqual(dayList(1, 1, 2).map((x) => x.id), ['A1-1', 'A1-5'], 'and it carries into the next cycle');
+  assert.equal(dayList(2, 1, 2).length, 4, 'until the program is put back');
+  assert.equal(dayList(1, 1, Infinity).length, 4);
+  assert.equal(dayList(7, 1, 1).length, 1, 'Version B is its own');
+  assert.equal(EX['A1-5'].day, 1);
+  // A1-2 logged in week 2 stays in its history; in week 3 the day no longer has it.
+  const ctx = ctxOf({ 'A1-2': { 2: [30, [10, 10, 10]], 3: [30, [12, 12, 12]] } }, 1, docs);
+  assert.deepEqual(history(ctx, 'press-b').map((p) => p.w), [2]);
+  assert.equal(plannedVolume(3, 1).chest, 3 + 4);
+  applyEdits({});
+  assert.equal(dayList(3, 1, 1).length, 4);
 });
 
 /* ---- the real program, where this machine has it ---- */
