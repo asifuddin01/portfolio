@@ -30,9 +30,13 @@ interface Props {
   type?: 'website' | 'article';
   /** Emits robots noindex. Used by routes behind Cloudflare Access. */
   noindex?: boolean;
+  /** A page that is an app of its own (Arete): what "Add to Home Screen"
+      names, opens and shows, in place of the site's. */
+  app?: AppHead;
 }
+export interface AppHead { name: string; manifest: string; icon: string; touchIcon: string }
 
-const { title, description, image, type = 'website', noindex } = Astro.props;
+const { title, description, image, type = 'website', noindex, app } = Astro.props;
 
 /**
  * The page's own social card.
@@ -106,9 +110,10 @@ const personLd = {
      site and stops the indexing reports. -->
 <meta name="google-site-verification" content="HciSKHlQKYwJYmgp9rbgsawlA0ceUgIQlXvZ-6ucW7E" />
 
-<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-<link rel="manifest" href="/manifest.webmanifest" />
-<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<link rel="icon" href={app?.icon ?? '/favicon.svg'} type="image/svg+xml" />
+<link rel="manifest" href={app?.manifest ?? '/manifest.webmanifest'} />
+<link rel="apple-touch-icon" href={app?.touchIcon ?? '/apple-touch-icon.png'} />
+{app && <meta name="apple-mobile-web-app-title" content={app.name} />}
 <link rel="sitemap" href="/sitemap-index.xml" />
 
 <meta property="og:type" content={type} />

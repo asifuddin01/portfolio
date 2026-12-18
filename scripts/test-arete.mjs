@@ -16,6 +16,7 @@ import { EX, VERSIONS, KINDS, sessionKey, loadProgram, applyEdits, dayList, edit
 import { MOVES, groupsOf } from '../src/lib/arete/moves.ts';
 import {
   plan, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, e1rm, bestBefore, sessionSets, daysDone,
+  weekOrder, weekWords,
 } from '../src/lib/arete/engine.ts';
 
 let passed = 0;
@@ -190,6 +191,13 @@ check('a day marked complete counts as trained, and a set done as planned counts
   assert.deepEqual(daysDone(ctx, 1, 2), [false, false, false, true, false]);
   const done = ctxOf({}, 1, { [sessionKey(1, 2, 2)]: { x: { 'A2-2': { kg: null, r: [9, null, null], d: true } } } });
   assert.deepEqual(sessionSets(done, 1, 2, 2), { done: 3, planned: 5 });
+});
+
+check('a rest day can follow any training day, two of them in a row', () => {
+  assert.deepEqual(weekOrder([1, 4]), [1, 0, 2, 3, 4, 0, 5]);
+  assert.deepEqual(weekOrder([2, 2]), [1, 2, 0, 0, 3, 4, 5]);
+  assert.equal(weekWords(weekOrder([1, 4])), 'Train 1 day, rest 1 day, train 3 days, rest 1 day, train 1 day');
+  assert.equal(weekWords(weekOrder([5, 5])), 'Train 5 days, rest 2 days');
 });
 
 check("the owner's change to a day holds from its week on, and the sessions before keep theirs", () => {

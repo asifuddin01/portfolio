@@ -874,6 +874,17 @@ test('the owner can change a day of the program from a week on, within limits', 
   assert.equal((await putDoc('p:A6-c1-w1', { u, list: null })).status, 404, 'no day 6');
 });
 
+test('the two rest days can follow any training day', async () => {
+  const u = new Date().toISOString();
+  assert.equal((await putDoc('week', { u, rest: [1, 4] })).status, 200);
+  assert.equal((await putDoc('week', { u, rest: [2, 2] })).status, 200, 'two in a row');
+  for (const rest of [[2], [1, 2, 4], [0, 4], [2, 6], [1.5, 4], '2,4', null]) {
+    assert.equal((await putDoc('week', { u, rest })).status, 400, JSON.stringify(rest));
+  }
+  const { docs } = await (await call('/artifacts/private/api/arete')).json();
+  assert.deepEqual(docs.week.rest, [2, 2]);
+});
+
 test('only the log\'s own documents can be written', async () => {
   const u = new Date().toISOString();
   assert.equal((await putDoc('item:abc', { u })).status, 404);

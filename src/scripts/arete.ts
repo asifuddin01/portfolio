@@ -21,7 +21,7 @@ import { MOVES, GROUPS, MUSCLE_NAMES, restOf, tempoOf, groupsOf, type Muscle } f
 import { Player, timing, phase, muscleMap, type Timing } from '../lib/arete/figure.ts';
 import {
   targetFor, tgtText, lastLog, cell, fmt, rng, unitOf, got, history, metricOf, volume, plannedVolume,
-  tonnage, daysDone, sessionSets, recoveryFlag, nextUp, dayInfo, e1rm, logText,
+  tonnage, daysDone, sessionSets, recoveryFlag, nextUp, dayInfo, e1rm, logText, weekOrder, weekWords,
   type Ctx, type Session, type Entry, type Check, type Docs, type Point,
 } from '../lib/arete/engine.ts';
 
@@ -67,6 +67,10 @@ type Mode = 'loading' | 'live' | 'saving' | 'local' | 'offline' | 'expired' | 'e
 let mode: Mode = 'loading';
 const ui = { c: 1, w: 1, d: 1, view: 'session', mv: '' };
 const ctx = (): Ctx => ({ docs, lifts: ((docs.lifts as Lifts | undefined) ?? {}) as Lifts });
+/** The program's rest days, read from its week table: after which day each falls. */
+let programRest: number[] = [];
+/** Where the owner rests: their own choice once made, the program's until then. */
+const restAfter = (): number[] => (docs.week as { rest?: number[] } | undefined)?.rest ?? programRest;
 
 const today = (): string => {
   const d = new Date();
@@ -264,6 +268,9 @@ function applyProgram(): void {
   // to take a `program` from the page.
   const manual = $<HTMLElement>('#pl-manual-text');
   if (manual) manual.innerHTML = p.manual;
+  // Read before the owner's own rest days are put in the table.
+  const t = weekTable();
+  programRest = t ? t.order.flatMap((d, i) => (d ? [] : [t.order.slice(0, i).filter(Boolean).pop() ?? 5])) : [];
   buildLibrary();
   buildLifts();
 }
@@ -310,7 +317,10 @@ function render(fromServer = false): void {
   if (ui.view === 'session' && !(fromServer && typing)) renderSession();
   if (ui.view === 'weeks') renderWeeks();
   if (ui.view === 'progress') renderProgress();
-  if (ui.view === 'manual') fillLifts();
+  if (ui.view === 'manual') {
+    fillLifts();
+    placeRests();
+  }
 }
 
 function go(c: number, w: number, d: number, view?: string): void {
@@ -401,16 +411,70 @@ function renderBar(): void {
   );
   const days = $<HTMLElement>('#pl-days');
   const done = daysDone(k, ui.c, ui.w);
+  const rest = restAfter();
   days?.replaceChildren(
-    ...DAYS.map((d, i) =>
+    ...DAYS.flatMap((d, i) => [
       h(
         'button',
         { type: 'button', class: `pl-day${done[i] ? ' done' : ''}`, 'aria-pressed': String(ui.d === i + 1), title: d.name, onclick: () => go(ui.c, ui.w, i + 1) },
         `Day ${i + 1}`,
         h('span', {}, d.name),
       ),
+      ...rest.flatMap((r, j) => (r === i + 1 ? [restChip(rest, j)] : [])),
+    ]),
+  );
+}
+
+/* ---- rest days ---- */
+
+/** A rest day in the row of days: choosing a day in it moves the rest to after that day. */
+function restChip(rest: number[], j: number): HTMLElement {
+  return h(
+    'label',
+    { class: 'pl-restday', title: 'Rest day: choose the day it comes after' },
+    h('span', { 'aria-hidden': 'true' }, 'Rest'),
+    h(
+      'select',
+      { 'aria-label': `Rest day, after Day ${rest[j]}: move it`, onchange: (e: Event) => moveRest(j, Number((e.target as HTMLSelectElement).value)) },
+      ...DAYS.map((_, i) => h('option', { value: i + 1, selected: i + 1 === rest[j] }, `After Day ${i + 1}`)),
     ),
   );
+}
+
+function moveRest(j: number, after: number): void {
+  const rest = restAfter().map((r, k) => (k === j ? after : r)).sort((a, b) => a - b);
+  save('week', { rest });
+  render();
+  // A keyboard keeps its place; on a phone, focus would open the picker again.
+  if (!matchMedia('(pointer: coarse)').matches) $$<HTMLSelectElement>('#pl-days select')[rest.indexOf(after)]?.focus();
+  toast(weekWords(weekOrder(rest)));
+}
+
+/** The manual's week table: its day rows by number, its rest rows, and the order they stand in (0 a rest). */
+function weekTable() {
+  const body = $('#pl-manual-text tr.pl-rest')?.closest('tbody');
+  if (!body) return null;
+  const days: HTMLTableRowElement[] = [];
+  const rests: HTMLTableRowElement[] = [];
+  const order: number[] = [];
+  for (const tr of body.rows) {
+    const d = Number(/^Day ([1-5])$/.exec(tr.cells[0]?.textContent?.trim() ?? '')?.[1] ?? 0);
+    if (d) days[d - 1] = tr;
+    else if (tr.classList.contains('pl-rest')) rests.push(tr);
+    order.push(d);
+  }
+  return days.filter(Boolean).length === 5 && order.length === 5 + rests.length ? { body, days, rests, order } : null;
+}
+
+/** The manual's week, set out the way the owner rests: its table, and the line that says it. */
+function placeRests(): void {
+  const t = weekTable();
+  if (!t) return;
+  const order = weekOrder(restAfter());
+  let i = 0;
+  t.body.replaceChildren(...order.map((d) => (d ? t.days[d - 1] : t.rests[i++])).filter((tr) => tr !== undefined));
+  const line = t.body.closest('.pl-tablewrap')?.previousElementSibling;
+  if (line?.matches('p') && /^Train \d/.test(line.textContent ?? '')) line.textContent = `${weekWords(order)}, then repeat.`;
 }
 
 /* -------------------------------------------------------- session ---- */
@@ -697,6 +761,8 @@ function renderEnd(end: HTMLElement): void {
     );
   }
   const endNote = (DAYS[d - 1] as { end?: string }).end;
+  const rests = restAfter().filter((r) => r === d).length;
+  const restFirst = rests ? `${rests === 1 ? 'rest day' : `${rests} rest days`}, then ` : '';
   end.replaceChildren(
     endNote ? h('p', { class: 'pl-lines' }, h('span', {}, h('b', {}, 'To finish'), endNote)) : '',
     summary(),
@@ -714,7 +780,7 @@ function renderEnd(end: HTMLElement): void {
       { class: 'pl-actions' },
       h('button', { type: 'button', class: 'pl-btn', 'aria-pressed': String(!!sx.f), onclick: () => complete(c, w, d) }, sx.f ? '✓ Day complete' : 'Complete day'),
       d < 5 || w < WEEKS
-        ? h('button', { type: 'button', class: 'pl-btn pl-btn-quiet', onclick: () => (d < 5 ? go(c, w, d + 1, 'session') : go(c, w + 1, 1, 'session')) }, d < 5 ? `Next: Day ${d + 1} →` : `Next: week ${w + 1} →`)
+        ? h('button', { type: 'button', class: 'pl-btn pl-btn-quiet', onclick: () => (d < 5 ? go(c, w, d + 1, 'session') : go(c, w + 1, 1, 'session')) }, `Next: ${restFirst}${d < 5 ? `Day ${d + 1}` : `week ${w + 1}`} →`)
         : '',
       h('button', { type: 'button', class: 'pl-btn pl-btn-quiet', onclick: () => copy(sessionText(c, w, d), 'Session copied') }, 'Copy as text'),
     ),

@@ -1,0 +1,17 @@
+{
+  "name": "Arete",
+  "short_name": "Arete",
+  "description": "The private training log.",
+  "id": "/artifacts/private/arete",
+  "start_url": "/artifacts/private/arete",
+  "scope": "/artifacts/private/arete",
+  "display": "standalone",
+  "background_color": "#E7E1CE",
+  "theme_color": "#E7E1CE",
+  "icons": [
+    { "src": "/arete-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/arete-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/arete-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/arete-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

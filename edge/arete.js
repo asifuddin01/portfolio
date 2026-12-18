@@ -9,6 +9,8 @@
  *   arete:s:c<cycle>-w<week>-d<day>   one session's sets
  *   arete:b:<YYYY-MM-DD>              one body check-in
  *   arete:lifts                       the numbers that set the start weights
+ *   arete:week                        where the owner rests: the training day
+ *                                         each of the two rest days follows
  *   arete:p:<A|B><day>-c<cycle>-w<week>  the owner's change to a day: from that
  *                                         cycle and week on, these exercises
  *   arete:program                     the program itself, read only: written
@@ -29,7 +31,7 @@ const MEDIA_PREFIX = 'arete-media:';
 const MEDIA_NAME = /^(?:rd|ek|wg|wv)-[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(mp4|jpg|webp|png|svg|gif)$/;
 const TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg', webp: 'image/webp', png: 'image/png', svg: 'image/svg+xml', gif: 'image/gif' };
 const WEEK = '(?:[1-9]|1[0-2])';
-const KEY = new RegExp(`^(s:c[1-9]\\d?-w${WEEK}-d[1-5]|p:[AB][1-5]-c[1-9]\\d?-w${WEEK}|b:\\d{4}-\\d{2}-\\d{2}|lifts)$`);
+const KEY = new RegExp(`^(s:c[1-9]\\d?-w${WEEK}-d[1-5]|p:[AB][1-5]-c[1-9]\\d?-w${WEEK}|b:\\d{4}-\\d{2}-\\d{2}|lifts|week)$`);
 const KINDS = new Set(['bb', 'bl', 'dl', 'db', 'ds', 'mc', 'm5', 'bw', 'bx', 'sec', 'st']);
 /** Far more than a session needs; a cap so nothing unbounded is stored. */
 const MAX_BYTES = 32 * 1024;
@@ -113,6 +115,11 @@ function invalid(key, doc) {
     return doc.list === null ? '' : badDay(key, doc.list);
   } else if (key.startsWith('b:')) {
     if (!num(doc.bw) || !num(doc.wa)) return 'A check-in is a bodyweight and a waist, in numbers.';
+  } else if (key === 'week') {
+    const r = doc.rest;
+    if (!Array.isArray(r) || r.length !== 2 || !r.every((d) => Number.isInteger(d) && d >= 1 && d <= 5)) {
+      return 'Two rest days, each after a training day from 1 to 5, as `rest`.';
+    }
   }
   return '';
 }

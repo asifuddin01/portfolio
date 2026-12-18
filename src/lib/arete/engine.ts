@@ -364,6 +364,25 @@ export function tonnage(ctx: Ctx, c: number, w: number): number {
   return Math.round(t);
 }
 
+/**
+ * The week as it is trained: the five days in order, a rest (0) after each day
+ * `rest` names. The same day named twice is two rest days in a row.
+ */
+export const weekOrder = (rest: readonly number[]): number[] =>
+  [1, 2, 3, 4, 5].flatMap((d) => [d, ...rest.filter((r) => r === d).map(() => 0)]);
+
+/** A week in words: "Train 2 days, rest 1 day, train 3 days, rest 1 day". */
+export function weekWords(order: readonly number[]): string {
+  const runs: [boolean, number][] = [];
+  for (const d of order) {
+    const last = runs[runs.length - 1];
+    if (last && last[0] === !d) last[1]++;
+    else runs.push([!d, 1]);
+  }
+  const words = runs.map(([rest, n]) => `${rest ? 'rest' : 'train'} ${n} day${n === 1 ? '' : 's'}`).join(', ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /** Which days of a week have anything logged, or are marked complete. */
 export function daysDone(ctx: Ctx, c: number, w: number): boolean[] {
   return [1, 2, 3, 4, 5].map((d) => !!session(ctx, sessionKey(c, w, d))?.f || dayList(w, d, c).some((x) => got(ctx, c, x, w)));
