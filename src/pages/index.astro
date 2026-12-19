@@ -179,7 +179,7 @@ const works = (await getCollection('works')).sort((a, b) => a.data.plate - b.dat
                 <span class="fr-res-t">{w.data.title}</span>
                 <span class="fr-res-s">{w.data.subtitle}</span>
               </span>
-              <span class="fr-res-st">{w.data.status.replace(/-/g, ' ')}{w.data.venue && ` · ${w.data.venue}`}</span>
+              <span class="fr-res-st">{w.data.status.replace(/-/g, ' ')}{w.data.venue && <>{' · '}<span>{w.data.venue}</span></>}</span>
             </a>
           </li>
         ))}
@@ -687,7 +687,8 @@ const works = (await getCollection('works')).sort((a, b) => a.data.plate - b.dat
   .fr-res-i { border-bottom: var(--rule) solid color-mix(in srgb, var(--brass) 28%, transparent); }
   .fr-res-link {
     display: grid;
-    grid-template-columns: 4rem minmax(0, 1fr) auto;
+    /* A long status takes a second line, never the title's room. */
+    grid-template-columns: 4rem minmax(0, 1fr) fit-content(45%);
     gap: 0.2rem 1.2rem;
     align-items: baseline;
     padding: 1rem 0;
@@ -704,11 +705,12 @@ const works = (await getCollection('works')).sort((a, b) => a.data.plate - b.dat
     letter-spacing: 0.1em;
     text-transform: uppercase;
     color: var(--brass-text);
-    white-space: nowrap;
+    text-align: right;
   }
+  .fr-res-st span { display: inline-block; } /* the venue moves down whole */
 
   @media (max-width: 620px) {
-    .fr-res-link { grid-template-columns: minmax(0, 1fr) auto; }
+    .fr-res-link { grid-template-columns: auto minmax(0, 1fr); }
     /* The status shares the year's line, so a long one (with its venue)
        never squeezes the title column. */
     .fr-res-y { grid-row: 1; grid-column: 1; }
