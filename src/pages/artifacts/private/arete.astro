@@ -9,7 +9,8 @@
  * behind Access, and are drawn by src/scripts/arete.ts. None of it is in
  * this repository (scripts/arete.mjs says where it lives). The page keeps
  * a copy on the device, so a set logged with no signal is saved there and
- * uploaded when the connection returns.
+ * uploaded when the connection returns; a service worker
+ * (public/artifacts/private/arete-sw.js) opens the page itself with none.
  *
  * Noindexed, out of the sitemap, disallowed in robots.txt, out of the search.
  */
@@ -97,12 +98,28 @@ const VIEWS = [
         </p>
       </form>
 
+      <h3 class="pl-h3">How a set is counted</h3>
+      <p class="pl-note">
+        The weight box stands for every set. The small weight under a set changes that set alone.
+        Reps typed with the weight left in grey are saved at that weight. A set lighter than the
+        weight box, a drop and a rest-pause all count in the weight lifted, and none of them in
+        your records or next week's target: one lighter set is left out and the others decide,
+        and with more than one the weight holds until every set is done at it.
+      </p>
+
       <h3 class="pl-h3">How this page keeps your log</h3>
       <p class="pl-note">
         Every set is saved on this device the moment you type it, then sent to the archive behind
-        your sign-in, so the log is the same on your phone and your computer. With no signal, the
-        sets wait on the device and go up when the connection returns. Each session is stored on
-        its own, so saving Tuesday's can never overwrite Monday's.
+        your sign-in, so the log is the same on your phone and your computer. With no signal the
+        page still opens, from a copy on the device, with the pictures it has shown before, and
+        the sets wait there until the connection returns. Each session is stored on its own, so
+        saving Tuesday's can never overwrite Monday's.
+      </p>
+      <p class="pl-note">
+        <button type="button" class="pl-link" id="pl-forget">Sign out and clear this device</button>{' '}
+        takes the log and that copy off it, and leaves the archive as it is. Your other devices
+        may ask you to sign in again.{' '}
+        <span id="pl-forget-say" role="status"></span>
       </p>
     </section>
 
@@ -292,22 +309,32 @@ const VIEWS = [
   .pl-tech { color: var(--oxblood-text); }
   .pl-lines { display: grid; gap: 0.2rem; font-size: var(--t-sm); line-height: 1.5; margin: 0.35rem 0 0; }
   .pl-lines p { margin: 0; }
-  .pl-lines b { font-family: var(--font-mono); font-size: var(--t-xs); font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--brass-text); margin-right: 0.4rem; }
+  .pl-lines b, .pl-next b { font-family: var(--font-mono); font-size: var(--t-xs); font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--brass-text); margin-right: 0.4rem; }
   .pl-why { color: var(--ink-soft); }
-  .pl-log { grid-column: 2; display: flex; flex-wrap: wrap; align-items: end; gap: 0.55rem; margin-top: 0.3rem; }
+  .pl-log { grid-column: 2; display: flex; flex-wrap: wrap; align-items: start; gap: 0.55rem; margin-top: 0.3rem; }
+  .pl-acts { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; margin-top: 0.3rem; }
   .pl-field { display: grid; gap: 0.15rem; }
   .pl-field > span { font-family: var(--font-mono); font-size: 0.65rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-soft); }
   .pl-field input { width: 4.6rem; height: 2.6rem; font-family: var(--font-mono); font-size: var(--t-md); text-align: center; padding: 0.2rem; }
   .pl-field.kg input { width: 5.6rem; }
   .pl-field input::placeholder { color: color-mix(in srgb, var(--ink) 38%, transparent); }
   .pl-field input[type='date'] { width: auto; font-size: var(--t-sm); font-family: var(--font-mono); }
+  /* A set's own weight, under its reps: in grey it is the exercise's, in ink
+     its own. 16px, or a phone zooms in as it is tapped. */
+  .pl-set { display: grid; justify-items: center; }
+  .pl .pl-own {
+    width: 3.6rem; height: 1.75rem; padding: 0; border: 0; border-bottom: var(--rule) dotted color-mix(in srgb, var(--ink) 45%, transparent); border-radius: 0;
+    background: none; text-align: center; font-size: 16px; line-height: 1; font-variant-numeric: lining-nums;
+  }
+  .pl .pl-own::placeholder { color: var(--ink-soft); opacity: 1; }
+  .pl .pl-own:not(:placeholder-shown) { color: var(--brass-text); border-bottom-style: solid; border-bottom-color: currentColor; }
   .pl-field input.met { border-color: var(--pl-done); box-shadow: inset 0 -2px 0 var(--pl-done); }
   .pl-field input.miss { border-color: var(--oxblood); }
   .pl-fill { height: 2.6rem; }
   .pl-fill[aria-pressed='true'] { background: var(--pl-done); border-color: var(--pl-done); color: var(--paper); }
   .pl-ph[data-phase='done'] { color: var(--pl-done); }
   /* Changing a day: the same cards, as fields. */
-  .pl-edit { display: grid; gap: 1rem; margin-top: 1rem; }
+  .pl-edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; margin-top: 1rem; }
   .pl-edit > .pl-note { margin: 0; }
   .pl-erow {
     display: grid; grid-template-columns: 2.2rem minmax(0, 1fr); gap: 0.4rem 0.8rem; padding: 0.9rem 1rem;
@@ -324,6 +351,7 @@ const VIEWS = [
   #pl-move-alt small { margin-left: 0.5rem; }
   .pl-pr { grid-column: 2; margin: 0.2rem 0 0; font-size: var(--t-sm); color: var(--pl-done); }
   .pl-pr::before { content: '▲ '; }
+  .pl-next { grid-column: 2; margin: 0.2rem 0 0; font-size: var(--t-sm); line-height: 1.5; }
   .pl-cnote { grid-column: 2; }
   .pl-cnote textarea { width: 100%; min-height: 2.6rem; font-size: var(--t-sm); }
   .pl-link { border: 0; background: none; padding: 0; font: inherit; font-size: var(--t-sm); color: var(--fundus); cursor: pointer; text-decoration: underline; text-decoration-thickness: 0.5px; text-underline-offset: 0.18em; }
@@ -331,8 +359,7 @@ const VIEWS = [
     .pl-card { grid-template-columns: 4.6rem minmax(0, 1fr); padding: 0.85rem; gap: 0.35rem 0.8rem; }
     .pl-card-fig > :first-child { width: 4.6rem; height: 3.7rem; }
     .pl-card-fig span { display: none; }
-    .pl-log { grid-column: 1 / -1; }
-    .pl-pr, .pl-cnote { grid-column: 1 / -1; }
+    .pl-log, .pl-acts, .pl-pr, .pl-next, .pl-cnote { grid-column: 1 / -1; }
     .pl-field input { width: 3.6rem; }
     .pl-field.kg input { width: 4.8rem; }
   }

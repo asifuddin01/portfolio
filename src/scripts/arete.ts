@@ -21,7 +21,8 @@ import { MOVES, GROUPS, MUSCLE_NAMES, restOf, tempoOf, groupsOf, type Muscle } f
 import { Player, timing, phase, muscleMap, type Timing } from '../lib/arete/figure.ts';
 import {
   targetFor, tgtText, lastLog, cell, fmt, rng, unitOf, got, history, metricOf, volume, plannedVolume,
-  tonnage, daysDone, sessionSets, recoveryFlag, nextUp, dayInfo, e1rm, logText, logged, weekOrder, weekWords,
+  tonnage, daysDone, sessionSets, recoveryFlag, nextUp, dayInfo, e1rm, logText, logged, lighter, kgAt, afterSets, dropTo, warmUp,
+  weekOrder, weekWords,
   type Ctx, type Session, type Entry, type Check, type Docs, type Point,
 } from '../lib/arete/engine.ts';
 
@@ -186,10 +187,8 @@ function save(key: string, doc: object): void {
   dirty.add(key);
   saveCache();
   clearTimeout(flushTimer);
-  if (mode === 'live' || mode === 'saving' || mode === 'error') {
-    setMode('saving');
-    flushTimer = window.setTimeout(() => void flush(), 700);
-  }
+  setMode(mode === 'live' || mode === 'error' ? 'saving' : mode); // where it cannot be sent, how much waits
+  if (mode !== 'local' && mode !== 'loading') flushTimer = window.setTimeout(again, 700);
 }
 async function flush(): Promise<void> {
   if (flushing || !dirty.size) return;
@@ -214,7 +213,13 @@ async function flush(): Promise<void> {
     if (dirty.size && mode === 'live') flushTimer = window.setTimeout(() => void flush(), 700);
   }
 }
-addEventListener('online', () => void (mode === 'offline' ? pull() : flush()));
+/** Sends what waits here; after a lost connection, once the server's copy has been read. */
+const again = (): void => void (mode === 'offline' ? pull() : flush());
+addEventListener('online', again);
+// A poor signal comes back with no event to say so: typing a set tries again, and so does returning to the page.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) again();
+});
 let lastWidth = innerWidth;
 let resizeTimer = 0;
 addEventListener('resize', () => {
@@ -570,13 +575,19 @@ function setsByGroup(list: readonly Exercise[]): string {
     .join(', ');
 }
 
+/** A number as typed: whole for reps, with a comma or a point for a weight; null for anything else. */
+const typedNum = (v: string, whole = false): number | null => {
+  const n = whole ? parseInt(v, 10) : parseFloat(v.replace(',', '.'));
+  return Number.isFinite(n) && n >= 0 && n < 10000 ? n : null;
+};
+
 /** One exercise: what to do, what you did last time, and the fields to log it. */
 function card(x: Exercise, flag: boolean, superset?: 'A' | 'B'): HTMLElement {
   const { c, w, d } = ui;
   const k = KINDS[x.k];
   const t = targetFor(ctx(), x, c, w);
   const ph = phaseOf(w);
-  const sets = t.n ?? x.s;
+  const planned = t.n ?? x.s;
   const L = sessOf(c, w, d).x?.[x.id];
   const finisher = /finisher/i.test(x.t);
   const tempo = tempoOf(x.mv);
@@ -585,7 +596,8 @@ function card(x: Exercise, flag: boolean, superset?: 'A' | 'B'): HTMLElement {
   const lift = x.ref ? LIFTS.find((l) => l.key === x.ref) : null;
   const ref = x.ref ? ctx().lifts[x.ref] : null;
 
-  const el = h('article', { class: 'pl-card', 'data-id': x.id, 'data-done': String(!!L && (L.r ?? []).filter((v) => v != null).length >= sets) });
+  const el = h('article', { class: 'pl-card', 'data-id': x.id });
+  const warm = h('p', { hidden: true });
   const fig = h(
     'button',
     { type: 'button', class: 'pl-card-fig', 'aria-label': `How to do ${x.name.toLowerCase()}`, onclick: () => openMove(x.mv) },
@@ -603,7 +615,7 @@ function card(x: Exercise, flag: boolean, superset?: 'A' | 'B'): HTMLElement {
       h(
         'span',
         { class: 'pl-rx' },
-        `${sets} × ${rng(x)}${x.each ? ` ${x.each}` : ''}${x.w ? ` · ${x.w}` : ''}${x.t ? ' · ' : ''}`,
+        `${planned} × ${rng(x)}${x.each ? ` ${x.each}` : ''}${x.w ? ` · ${x.w}` : ''}${x.t ? ' · ' : ''}`,
         !x.t ? '' : ph === 'deload' ? h('s', { class: 'pl-tech', title: 'Not in a deload week' }, x.t) : h('span', { class: 'pl-tech' }, x.t),
       ),
     ),
@@ -612,6 +624,7 @@ function card(x: Exercise, flag: boolean, superset?: 'A' | 'B'): HTMLElement {
       { class: 'pl-lines' },
       h('p', {}, h('b', {}, 'Target'), tgtText(x, t), ' ', h('span', { class: 'pl-why' }, `· ${t.why}`)),
       last ? h('p', {}, h('b', {}, 'Last'), last) : null,
+      warm,
       h('p', { class: 'pl-why' }, [tempo, rest].filter(Boolean).join(' · ')),
       x.hint ? h('p', { class: 'pl-why' }, x.hint) : null,
       lift && ref?.note ? h('p', { class: 'pl-why' }, `A rough guide: your ${lift.name.toLowerCase()}, ${ref.note}.`) : null,
@@ -619,98 +632,216 @@ function card(x: Exercise, flag: boolean, superset?: 'A' | 'B'): HTMLElement {
     ),
   );
 
-  // The fields: one weight, one box per set. Placeholders hold the target.
+  // The fields: one weight for every set, then a box a set. Placeholders hold the target.
   const log = h('div', { class: 'pl-log' });
+  /** A number's box. A click selects what is in it, so that typing replaces it. */
+  const box = (name: string, value: string | number | null | undefined, attrs: Attrs): HTMLInputElement =>
+    h('input', {
+      type: 'text', inputmode: 'numeric', autocomplete: 'off', 'aria-label': `${x.name}: ${name}`, value: value ?? '',
+      onclick: (e: Event) => (e.currentTarget as HTMLInputElement).select(),
+      ...attrs,
+    });
   const kgIn = k.bw || k.sec
     ? null
-    : h('input', {
-        type: 'text', inputmode: 'decimal', autocomplete: 'off', 'aria-label': `${x.name}: weight`,
-        value: L?.kg != null ? fmt(L.kg) : '', placeholder: t.kg != null ? fmt(t.kg) : '',
+    : box('weight', L?.kg != null ? fmt(L.kg) : '', {
+        inputmode: 'decimal', placeholder: t.kg != null ? fmt(t.kg) : '',
+        oninput: (e: Event) => edited(e.currentTarget as HTMLInputElement),
+        onchange: () => {
+          settle();
+          commit();
+        },
       });
   if (kgIn) log.append(h('label', { class: 'pl-field kg' }, h('span', {}, x.k === 'bx' ? 'Added kg' : x.k === 'st' || x.hint?.includes('per dumbbell') ? 'kg each' : 'kg'), kgIn));
   // A target with no number (max reps) is done as planned without one: the sets are ticked, a count is optional.
-  const numeric = t.r.slice(0, sets).some((v) => v != null) || t.kg != null;
+  const numeric = t.r.slice(0, planned).some((v) => v != null) || t.kg != null;
   let ticked = !!L?.d;
   // A set added past the plan is asked for what the last planned one was.
   const hold = (i: number) => {
-    const want = t.r[Math.min(i, sets - 1)];
-    return want != null ? String(want) : ticked && i < sets ? '✓' : k.bw ? 'max' : '';
+    const want = t.r[Math.min(i, planned - 1)];
+    return want != null ? String(want) : ticked && i < planned ? '✓' : k.bw ? 'max' : '';
   };
-  const repIns: HTMLInputElement[] = [];
-  const field = (): HTMLElement => {
-    const i = repIns.length;
-    const r = L?.r?.[i];
-    const inp = h('input', {
-      type: 'text', inputmode: 'numeric', autocomplete: 'off', 'aria-label': `${x.name}: set ${i + 1}, ${k.sec ? 'seconds' : x.k === 'st' ? 'steps' : 'reps'}`,
-      value: r != null ? r : '', placeholder: hold(i),
-      oninput: () => commit(),
-      onchange: (e: Event) => {
-        if ((e.target as HTMLInputElement).value.trim() === '' || superset === 'A') return; // A goes straight into B
-        startRest(superset === 'B' ? 60 : restOf(x.mv), `${x.name} · set ${i + 1} done`);
+
+  /** A set, or what follows the last: its reps, and under them its weight, in grey until it has one of its own. */
+  interface Col {
+    el: HTMLElement;
+    r: HTMLInputElement;
+    kg: HTMLInputElement | null;
+  }
+  const sets: Col[] = [];
+  const drops: Col[] = [];
+  const column = (name: string, reps: number | null | undefined, kg: number | null | undefined, weighted: boolean, hint: string): Col => {
+    const r = box(`${name.toLowerCase()}, ${k.sec ? 'seconds' : x.k === 'st' ? 'steps' : 'reps'}`, reps, {
+      placeholder: hint,
+      oninput: () => edited(r),
+      onchange: () => {
+        if (r.value.trim() === '' || superset === 'A') return; // A goes straight into B
+        startRest(superset === 'B' ? 60 : restOf(x.mv), `${x.name} · ${name.toLowerCase()} done`);
+      },
+      // Tab goes from set to set, over the weights: the arrows reach those.
+      onkeydown: (e: Event) => {
+        if ((e as KeyboardEvent).key !== 'ArrowDown' || !own) return;
+        e.preventDefault();
+        own.focus();
+        own.select();
       },
     });
-    repIns.push(inp);
-    return h('label', { class: 'pl-field' }, h('span', {}, `Set ${i + 1}${unitOf(x)}`), inp);
+    const own = !weighted
+      ? null
+      : box(`${name.toLowerCase()}, weight`, kg != null ? `${fmt(kg)} kg` : '', {
+          class: 'pl-own', inputmode: 'decimal', tabindex: -1, title: `The weight of ${name.toLowerCase()} alone`,
+          oninput: (e: Event) => edited(e.currentTarget as HTMLInputElement),
+          onchange: (e: Event) => {
+            const inp = e.currentTarget as HTMLInputElement;
+            const v = typedNum(inp.value);
+            // What the other sets are at is not a weight of its own.
+            inp.value = v == null || (sets.some((q) => q.kg === inp) && v === working()) ? '' : `${fmt(v)} kg`;
+            settle();
+            commit();
+          },
+          onkeydown: (e: Event) => {
+            if ((e as KeyboardEvent).key !== 'ArrowUp') return;
+            e.preventDefault();
+            r.focus();
+            r.select();
+          },
+        });
+    return { el: h('div', { class: 'pl-set' }, h('label', { class: 'pl-field' }, h('span', {}, name + unitOf(x)), r), own), r, kg: own };
+  };
+  const addSet = () => {
+    const i = sets.length;
+    const s2 = column(`Set ${i + 1}`, L?.r?.[i], L?.k?.[i], !!kgIn, hold(i));
+    sets.push(s2);
+    log.insertBefore(s2.el, drops[0]?.el ?? null);
   };
   // The planned sets, and any added: those are kept in the log's `r`, done or not.
-  for (let n = Math.max(sets, L?.r?.length ?? 0); n > 0; n--) log.append(field());
+  for (let n = Math.max(planned, L?.r?.length ?? 0); n > 0; n--) addSet();
+  // Then what the technique puts straight after the last one. A deload has none.
+  const then = ph === 'deload' ? null : afterSets(x);
+  for (let i = 0; i < Math.max(then?.n ?? 0, L?.dr?.length ?? 0); i++) {
+    const was = L?.dr?.[i];
+    const pause = then ? then.label !== 'Drop' : was?.kg == null;
+    const s2 = column(pause ? 'Rest-pause' : (then?.n ?? 1) > 1 ? `Drop ${i + 1}` : 'Drop', was?.r, was?.kg, !!kgIn && !pause, 'max');
+    drops.push(s2);
+    log.append(s2.el);
+  }
+
+  const acts = h('div', { class: 'pl-acts' });
   const more = h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-fill', 'aria-label': `Add a set to ${x.name}`, title: 'Add a set', onclick: () => resize(1) }, '+ Set');
   const less = h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-fill', 'aria-label': `Take the added set off ${x.name}`, title: 'Take the added set off', onclick: () => resize(-1) }, '− Set');
   const resize = (by: 1 | -1) => {
-    if (by > 0) more.before(field());
-    else repIns.pop()!.closest('label')!.remove();
+    if (by > 0) addSet();
+    else sets.pop()!.el.remove();
     count();
     if (less.hidden) more.focus();
     else if (more.disabled) less.focus();
     commit();
   };
   const count = () => {
-    more.disabled = repIns.length >= MAX_SETS;
-    less.hidden = repIns.length <= sets;
+    more.disabled = sets.length >= MAX_SETS;
+    less.hidden = sets.length <= planned;
   };
   count();
-  log.append(more, less);
-  const fillBtn = h(
-    'button',
-    {
-      type: 'button', class: 'pl-btn pl-btn-quiet pl-fill', 'aria-pressed': numeric ? null : String(ticked),
-      title: numeric ? 'Fill the empty fields with the target' : 'Mark the sets done: type the reps too, if you counted them',
-    },
-    '✓ As planned',
-  );
-  log.append(fillBtn);
+  const fillBtn = h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-fill', 'aria-pressed': numeric ? null : String(ticked) });
   const noteBtn = h('button', { type: 'button', class: 'pl-link' }, L?.n ? 'Note' : 'Add a note');
-  log.append(noteBtn);
-  const note = h('div', { class: 'pl-cnote', hidden: !L?.n }, h('textarea', { 'aria-label': `${x.name}: note`, rows: 2, placeholder: 'Drop set to 40 kg, seat on 4…' }, L?.n ?? ''));
+  acts.append(more, less, fillBtn, noteBtn);
+  const note = h('div', { class: 'pl-cnote', hidden: !L?.n }, h('textarea', { 'aria-label': `${x.name}: note`, rows: 2, placeholder: 'Seat on 4, grip a little wider…' }, L?.n ?? ''));
   const pr = h('p', { class: 'pl-pr', hidden: true });
+  const ahead = h('p', { class: 'pl-next', hidden: true });
+
+  /** The weight the sets are at: the one typed, else the one asked for. */
+  const working = () => (kgIn ? (typedNum(kgIn.value) ?? t.kg) : null);
+  /** The weights in grey: each set's is the working weight, each drop's is worked out from the weight before it. */
+  const hints = () => {
+    const kg = working();
+    const grey = (inp: HTMLInputElement, v: number | null) => {
+      inp.placeholder = v != null ? `${fmt(v)} kg` : 'kg';
+      // Nothing to show until a weight is known; its place is kept, so nothing moves.
+      inp.style.visibility = v == null && !inp.value ? 'hidden' : '';
+    };
+    for (const q of sets) if (q.kg) grey(q.kg, kg);
+    let from = typedNum(sets.at(-1)?.kg?.value ?? '') ?? kg;
+    for (const q of drops) {
+      if (!q.kg) continue;
+      // A pull-up with no weight on has none to drop.
+      q.el.hidden = x.k === 'bx' && !from && q.r.value.trim() === '';
+      const to = from != null ? dropTo(x, from) : null;
+      grey(q.kg, to);
+      from = typedNum(q.kg.value) ?? to;
+    }
+    warm.hidden = !kg || !/^2 warm-up/.test(x.w ?? '');
+    if (kg) warm.replaceChildren(h('b', {}, 'Warm-up'), warmUp(x, kg));
+  };
+  /** Weights the page wrote in, not the owner. */
+  const wrote = new Set<HTMLInputElement>();
+  /**
+   * Reps whose weight was left in grey were done at it: it is written in, or
+   * the log would hold reps at no weight. It goes again if the reps do.
+   */
+  const settle = () => {
+    const put = (inp: HTMLInputElement | null, done: boolean) => {
+      if (!inp) return;
+      if (done && !inp.value.trim() && typedNum(inp.placeholder) != null) {
+        inp.value = inp.placeholder;
+        wrote.add(inp);
+      } else if (!done && wrote.delete(inp)) inp.value = '';
+    };
+    put(kgIn, sets.some((q) => q.r.value.trim() !== ''));
+    for (const q of drops) put(q.kg, q.r.value.trim() !== '');
+  };
+  /** The boxes "As planned" filled, until something is typed: a second tap empties them. */
+  let filled: HTMLInputElement[] = [];
+  const edited = (inp: HTMLInputElement) => {
+    filled = [];
+    wrote.delete(inp);
+    if (inp !== kgIn && !inp.classList.contains('pl-own')) settle();
+    commit();
+  };
 
   const read = (): Entry | null => {
-    const num = (v: string, int: boolean) => {
-      const n = int ? parseInt(v, 10) : parseFloat(v.replace(',', '.'));
-      return Number.isFinite(n) && n >= 0 && n < 10000 ? n : null;
-    };
-    const r = repIns.map((inp) => num(inp.value, true));
-    const kg = kgIn ? num(kgIn.value, false) : null;
+    const r = sets.map((q) => typedNum(q.r.value, true));
+    const own = sets.map((q) => (q.kg ? typedNum(q.kg.value) : null));
+    const dr = drops.map((q) => ({ kg: q.kg ? typedNum(q.kg.value) : null, r: typedNum(q.r.value, true) }));
+    while (dr.length && dr.at(-1)!.kg == null && dr.at(-1)!.r == null) dr.pop();
+    const kg = kgIn ? typedNum(kgIn.value) : null;
     const n = $<HTMLTextAreaElement>('textarea', note)?.value.trim() ?? '';
-    if (kg == null && r.every((v) => v == null) && !n && !ticked && r.length <= sets) return null;
-    return { kg, r, ...(n ? { n } : {}), ...(ticked ? { d: true } : {}) };
+    const blank = [kg, ...r, ...own].every((v) => v == null) && !dr.length && !n && !ticked && r.length <= planned;
+    if (blank) return null;
+    return { kg, r, ...(own.some((v) => v != null) ? { k: own } : {}), ...(dr.length ? { dr } : {}), ...(n ? { n } : {}), ...(ticked ? { d: true } : {}) };
   };
   const mark = () => {
-    repIns.forEach((inp, i) => {
-      const v = parseInt(inp.value, 10);
+    hints();
+    const e = { ...(read() ?? { r: [] }), kg: working() };
+    sets.forEach((q, i) => {
+      const v = typedNum(q.r.value, true);
       const want = t.r[i];
-      inp.classList.toggle('met', Number.isFinite(v) && want != null && v >= want);
-      inp.classList.toggle('miss', i < sets && Number.isFinite(v) && x.lo != null && !k.sec && v < x.lo && ph !== 'deload');
+      const easy = lighter(e, i); // a lighter set is not held to the target
+      q.r.classList.toggle('met', v != null && want != null && v >= want && !easy);
+      q.r.classList.toggle('miss', i < planned && v != null && x.lo != null && !k.sec && v < x.lo && ph !== 'deload' && !easy);
     });
+    if (numeric) {
+      fillBtn.textContent = filled.length ? '↺ Undo' : '✓ As planned';
+      fillBtn.title = filled.length ? 'Empty the fields it filled' : 'Fill the empty fields with the target';
+    } else {
+      fillBtn.textContent = '✓ As planned';
+      fillBtn.title = 'Mark the sets done: type the reps too, if you counted them';
+    }
     // A new best, against every session of the movement before this one.
     const k2 = ctx();
     const here = history(k2, x.mv).find((p) => p.c === c && p.w === w && p.day === d && p.id === x.id);
     const before = history(k2, x.mv).filter((p) => p.c * 1000 + p.w * 10 + p.day < c * 1000 + w * 10 + d && p.m > 0);
     const best = before.length ? Math.max(...before.map((p) => p.m)) : 0;
-    const unit = metricOf(x.mv).unit;
+    const { label, unit } = metricOf(x.mv, k2);
     pr.hidden = !(here && best > 0 && here.m > best);
-    if (!pr.hidden && here) pr.textContent = `New best: ${metricOf(x.mv).label.toLowerCase()} ${fmt(here.m)} ${unit}, up from ${fmt(best)}.`;
-    el.dataset.done = String(ticked || repIns.filter((inp) => inp.value.trim() !== '').length >= sets);
+    if (!pr.hidden && here) pr.textContent = `New best: ${label.toLowerCase()} ${fmt(here.m)}${unit === 'reps' ? '' : ` ${unit}`}, up from ${fmt(best)}.`;
+    const done = ticked || sets.filter((q) => q.r.value.trim() !== '').length >= planned;
+    el.dataset.done = String(done);
+    // Every set in: what they earn next week, where that week is in the same six.
+    const nx = done && w + 1 < blockStart(w) + 6 ? dayList(w + 1, d, c).find((y) => y.id === x.id) : undefined;
+    ahead.hidden = !nx;
+    if (nx) {
+      const t2 = targetFor(k2, nx, c, w + 1);
+      ahead.replaceChildren(h('b', {}, 'Next week'), tgtText(nx, t2), ' ', h('span', { class: 'pl-why' }, `· ${t2.why}`));
+    }
   };
   const commit = () => {
     const key = sessionKey(c, w, d);
@@ -728,7 +859,6 @@ function card(x: Exercise, flag: boolean, superset?: 'A' | 'B'): HTMLElement {
     const end = $<HTMLElement>('.pl-end');
     if (end) renderEnd(end);
   };
-  kgIn?.addEventListener('input', commit);
   $<HTMLTextAreaElement>('textarea', note)?.addEventListener('input', commit);
   noteBtn.addEventListener('click', () => {
     note.hidden = !note.hidden;
@@ -738,17 +868,25 @@ function card(x: Exercise, flag: boolean, superset?: 'A' | 'B'): HTMLElement {
     if (!numeric) {
       ticked = !ticked;
       fillBtn.setAttribute('aria-pressed', String(ticked));
-      repIns.forEach((inp, i) => (inp.placeholder = hold(i)));
+      sets.forEach((q, i) => (q.r.placeholder = hold(i)));
       return commit();
     }
-    if (kgIn && !kgIn.value && t.kg != null) kgIn.value = fmt(t.kg);
-    repIns.forEach((inp, i) => {
-      if (!inp.value && t.r[i] != null) inp.value = String(t.r[i]);
-    });
+    if (filled.length) {
+      for (const inp of filled) inp.value = '';
+      filled = [];
+    } else {
+      const put = (inp: HTMLInputElement | null, v: number | null | undefined) => {
+        if (!inp || inp.value || v == null) return;
+        inp.value = fmt(v);
+        filled.push(inp);
+      };
+      put(kgIn, t.kg);
+      sets.forEach((q, i) => put(q.r, t.r[i]));
+    }
     commit();
   });
 
-  el.append(fig, top, log, note, pr);
+  el.append(fig, top, log, acts, note, pr, ahead);
   mark();
   return el;
 }
@@ -759,12 +897,7 @@ function renderEnd(end: HTMLElement): void {
   const k = ctx();
   const sx = sessOf(c, w, d);
   const ss = sessionSets(k, c, w, d);
-  let tons = 0;
-  for (const x of dayList(w, d, c)) {
-    const L = got(k, c, x, w);
-    if (!L || KINDS[x.k].bw || KINDS[x.k].sec) continue;
-    tons += (L.kg ?? 0) * (L.r ?? []).reduce<number>((a, v) => a + (v ?? 0), 0);
-  }
+  const tons = tonnage(k, c, w, d);
   const mins = sx.a && sx.b ? Math.round((sx.b - sx.a) / 60000) : 0;
   const recs = records().filter((r) => r.p.c === c && r.p.w === w && r.p.day === d).length;
   const prev = end.querySelector('textarea');
@@ -779,7 +912,7 @@ function renderEnd(end: HTMLElement): void {
       'div',
       { class: 'pl-summary' },
       h('div', {}, h('strong', {}, `${ss.done} / ${ss.planned}`), `working sets${ss.extra ? `, ${ss.extra} extra` : ''}`),
-      h('div', {}, h('strong', {}, tons ? `${Math.round(tons).toLocaleString()} kg` : '—'), 'lifted, weight × reps'),
+      h('div', {}, h('strong', {}, tons ? `${tons.toLocaleString()} kg` : '—'), 'lifted, weight × reps'),
       h('div', {}, h('strong', {}, mins ? `${Math.floor(mins / 60) ? `${Math.floor(mins / 60)} h ` : ''}${mins % 60} min` : '—'), 'first set to last'),
       h('div', {}, h('strong', {}, recs || '—'), recs === 1 ? 'new best' : 'new bests'),
     );
@@ -1225,10 +1358,11 @@ function downloadCSV(): void {
     for (const x of dayList(w, d, c)) {
       const L = sx.x?.[x.id];
       if (!L) continue;
-      (L.r ?? []).forEach((r, i) => {
-        if (r == null) return;
-        out.push([c, w, d, sx.t, x.id, x.name, i + 1, L.kg, r, i === 0 ? L.n : ''].map(q).join(','));
-      });
+      const row = (set: string | number, kg: number | null, r: number | null, n?: string) => {
+        if (r != null) out.push([c, w, d, sx.t, x.id, x.name, set, kg, r, n].map(q).join(','));
+      };
+      (L.r ?? []).forEach((r, i) => row(i + 1, kgAt(L, i), r, i === 0 ? L.n : ''));
+      (L.dr ?? []).forEach((s2, i) => row(s2.kg == null ? 'rest-pause' : `drop ${i + 1}`, s2.kg ?? kgAt(L, L.r.length - 1), s2.r));
     }
   }
   const url = URL.createObjectURL(new Blob([out.join('\n')], { type: 'text/csv' }));
@@ -1365,7 +1499,7 @@ function liftPts(mv: string): Pt[] {
     .map((p) => ({
       x: p.t ? nice(p.t) : `W${p.w}`,
       y: p.m,
-      tip: `${where(p.c, p.w, p.day)}${p.t ? ` · ${nice(p.t)}` : ''} · ${x0 ? logText(EX[p.id], { kg: p.kg, r: p.r }) : ''}`,
+      tip: `${where(p.c, p.w, p.day)}${p.t ? ` · ${nice(p.t)}` : ''} · ${x0 ? logText(EX[p.id], p.e) : ''}`,
     }));
 }
 
@@ -1385,11 +1519,11 @@ function renderProgress(): void {
       .sort((a, b) => MOVES[a].name.localeCompare(MOVES[b].name))
       .map((mv) => h('option', { value: mv, selected: mv === ui.mv }, `${MOVES[mv].name}${known.includes(mv) ? '' : ' (not logged)'}`)),
   );
-  const met = metricOf(ui.mv);
+  const met = metricOf(ui.mv, k);
   const lift = h(
     'section',
     { class: 'pl-panel' },
-    h('div', { class: 'pl-row' }, h('div', {}, h('h2', {}, 'One lift over time'), h('p', { class: 'pl-note' }, `${met.label}, from the best set of each session.`)), pick),
+    h('div', { class: 'pl-row' }, h('div', {}, h('h2', {}, 'One lift over time'), h('p', { class: 'pl-note' }, met.how)), pick),
     chart(liftPts(ui.mv), { unit: met.unit, label: met.label, best: true }),
   );
 
@@ -1406,7 +1540,7 @@ function renderProgress(): void {
         const x = dayList(ui.w, d, ui.c)[0];
         if (!x) return h('div', {}, h('h4', {}, `Day ${d}`), h('p', {}, 'No exercises on this day.'));
         const pts = liftPts(x.mv);
-        const mm = metricOf(x.mv);
+        const mm = metricOf(x.mv, k);
         return h('div', {}, h('h4', {}, x.name), h('p', {}, pts.length ? `${fmt(pts.at(-1)!.y)} ${mm.unit} now · best ${fmt(Math.max(...pts.map((p) => p.y)))}` : `Day ${d}: nothing yet`), chart(pts, { unit: mm.unit, label: mm.label, small: true, best: true }));
       }),
     ),
@@ -1440,7 +1574,7 @@ function renderProgress(): void {
   );
 
   // Tonnage, week by week.
-  const tons = Array.from({ length: WEEKS }, (_, i) => ({ x: `W${i + 1}`, y: Math.round(tonnage(k, ui.c, i + 1)), tip: `Week ${i + 1}, cycle ${ui.c}` }));
+  const tons = Array.from({ length: WEEKS }, (_, i) => ({ x: `W${i + 1}`, y: tonnage(k, ui.c, i + 1), tip: `Week ${i + 1}, cycle ${ui.c}` }));
   const tonPanel = h('section', { class: 'pl-panel' }, h('h2', {}, `Weight lifted, cycle ${ui.c}`), h('p', { class: 'pl-note' }, 'Weight × reps over every working set of the week. The deloads should dip.'), tons.some((t) => t.y) ? chart(tons, { unit: 'kg', label: 'Weight lifted', bars: true }) : h('p', { class: 'pl-empty' }, 'Nothing logged in this cycle yet.'));
 
   // The body: bodyweight and waist, each on its own scale.
@@ -1505,7 +1639,7 @@ function renderProgress(): void {
     h('h2', {}, 'Bests'),
     h('p', { class: 'pl-note' }, 'The best session of every movement so far: estimated max for weights, total reps for bodyweight, the longest hold.'),
     best.length
-      ? h('ul', { class: 'pl-prs' }, ...best.map(({ mv, top }) => h('li', {}, h('span', {}, MOVES[mv].name), h('span', {}, `${fmt(top.m)} ${metricOf(mv).unit} · ${where(top.c, top.w, top.day)}`))))
+      ? h('ul', { class: 'pl-prs' }, ...best.map(({ mv, top }) => h('li', {}, h('span', {}, MOVES[mv].name), h('span', {}, `${fmt(top.m)} ${metricOf(mv, k).unit} · ${where(top.c, top.w, top.day)}`))))
       : h('p', { class: 'pl-empty' }, 'Your bests appear here as you log.'),
   );
 
@@ -1554,12 +1688,14 @@ let last = 0;
  * How a movement is shown: its drawings from the library on a plate, a start
  * and an end in turn over the length of one rep, or a single picture; in the
  * dialog, its animation if the library has one. Where the library had nothing
- * that fit, the figure from figure.ts, and failing that the muscles it works.
- * In the dialog that last case is null: the muscle map is there already.
+ * that fit, the figure from figure.ts, and failing that the muscles it works,
+ * as where a picture cannot be had for want of a signal. In the dialog that
+ * last case is null: the muscle map is there already.
  */
 function demoFor(mv: string, big = false): Element | null {
   const m = MOVES[mv];
   const md = m?.media;
+  const muscles = () => (big || !m ? null : h('div', { class: 'pl-mapthumb', 'aria-hidden': 'true' }, targetMap(mv)));
   if (big && md?.video) {
     const v = h('video', { src: MEDIA + md.video, poster: md.poster ? MEDIA + md.poster : null, loop: true, playsinline: true, preload: 'auto', class: 'ink' });
     v.muted = true;
@@ -1567,19 +1703,23 @@ function demoFor(mv: string, big = false): Element | null {
   }
   if (md?.frames?.length) {
     const tm = timing(m);
-    return h(
+    const plate = h(
       'div',
       { class: `pl-plate${md.frames.length > 1 ? ' pl-flip' : ''}`, style: `--rep:${(tm.down + tm.pause + tm.up + tm.top).toFixed(1)}s`, 'aria-hidden': 'true' },
       // Line drawings and renders are on white: multiplied, the white takes the plate's colour.
-      ...md.frames.map((f) => h('img', { src: MEDIA + f, alt: '', loading: big ? null : 'lazy', decoding: 'async', class: f.startsWith('rd-') ? null : 'ink' })),
+      ...md.frames.map((f) => h('img', {
+        src: MEDIA + f, alt: '', loading: big ? null : 'lazy', decoding: 'async', class: f.startsWith('rd-') ? null : 'ink',
+        onerror: () => plate.replaceWith(muscles() ?? ''),
+      })),
     );
+    return plate;
   }
   if (m?.demo) {
     const svg = svgFor(mv);
     if (big) svg.classList.add('pl-fig-big');
     return svg;
   }
-  return big || !m ? null : h('div', { class: 'pl-mapthumb', 'aria-hidden': 'true' }, targetMap(mv));
+  return muscles();
 }
 
 function svgFor(mv: string): SVGSVGElement {
@@ -1702,7 +1842,7 @@ function openMove(mv: string): void {
         : 'Not in the program as it stands.',
     ),
     pts.length ? h('h3', { class: 'pl-h4' }, 'Your log') : '',
-    pts.length ? chart(pts, { unit: metricOf(mv).unit, label: metricOf(mv).label, small: true, best: true }) : '',
+    pts.length ? chart(pts, { ...metricOf(mv, ctx()), small: true, best: true }) : '',
   );
 
   playBig(false);
@@ -1865,6 +2005,53 @@ function initLifts(): void {
   r?.addEventListener('input', calc);
 }
 
+/* --------------------------------------------------------- offline ---- */
+
+/**
+ * Keeps this page and every file it loaded, for the service worker to answer
+ * with when there is no signal. Only the empty frame is in it: the program and
+ * the log are on the device already (saveCache). A file of an older version goes.
+ */
+async function keepCopy(): Promise<void> {
+  const page = '/artifacts/private/arete';
+  try {
+    await navigator.serviceWorker.register(`${page}-sw.js`, { scope: page });
+    const files = performance.getEntriesByType('resource')
+      .map((r) => new URL(r.name))
+      .filter((u) => u.origin === location.origin && u.pathname.startsWith('/_astro/'))
+      .map((u) => u.pathname);
+    const wanted = new Set([page, ...files]);
+    const copy = await caches.open('arete-page');
+    await copy.addAll([...wanted]);
+    for (const r of await copy.keys()) if (!wanted.has(new URL(r.url).pathname)) await copy.delete(r);
+  } catch {
+    /* no signal, signed out, or blocked: the last copy stays as it was */
+  }
+}
+
+/**
+ * Signs out, and takes the log and the page's copy off this device. Never with
+ * a change still to send, which would be the only copy of it, nor with the log
+ * still on its way here, which would be written back.
+ */
+async function forget(): Promise<void> {
+  await flush();
+  const no = dirty.size
+    ? 'some of your log is only on this device so far. Let it save, then try again.'
+    : !navigator.onLine || (mode !== 'live' && mode !== 'expired') ? 'signing out needs a connection.' : '';
+  const say = $<HTMLElement>('#pl-forget-say');
+  if (no && say) say.textContent = `Not done: ${no}`;
+  if (no) return;
+  $('#pl')?.remove(); // an app on a Home Screen can keep this page open behind the next
+  for (const key of [CACHE, UI_KEY, REST_KEY, 'codex-owner']) localStorage.removeItem(key);
+  try {
+    await Promise.all(['arete-page', 'arete-pictures'].map((name) => caches.delete(name)));
+    await (await navigator.serviceWorker.getRegistration('/artifacts/private/arete'))?.unregister();
+  } finally {
+    location.assign('/cdn-cgi/access/logout');
+  }
+}
+
 /* ----------------------------------------------------------- start ---- */
 
 function start(): void {
@@ -1878,8 +2065,11 @@ function start(): void {
   initDialog();
   initLibrary();
   initLifts();
+  $('#pl-forget')?.addEventListener('click', () => void forget());
   showView(location.hash.slice(1) || 'session');
   void pull();
+  // Once the page has everything it needs, its late fonts too. Not in `astro dev`, whose files change.
+  if (import.meta.env.PROD && 'serviceWorker' in navigator) addEventListener('load', () => setTimeout(() => void keepCopy(), 2000));
 }
 
 start();

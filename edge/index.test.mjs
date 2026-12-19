@@ -874,6 +874,18 @@ test('the owner can change a day of the program from a week on, within limits', 
   assert.equal((await putDoc('p:A6-c1-w1', { u, list: null })).status, 404, 'no day 6');
 });
 
+test('a set can have a weight of its own, and a drop its weight and reps', async () => {
+  const u = new Date().toISOString();
+  const put = (e) => putDoc('s:c1-w2-d2', { u, x: { 'A2-2': { kg: 10, r: [8, 8, 12], ...e } } });
+  const mine = { k: [null, null, 0], dr: [{ kg: 7.5, r: 9 }, { kg: null, r: 4 }] };
+  assert.equal((await put(mine)).status, 200);
+  const { docs } = await (await call('/artifacts/private/api/arete')).json();
+  assert.deepEqual(docs['s:c1-w2-d2'].x['A2-2'], { kg: 10, r: [8, 8, 12], ...mine });
+  for (const bad of [{ k: 10 }, { k: ['heavy'] }, { k: Array(9).fill(1) }, { dr: { kg: 1, r: 1 } }, { dr: [null] }, { dr: [9] }, { dr: [{ kg: -5, r: 9 }] }, { dr: [{ kg: 5, r: '9' }] }]) {
+    assert.equal((await put(bad)).status, 400, JSON.stringify(bad));
+  }
+});
+
 test('the two rest days can follow any training day', async () => {
   const u = new Date().toISOString();
   assert.equal((await putDoc('week', { u, rest: [1, 4] })).status, 200);

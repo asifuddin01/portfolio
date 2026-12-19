@@ -102,13 +102,18 @@ function invalid(key, doc) {
   if (typeof doc.u !== 'string' || Number.isNaN(Date.parse(doc.u))) return 'A document says when it changed, as `u`.';
   const num = (v) => v == null || (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 10000);
   const flag = (v) => v == null || typeof v === 'boolean';
+  const list = (v, ok) => Array.isArray(v) && v.length <= 8 && v.every(ok);
   if (key.startsWith('s:')) {
     if (doc.x != null && (typeof doc.x !== 'object' || Array.isArray(doc.x))) return 'A session keeps its exercises in `x`.';
     if (!flag(doc.f)) return 'Complete or not, `f` is true or false.';
     for (const [id, e] of Object.entries(doc.x ?? {})) {
       if (!/^[AB][1-5]-\d{1,2}$/.test(id)) return `No exercise is called ${id}.`;
-      if (!e || typeof e !== 'object' || !num(e.kg) || !Array.isArray(e.r) || e.r.length > 8 || !e.r.every(num) || !flag(e.d)) {
+      if (!e || typeof e !== 'object' || !num(e.kg) || !list(e.r, num) || !flag(e.d)) {
         return `${id} needs a weight and a list of reps.`;
+      }
+      // A set's own weight, by its place in `r`; and what followed the last set.
+      if ((e.k != null && !list(e.k, num)) || (e.dr != null && !list(e.dr, (s) => s && typeof s === 'object' && num(s.kg) && num(s.r)))) {
+        return `${id}: a set's own weight is a number, and a drop is a weight and reps.`;
       }
     }
   } else if (key.startsWith('p:')) {

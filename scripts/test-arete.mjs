@@ -15,8 +15,8 @@ import path from 'node:path';
 import { EX, VERSIONS, KINDS, sessionKey, loadProgram, applyEdits, dayList, editKey } from '../src/lib/arete/program.ts';
 import { MOVES, groupsOf } from '../src/lib/arete/moves.ts';
 import {
-  plan, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, e1rm, bestBefore, sessionSets, daysDone, logged, cell,
-  weekOrder, weekWords,
+  plan, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, metricOf, e1rm, bestBefore, sessionSets, daysDone, logged, cell,
+  logText, tonnage, afterSets, dropTo, warmUp, weekOrder, weekWords,
 } from '../src/lib/arete/engine.ts';
 
 let passed = 0;
@@ -84,15 +84,15 @@ loadProgram({
 });
 
 const LIFTS = { bench: { e: 100 }, squat: { e: 150 }, deadlift: { e: 200 }, dbpress: { e: 40 }, curl: { e: 50 } };
-/** A log: { 'A3-1': { 1: [60, [8, 7, 6]], ... } } for cycle 1, or with `c` for another cycle. */
+/** A log: { 'A3-1': { 1: [60, [8, 7, 6]], ... } } for cycle 1, or with `c` for another cycle; a whole entry where the weight changes. */
 function ctxOf(entries, c = 1, extra = {}) {
   const docs = { ...extra };
   for (const [id, weeks] of Object.entries(entries)) {
     const x = EX[id];
-    for (const [w, [kg, r]] of Object.entries(weeks)) {
+    for (const [w, e] of Object.entries(weeks)) {
       const key = sessionKey(c, +w, x.day);
       docs[key] ??= { x: {} };
-      docs[key].x[id] = { kg, r };
+      docs[key].x[id] = Array.isArray(e) ? { kg: e[0], r: e[1] } : e;
     }
   }
   return { docs, lifts: LIFTS };
@@ -208,6 +208,83 @@ check('sets added to an exercise count as work done, never against its target', 
   assert.deepEqual(sessionSets(ticked, 1, 2, 2), { done: 3, planned: 5, extra: 1 });
   assert.equal(logged({ kg: null, r: [null, null, null, null] }), false, 'a set only added is nothing logged');
   assert.equal(logged({ kg: null, r: [null, null, null, 4] }), true);
+});
+
+check('a set at its own weight: a lighter one sets no target, a heavier one counts', () => {
+  const after = (id, e) => targetFor(ctxOf({ [id]: { 2: e } }), EX[id], 1, 3);
+  // Pull-ups that end on bodyweight: the two sets with weight on reached 10, so add weight.
+  const pull = after('A2-2', { kg: 10, r: [10, 10, 7], k: [null, null, 0] });
+  assert.deepEqual([pull.kg, pull.r], [12.5, [6, 6, 6]]);
+  assert.match(pull.why, /^Every full-weight set hit 10: add 2.5 kg/);
+  // Its reps are not asked for again at the full weight either.
+  assert.deepEqual(after('A2-2', { kg: 10, r: [8, 7, 15], k: [null, null, 0] }).r, [9, 8, 6]);
+  // Two sets of three lighter: the weight was not held, so it stays.
+  const two = after('A3-1', { kg: 60, r: [8, 8, 8], k: [null, 55, 55] });
+  assert.deepEqual([two.kg, two.r], [60, [8, 6, 6]]);
+  assert.match(two.why, /^Every set at this weight/);
+  assert.equal(after('A3-1', { kg: 60, r: [8, 8, 8], k: [55, 55, 55] }).kg, 60, 'no set at the weight');
+  assert.equal(after('A3-1', { kg: 60, r: [8, 8, 8], k: [null, 62.5, 65] }).kg, 62.5);
+  // The weight left blank is the one asked for, and lighter is lighter than that.
+  const blank = ctxOf({ 'A3-1': { 2: [60, [8, 8, 7]], 3: { kg: null, r: [8, 8, 8], k: [null, 50, 50] } } });
+  assert.equal(targetFor(blank, EX['A3-1'], 1, 4).kg, 60);
+  // And it starts the next cycle the same way.
+  const next = ctxOf({ 'A2-2': { 5: { kg: 10, r: [10, 10, 4], k: [null, null, 0] } } });
+  assert.equal(targetFor(next, EX['A2-2'], 2, 1).kg, 12.5);
+});
+
+check('records read the sets at the working weight or over it', () => {
+  const best = (id, e, extra) => history(ctxOf({ [id]: { 2: e } }, 1, extra), EX[id].mv)[0].m;
+  const one = (kg, r) => Math.round(e1rm(kg, r) * 10) / 10;
+  const bw = { 'b:2026-01-01': { bw: 75 } };
+  assert.equal(metricOf('pull-up', ctxOf({}, 1, bw)).unit, 'kg');
+  assert.equal(metricOf('pull-up', ctxOf({})).unit, 'reps', 'with no bodyweight a pull-up has no max to show');
+  assert.equal(best('A2-2', { kg: 10, r: [8, 8, 12], k: [null, null, 0] }, bw), one(85, 8));
+  assert.equal(best('A3-1', { kg: 60, r: [5, 5, 15], k: [null, null, 50] }), one(60, 5));
+  assert.equal(best('A3-1', { kg: 60, r: [5, 5, 4], k: [null, null, 70] }), one(70, 4));
+  assert.equal(best('A3-1', { kg: 60, r: [8, 8, 8], dr: [{ kg: 45, r: 30 }] }), one(60, 8), 'a drop sets none');
+  assert.equal(best('A3-1', [80, [0, null, null]]), 0, 'nor does a set with no rep in it');
+  assert.equal(best('A2-2', [20, [null, null, null]], bw), 0, 'nor a weight alone');
+});
+
+check('the weight lifted counts every set at its own weight, the drops and the rest-pause with them', () => {
+  const ctx = ctxOf({
+    'A3-1': { 2: { kg: 60, r: [8, 8, 10], k: [null, null, 50], dr: [{ kg: 42.5, r: 9 }] } },
+    'A1-3': { 2: { kg: 40, r: [12, 11, 10], k: [null, null, 35], dr: [{ kg: null, r: 6 }] } },
+  });
+  assert.equal(tonnage(ctx, 1, 2, 3), Math.round(60 * 16 + 50 * 10 + 42.5 * 9));
+  assert.equal(tonnage(ctx, 1, 2, 1), 40 * 23 + 35 * 10 + 35 * 6, 'a rest-pause is at its last set\'s weight');
+  assert.equal(tonnage(ctx, 1, 2), tonnage(ctx, 1, 2, 1) + tonnage(ctx, 1, 2, 3));
+  assert.deepEqual(sessionSets(ctx, 1, 2, 3), { done: 3, planned: 3, extra: 0 }, 'a drop is part of its set');
+});
+
+check('a log reads back with each weight and what followed the last set', () => {
+  const [press, pull] = [EX['A3-1'], EX['A2-2']];
+  const said = (x, e) => [logText(x, e), cell(x, e)];
+  assert.deepEqual(said(press, { kg: 60, r: [8, 8, 8] }), ['60 kg × 8 · 8 · 8', '60 × 8/8/8']);
+  assert.deepEqual(said(pull, { kg: 10, r: [8, 8, 12], k: [null, null, 0] }), ['+10 kg × 8 · 8, bodyweight × 12', '+10 × 8/8, BW × 12']);
+  assert.deepEqual(said(press, { kg: 60, r: [8, 8, 8], dr: [{ kg: 42.5, r: 9 }, { kg: 30, r: null }] }), ['60 kg × 8 · 8 · 8, drop to 42.5 kg × 9', '60 × 8/8/8, ↓ 42.5 × 9']);
+  assert.deepEqual(said(press, { kg: 60, r: [8, 8, 8], dr: [{ kg: null, r: 7 }] }), ['60 kg × 8 · 8 · 8, rest-pause + 7', '60 × 8/8/8, +7']);
+  assert.deepEqual(said(press, { kg: 60, r: [8, null, 6], k: [null, null, 55] }), ['60 kg × 8, 55 kg × 6', '60 × 8/–, 55 × 6']);
+  assert.equal(logged({ kg: null, r: [null, null, null], k: [null, null, 50] }), false, 'a weight set out for a set is no work yet');
+  assert.equal(logged({ kg: null, r: [null, null, null], dr: [{ kg: 30, r: 9 }] }), true);
+});
+
+check('the technique says what follows the last set, and the weights are worked out', () => {
+  const x = (t, k = 'mc') => ({ ...EX['A1-3'], k, t });
+  assert.deepEqual(afterSets(x('finish on a drop set')), { label: 'Drop', n: 1 });
+  assert.deepEqual(afterSets(x('finish on a double drop')), { label: 'Drop', n: 2 });
+  assert.deepEqual(afterSets(x('Slow reps, then run the rack')), { label: 'Drop', n: 3 });
+  assert.deepEqual(afterSets(x('one rest-pause to end')), { label: 'Rest-pause', n: 1 });
+  for (const t of ['Slow on the way down', 'half reps to end', '']) assert.equal(afterSets(x(t)), null);
+  assert.equal(dropTo(x('finish on a drop set'), 60), 42.5);
+  assert.equal(dropTo(x('finish on a drop set', 'm5'), 100), 75);
+  assert.equal(dropTo(x('run the rack to end', 'ds'), 8), 7);
+  assert.equal(dropTo(x('drop the weight and carry on', 'bx'), 10), 0);
+  for (let kg = 20; kg <= 200; kg += 2.5) {
+    const cut = 1 - dropTo(x('finish on a drop set'), kg) / kg;
+    assert.ok(cut >= 0.2 && cut <= 0.35, `${kg} kg drops by ${Math.round(cut * 100)}%`);
+  }
+  assert.equal(warmUp(EX['A1-1'], 60), '30 kg × 8, then 45 kg × 4');
 });
 
 check('a rest day can follow any training day, two of them in a row', () => {

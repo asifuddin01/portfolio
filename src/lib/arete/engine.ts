@@ -20,6 +20,10 @@ import { GROUPS, groupsOf } from './moves.ts';
 export interface Entry {
   kg: number | null;
   r: (number | null)[];
+  /** The weight of each set done at one of its own, by its place in `r`; null where it was `kg`. */
+  k?: (number | null)[];
+  /** What followed the last set with no rest: each drop at its weight, or a rest-pause at the set's own (null). */
+  dr?: { kg: number | null; r: number | null }[];
   /** A note for this exercise in this session. */
   n?: string;
   /** Every set done as planned: a set left blank was done, its count not typed. */
@@ -79,17 +83,29 @@ export function session(ctx: Ctx, key: string): Session | null {
   return s && typeof s === 'object' ? (s as Session) : null;
 }
 
+const typed = (r: readonly (number | null)[]): number => r.filter((v) => v != null).length;
+
+/** Whether an entry holds any work. A set added and still empty is nothing yet, and neither is a note alone. */
+const worked = (L: Entry | null | undefined): boolean =>
+  !!L && (L.kg != null || !!L.d || typed(L.r ?? []) > 0 || typed((L.dr ?? []).map((s) => s.r)) > 0);
+/** Whether an entry holds anything, a note included. */
+export const logged = (L: Entry | null | undefined): boolean => worked(L) || !!L?.n;
+
 /** The exercise as logged that week, or null when nothing was typed. */
 export function got(ctx: Ctx, c: number, x: Exercise, w: number): Entry | null {
   const L = session(ctx, sessionKey(c, w, x.day))?.x?.[x.id];
-  return L && (L.kg != null || L.d || (L.r ?? []).some((v) => v != null)) ? L : null;
+  return L && worked(L) ? L : null;
 }
 
-const typed = (r: readonly (number | null)[]): number => r.filter((v) => v != null).length;
-
-/** Whether an entry holds anything. A set added and still empty is nothing yet. */
-export const logged = (L: Entry | null | undefined): boolean =>
-  !!L && (L.kg != null || !!L.d || !!L.n || typed(L.r ?? []) > 0);
+/** What is read of a set: its reps, the working weight, and its own weight where it had one. */
+type Sets = Pick<Entry, 'kg' | 'r' | 'k'>;
+/** A set's weight: its own, else the working weight. */
+export const kgAt = (L: Sets, i: number): number | null => L.k?.[i] ?? L.kg;
+/**
+ * A set lighter than the working weight is work done, so it counts in the
+ * weight lifted. It says nothing of strength: it sets no record, and no target.
+ */
+export const lighter = (L: Sets, i: number): boolean => L.kg != null && kgAt(L, i)! < L.kg;
 
 /** Sets done: the `n` planned, all of them where marked done as planned, and any the owner added after them. */
 const setsDone = (L: Entry | null, n: number): number => {
@@ -119,7 +135,7 @@ function first(ctx: Ctx, x: Exercise, c: number, w0: number): Target {
     for (let w = w0 + 4; w >= w0; w--) {
       const L = got(ctx, c - 1, x, w);
       if (L) {
-        const s = next(x, { kg: L.kg, r: L.r ?? [] });
+        const s = next(x, L);
         s.why = `Beat cycle ${c - 1}: ${lower(s.why)}`;
         return s;
       }
@@ -139,11 +155,16 @@ function first(ctx: Ctx, x: Exercise, c: number, w0: number): Target {
   return { kg: null, r: fill(x.s, x.lo), why: `Find a weight for ${x.lo} reps with 2 left in the tank, then log it` };
 }
 
-export function next(x: Exercise, b: { kg: number | null; r: (number | null)[]; proj?: boolean }): Target {
+export function next(x: Exercise, b: Sets & { proj?: boolean }): Target {
   const k = KINDS[x.k];
   const n = x.s;
-  const r = Array.from({ length: n }, (_, i) => (b.r && b.r[i] != null ? b.r[i] : null));
+  const all = Array.from({ length: n }, (_, i) => b.r?.[i] ?? null);
+  const r = all.map((v, i) => (lighter(b, i) ? null : v));
   const hit = r.filter((v): v is number => v != null);
+  // One lighter set is left out, as where the program ends on one: the others
+  // decide. With more of them, the weight holds until they are done at it.
+  const light = typed(all) - hit.length;
+  const full = Math.max(1, n - Math.min(1, light));
   if (k.bw) {
     return {
       kg: null,
@@ -159,20 +180,22 @@ export function next(x: Exercise, b: { kg: number | null; r: (number | null)[]; 
       why: top ? `Keep the ${x.hi}-second holds` : 'Add 5 seconds to each hold',
     };
   }
-  if (hit.length === n && hit.every((v) => v >= x.hi!)) {
+  if (hit.length === full && hit.every((v) => v >= x.hi!)) {
     if (b.kg == null && b.proj) return { kg: null, r: fill(n, x.hi), why: 'Log your weight to get a target here' };
     if (b.kg == null) return { kg: null, r: fill(n, x.lo), why: `Every set hit ${x.hi}: go heavier and back to ${x.lo}` };
     return {
       kg: +(b.kg + k.inc).toFixed(2),
       r: fill(n, x.lo),
-      why: `Every set hit ${x.hi}${unitOf(x)}: add ${fmt(k.inc)} kg, back to ${x.lo}`,
+      why: `Every ${light ? 'full-weight ' : ''}set hit ${x.hi}${unitOf(x)}: add ${fmt(k.inc)} kg, back to ${x.lo}`,
     };
   }
   if (hit.some((v) => v < x.lo!)) return { kg: b.kg, r: fill(n, x.lo), why: `Same weight until every set reaches ${x.lo}` };
   return {
     kg: b.kg,
     r: r.map((v) => (v == null ? x.lo : Math.min(x.hi!, v + 1))),
-    why: x.lo === x.hi ? 'Same weight, finish every set' : 'Same weight, 1 more rep a set',
+    why: light > 1
+      ? 'Every set at this weight before adding more'
+      : x.lo === x.hi ? 'Same weight, finish every set' : 'Same weight, 1 more rep a set',
   };
 }
 
@@ -190,18 +213,49 @@ function deload(x: Exercise, b: { kg: number | null }): Target {
 /** The six weeks of a block for one exercise. */
 export function plan(ctx: Ctx, x: Exercise, c: number, w0: number): Target[] {
   const out: Target[] = [];
-  let b: (Target & { proj?: boolean }) | { kg: number | null; r: (number | null)[] } = { kg: null, r: [] };
+  let b: Sets & { proj?: boolean } = { kg: null, r: [] };
   for (let i = 0; i < 6; i++) {
     const s: Target = i === 0 ? first(ctx, x, c, w0) : i === 5 ? deload(x, b) : next(x, b);
     out.push(s);
     const L = got(ctx, c, x, w0 + i);
-    b = L ? { kg: L.kg != null ? L.kg : s.kg, r: L.r ?? [] } : { ...s, proj: true };
+    b = L ? { ...L, kg: L.kg ?? s.kg } : { ...s, proj: true };
   }
   return out;
 }
 
 export const targetFor = (ctx: Ctx, x: Exercise, c: number, w: number): Target =>
   plan(ctx, x, c, blockStart(w))[w - blockStart(w)];
+
+/* ------------------------------------------------- around the sets --- */
+
+/** To the nearest step a weight goes up in, never under one step. */
+const nearest = (kg: number, step: number): number => Math.max(step, Math.round(kg / step) * step);
+
+/**
+ * What the technique column puts straight after the last set, with no rest: a
+ * drop set is one drop, a double drop two, running the rack three. A rest-pause
+ * is one box for all its reps. Null for any other technique.
+ */
+export function afterSets(x: Exercise): { label: string; n: number } | null {
+  if (KINDS[x.k].sec) return null;
+  if (/rest-pause/i.test(x.t)) return { label: 'Rest-pause', n: 1 };
+  const n = /run the rack/i.test(x.t) ? 3 : /double drop/i.test(x.t) ? 2 : /drop set|drop the weight/i.test(x.t) ? 1 : 0;
+  return n ? { label: 'Drop', n } : null;
+}
+
+/**
+ * The weight to drop to: 25–30% less, at the nearest step. Running the rack it
+ * is the next pair down, and added weight comes off altogether.
+ */
+export function dropTo(x: Exercise, kg: number): number {
+  if (x.k === 'bx') return 0;
+  const step = KINDS[x.k].rnd;
+  return /run the rack/i.test(x.t) ? Math.max(step, kg - step) : nearest(kg * 0.725, step);
+}
+
+/** The two warm-up sets before a day's first lift: half the weight for 8, then three quarters for 4. */
+export const warmUp = (x: Exercise, kg: number): string =>
+  ([[0.5, 8], [0.75, 4]] as const).map(([part, reps]) => `${fmt(nearest(kg * part, KINDS[x.k].rnd))} kg × ${reps}`).join(', then ');
 
 /* -------------------------------------------------------------- text --- */
 
@@ -219,13 +273,27 @@ export function tgtText(x: Exercise, s: Target): string {
   return kg + (rs ? ` × ${rs}` : '');
 }
 
+/** The first `n` sets, those in a row at one weight together. A set left out stays with the sets before it. */
+function runs(L: Sets, n = L.r?.length ?? 0): { kg: number | null; r: (number | null)[] }[] {
+  const out: { kg: number | null; r: (number | null)[] }[] = [];
+  (L.r ?? []).slice(0, n).forEach((v, i) => {
+    const last = out[out.length - 1];
+    if (last && (v == null || kgAt(L, i) === last.kg)) last.r.push(v);
+    else out.push({ kg: v == null ? L.kg : kgAt(L, i), r: [v] });
+  });
+  return out;
+}
+
 export function logText(x: Exercise, L: Entry): string {
   const k = KINDS[x.k];
-  const r = (L.r ?? []).filter((v) => v != null);
-  const kg = k.bw || k.sec || L.kg == null
-    ? ''
-    : x.k === 'bx' ? (L.kg ? `+${fmt(L.kg)} kg × ` : 'bodyweight × ') : `${fmt(L.kg)} kg × `;
-  return kg + (r.length ? r.join(' · ') + unitOf(x) : L.d ? 'done, reps not counted' : 'no reps logged');
+  const at = (kg: number | null) =>
+    k.bw || k.sec || kg == null ? '' : x.k === 'bx' ? (kg ? `+${fmt(kg)} kg × ` : 'bodyweight × ') : `${fmt(kg)} kg × `;
+  const done = { ...L, k: L.k?.filter((_, i) => L.r[i] != null), r: (L.r ?? []).filter((v) => v != null) };
+  const out = runs(done).map((s) => at(s.kg) + s.r.join(' · ') + unitOf(x));
+  if (!out.length) out.push(at(L.kg) + (L.d ? 'done, reps not counted' : 'no reps logged'));
+  const then = (afterSets(x)?.label ?? 'Rest-pause').toLowerCase();
+  for (const s of L.dr ?? []) if (s.r != null) out.push(s.kg == null ? `${then} + ${s.r}` : `drop to ${at(s.kg)}${s.r}`);
+  return out.join(', ');
 }
 
 /** A block-table cell: what was logged, or the target in its place. */
@@ -234,11 +302,14 @@ export function cell(x: Exercise, e: Entry | Target, sug = false): string {
   const t = e as Target;
   const all = e.r ?? [];
   // A target's own sets; or every set logged, the added ones too, and a planned one left out as a dash.
-  const r = all.slice(0, sug ? t.n || x.s : Math.max(x.s, all.findLastIndex((v) => v != null) + 1));
-  const rs = r.every((v) => v == null) ? (sug && k.bw ? 'max' : '') : r.map((v) => (v == null ? '–' : v)).join('/');
-  const kg = k.bw || k.sec ? '' : e.kg == null ? (sug ? '?' : '') : x.k === 'bx' ? (e.kg ? `+${fmt(e.kg)}` : 'BW') : fmt(e.kg);
-  const out = (kg && rs ? `${kg} × ${rs}` : kg || rs) + (k.sec && rs ? ' s' : '');
-  return (sug && t.n ? 'deload ' : '') + (out || (!sug && (e as Entry).d ? '✓' : '–'));
+  const n = sug ? t.n || x.s : Math.max(x.s, all.findLastIndex((v) => v != null) + 1);
+  const at = (kg: number | null) => (k.bw || k.sec ? '' : kg == null ? (sug ? '?' : '') : x.k === 'bx' ? (kg ? `+${fmt(kg)}` : 'BW') : fmt(kg));
+  const sets = all.slice(0, n).every((v) => v == null)
+    ? [[at(e.kg), sug && k.bw ? 'max' : '']]
+    : runs(e, n).map((s) => [at(s.kg), s.r.map((v) => v ?? '–').join('/') + (k.sec ? ' s' : '')]);
+  const out = sets.map((s) => s.filter(Boolean).join(' × ')).filter(Boolean);
+  for (const s of (sug ? null : (e as Entry).dr) ?? []) if (s.r != null) out.push(s.kg == null ? `+${s.r}` : `↓ ${at(s.kg)} × ${s.r}`);
+  return (sug && t.n ? 'deload ' : '') + (out.join(', ') || (!sug && (e as Entry).d ? '✓' : '–'));
 }
 
 export function lastLog(ctx: Ctx, x: Exercise, c: number, w: number): string {
@@ -279,21 +350,23 @@ export interface Point {
   id: string;
   /** The day trained. */
   t?: string;
-  kg: number | null;
-  r: number[];
+  e: Entry;
   /** What the chart plots: an estimated max, total reps, or the longest hold. */
   m: number;
-  /** Weight times reps, summed. */
-  vol: number;
 }
-/** What a movement's progress is measured in. */
-export function metricOf(mv: string): { label: string; unit: string } {
+/** What a movement's progress is measured in: the same choice `history` makes. */
+export function metricOf(mv: string, ctx: Ctx): { label: string; unit: string; how: string } {
   const x = Object.values(EX).find((e) => e.mv === mv);
   const k = x ? KINDS[x.k] : KINDS.mc;
-  if (k.sec) return { label: 'Longest hold', unit: 's' };
-  if (k.bw) return { label: 'Total reps', unit: 'reps' };
-  if (x?.k === 'st') return { label: 'Weight per dumbbell', unit: 'kg' };
-  return { label: x?.k === 'bx' ? 'Estimated max, bodyweight included' : 'Estimated one-rep max', unit: 'kg' };
+  const is = (label: string, unit: string, how = `${label}, from the best set of each session.`) => ({ label, unit, how });
+  if (k.sec) return is('Longest hold', 's', 'The longest hold of each session.');
+  const total = 'Total reps of each session.';
+  if (k.bw) return is('Total reps', 'reps', total);
+  if (x?.k === 'st') return is('Weight per dumbbell', 'kg');
+  if (x?.k !== 'bx') return is('Estimated one-rep max', 'kg');
+  return bodyweightAt(ctx, undefined) == null
+    ? is('Total reps', 'reps', `${total} Log your bodyweight below and it becomes an estimated max.`)
+    : is('Estimated max, bodyweight included', 'kg');
 }
 
 /** Every logged session of a movement, across both versions and every cycle, in order. */
@@ -306,24 +379,23 @@ export function history(ctx: Ctx, mv: string): Point[] {
     for (const x of dayList(+m[2], +m[3], +m[1])) {
       if (x.mv !== mv) continue;
       const L = s.x?.[x.id];
-      const r = (L?.r ?? []).filter((v): v is number => v != null);
-      if (!L || (!r.length && L.kg == null)) continue;
+      if (!L || (L.kg == null && !typed(L.r ?? []))) continue;
       const k = KINDS[x.k];
+      // The sets that measure strength: done, and not lighter than the working weight.
+      const sets = (L.r ?? []).flatMap((r, i) => (r && !lighter(L, i) ? [{ r, kg: kgAt(L, i), i }] : []));
       // Total reps count the planned sets only: a set added one week is not a
       // gain in strength, nor is leaving it out the next a loss.
-      const total = () => (L.r ?? []).slice(0, x.s).reduce<number>((a, b) => a + (b ?? 0), 0);
+      const total = () => sets.reduce((a, b) => a + (b.i < x.s ? b.r : 0), 0);
+      const top = (of: (b: { r: number; kg: number | null }) => number) => Math.max(0, ...sets.map(of));
       let metric: number;
-      if (k.sec) metric = r.length ? Math.max(...r) : 0;
+      if (k.sec) metric = top((b) => b.r);
       else if (k.bw) metric = total();
-      else if (x.k === 'st') metric = L.kg ?? 0;
+      else if (x.k === 'st') metric = Math.max(L.kg ?? 0, top((b) => b.kg ?? 0));
       else if (x.k === 'bx') {
         const bw = bodyweightAt(ctx, s.t);
-        metric = bw == null ? total() : e1rm(bw + (L.kg ?? 0), r.length ? Math.max(...r) : 0);
-      } else metric = L.kg != null && r.length ? e1rm(L.kg, Math.max(...r)) : 0;
-      out.push({
-        c: +m[1], w: +m[2], day: x.day, id: x.id, t: s.t, kg: L.kg, r, m: Math.round(metric * 10) / 10,
-        vol: (L.kg ?? 0) * r.reduce((a, b) => a + b, 0),
-      });
+        metric = bw == null ? total() : top((b) => e1rm(bw + (b.kg ?? 0), b.r));
+      } else metric = top((b) => (b.kg == null ? 0 : e1rm(b.kg, b.r)));
+      out.push({ c: +m[1], w: +m[2], day: x.day, id: x.id, t: s.t, e: L, m: Math.round(metric * 10) / 10 });
     }
   }
   return out.sort((a, b) => a.c - b.c || a.w - b.w || a.day - b.day);
@@ -364,14 +436,15 @@ export function plannedVolume(w: number, c: number): Record<string, number> {
   return out;
 }
 
-/** Weight moved in a week: kilograms times reps, weighted lifts only. */
-export function tonnage(ctx: Ctx, c: number, w: number): number {
+/** Weight moved in a week, or on one day of it: kilograms times reps, every set at its own weight and the drops with them. */
+export function tonnage(ctx: Ctx, c: number, w: number, day?: number): number {
   let t = 0;
-  for (let d = 1; d <= 5; d++) {
+  for (const d of day ? [day] : [1, 2, 3, 4, 5]) {
     for (const x of dayList(w, d, c)) {
       const L = got(ctx, c, x, w);
-      if (!L || !L.kg || KINDS[x.k].bw || KINDS[x.k].sec) continue;
-      t += L.kg * (L.r ?? []).reduce<number>((a, b) => a + (b ?? 0), 0);
+      if (!L || KINDS[x.k].bw || KINDS[x.k].sec) continue;
+      (L.r ?? []).forEach((r, i) => (t += (kgAt(L, i) ?? 0) * (r ?? 0)));
+      for (const s of L.dr ?? []) t += (s.kg ?? kgAt(L, L.r.length - 1) ?? 0) * (s.r ?? 0);
     }
   }
   return Math.round(t);
@@ -437,8 +510,7 @@ export function nextUp(ctx: Ctx): { c: number; w: number; d: number } {
     const m = /^s:c(\d+)-w(\d+)-d(\d)$/.exec(key);
     if (!m) continue;
     const s = raw as Session;
-    const any = s.f || Object.values(s.x ?? {}).some((L) => L && (L.kg != null || L.d || (L.r ?? []).some((v) => v != null)));
-    if (!any) continue;
+    if (!s.f && !Object.values(s.x ?? {}).some(worked)) continue;
     const t: [number, number, number] = [+m[1], +m[2], +m[3]];
     if (!best || order(...t) > order(...best)) best = t;
   }
