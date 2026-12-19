@@ -282,14 +282,10 @@ const pad = (x: number) => String(x).padStart(2, '0');
     color: var(--brass-text);
   }
   /* The text keeps the reading measure; a table may use the page's width, and
-     its numbers stay on one line. On a phone a table scrolls inside itself. */
+     its numbers stay on one line. */
   .pj-prose { max-width: 60rem; }
-  .pj-prose > :global(:not(table)) { max-width: var(--measure); }
-  .pj-prose > :global(table) { margin-block: 1.4em; }
-  .pj-prose > :global(table td:not(:first-child)) { white-space: nowrap; }
-  @media (max-width: 640px) {
-    .pj-prose > :global(table) { display: block; overflow-x: auto; }
-  }
+  .pj-prose > :global(:not(.scroll-x)) { max-width: var(--measure); }
+  .pj-prose > :global(.scroll-x td:not(:first-child)) { white-space: nowrap; }
   .pj-prose > :global(:first-child), .pj-col > :global(:first-child) { margin-top: 0; }
   .pj-prose > :global(:last-child), .pj-col > :global(:last-child) { margin-bottom: 0; }
 
@@ -399,18 +395,12 @@ const pad = (x: number) => String(x).padStart(2, '0');
   /* Short sections read better with a little more air than the textbook. */
   .pj-body :global(h2) { margin-top: 2.2em; }
   .pj-body :global(h2:first-child) { margin-top: 0; }
-  .pj-body :global(table) { margin-block: 1.4em; }
   .pj-body :global(video) {
     display: block;
     width: 100%;
     height: auto;
     background: var(--paper-raised);
     border: var(--rule) solid color-mix(in srgb, var(--brass) 60%, transparent);
-  }
-  /* A wide results table scrolls inside itself on a phone instead of
-     widening the page. */
-  @media (max-width: 640px) {
-    .pj-body :global(table) { display: block; overflow-x: auto; }
   }
   .pj-body { margin-bottom: 3rem; }
 

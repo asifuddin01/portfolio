@@ -806,6 +806,7 @@ html.br-is-open body { overflow: hidden; }
 .br :is([data-book-skip], .book-head) { display: none !important; }
 .br-flow * { content-visibility: visible !important; }
 .br-flow :is(figure, table, pre, blockquote, .katex-display, .art, .fig-draw, li, dl > div) { break-inside: avoid; }
+.br-flow .scroll-x:has(> table) { overflow: visible; } /* a scroll box cannot run on to the next page */
 .br-flow :is(h1, h2, h3, h4, .book-head) { break-after: avoid; }
 .br .br-flow img {
   /* Components size their pictures to the full width; on a page that would

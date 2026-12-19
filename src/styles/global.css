@@ -227,6 +227,7 @@ hr { border: 0; border-top: var(--rule) solid var(--brass); opacity: 0.6; margin
   max-width: var(--measure);
   font-size: var(--body-size);
   line-height: var(--body-leading);
+  overflow-wrap: break-word; /* a bare web address is one word, longer than a phone is wide */
 }
 .prose > * + * { margin-top: 1.2em; }
 .prose h2 {

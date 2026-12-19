@@ -135,8 +135,10 @@ export interface SectionView {
   chart?: ChartSpec;
 }
 
+/** A table gets the box rehypeProseDefaults (astro.config.mjs) gives it elsewhere: wide ones scroll in it on a phone. */
 const html = (tokens: Token[], links: TokensList['links']) =>
-  marked.parser(Object.assign([...tokens], { links }) as TokensList) as string;
+  (marked.parser(Object.assign([...tokens], { links }) as TokensList) as string)
+    .replace(/<table>[\s\S]*?<\/table>/g, '<div class="scroll-x">$&</div>');
 
 /** "**Learn:** a syllabus…" → { title: "Learn", body: "a syllabus…" } */
 function itemsOf(list: Tokens.List): Item[] {

@@ -22,13 +22,40 @@ import { areteDev } from './scripts/arete.mjs';
  */
 
 /**
- * Two fixes for prose written in /admin.
+ * Money is not a formula.
+ *
+ * remark-math takes whatever stands between two dollar signs for one, so
+ * "$20M a month … above $50M" lost its spaces and printed twice. Pandoc's rule
+ * settles it: a closing sign with a digit right after it opens the next amount.
+ * An amount and then a real formula in one paragraph still need \$ for the
+ * money; outside Elementa, scripts/audit.mjs stops a build that misses it.
+ *
+ * @this {{ data: () => Record<string, any> }}
+ */
+function remarkMoney() {
+  for (const { text } of this.data().micromarkExtensions) {
+    const math = text?.[36]; // keyed by character, and 36 is "$"
+    if (!math) continue;
+    const { tokenize } = math;
+    /** @type {(this: any, effects: any, ok: Function, nok: Function) => any} */
+    math.tokenize = function (effects, ok, nok) {
+      /** @param {number} next */
+      const closed = (next) => (next >= 48 && next <= 57 ? nok : ok)(next);
+      return tokenize.call(this, effects, closed, nok);
+    };
+  }
+}
+
+/**
+ * Three fixes for prose written in /admin.
  *
  * 1. Images are plain markdown there, so they miss the loading hints
  *    astro:assets adds to component images.
  * 2. Every route already renders its own <h1> from the entry title. Typing
  *    "# Something" in the body is a natural thing to do and would put a
  *    second <h1> on the page, so body headings are demoted one level.
+ * 3. A table typed there had nothing to scroll in, so a wide one ran past the
+ *    edge of a phone.
  */
 function rehypeProseDefaults() {
   /**
@@ -53,7 +80,11 @@ function rehypeProseDefaults() {
         }
         if (node.tagName && /^h[1-6]$/.test(node.tagName)) headings.push(node);
       }
-      for (const child of node.children ?? []) collect(child);
+      if (!node.children) return;
+      node.children.forEach(collect);
+      node.children = node.children.map((child) => (child.tagName === 'table'
+        ? { type: 'element', tagName: 'div', properties: { className: ['scroll-x'] }, children: [child] }
+        : child));
     };
     collect(tree);
 
@@ -113,7 +144,7 @@ export default defineConfig({
     // shift. `strict: 'error'` means a malformed formula stops the build
     // instead of shipping as red text nobody notices (spec §5.8).
     processor: unified({
-      remarkPlugins: [remarkMath],
+      remarkPlugins: [remarkMath, remarkMoney],
       rehypePlugins: [
         rehypeProseDefaults,
         [rehypeKatex, { macros: KATEX_MACROS, strict: 'error' }],

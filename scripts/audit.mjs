@@ -116,6 +116,17 @@ for await (const file of walk('dist')) {
   for (const m of html.matchAll(/\{(papers|passages|tests|localscholar\.tests)\}/g)) {
     problems.push(`${page}  unresolved fact token: ${m[0]}`);
   }
+
+  /**
+   * A formula outside Elementa, the only part that loads KaTeX's stylesheet.
+   * Two dollar amounts in one paragraph are how it happens (remarkMoney in
+   * astro.config.mjs): the words between them run together and print twice.
+   */
+  if (!page.startsWith('/elementa')) {
+    for (const m of html.matchAll(/<annotation encoding="application\/x-tex">([^<]{0,60})/g)) {
+      problems.push(`${page}  typeset as a formula: "${m[1]}" (write \\$ for a dollar sign)`);
+    }
+  }
 }
 
 if (problems.length) {

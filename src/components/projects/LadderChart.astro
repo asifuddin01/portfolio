@@ -87,6 +87,7 @@ const said: Record<string, string> = { '✓': 'cleared', '✗': 'not cleared', '
 
   /* On a phone the table keeps its columns and scrolls inside its frame. */
   .ld-scroll {
+    position: relative; /* or the labels kept for screen readers stretch the page */
     overflow-x: auto;
     padding: 1rem clamp(0.9rem, 2.6vw, 1.5rem) 0.9rem;
     background: var(--paper-raised);
