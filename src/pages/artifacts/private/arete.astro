@@ -243,6 +243,7 @@ const VIEWS = [
      over it moves it. 16px, or a phone zooms in as the picker opens. */
   .pl-restday {
     position: relative; display: inline-flex; align-items: center; justify-content: center; height: 2.3rem; padding: 0 0.55rem;
+    overflow: hidden; /* Safari counts the unseen menu's text in the page's width */
     border: var(--rule) dashed var(--pl-line); border-radius: 6px; color: var(--ink-soft); cursor: pointer;
     font-family: var(--font-mono); font-size: var(--t-xs); font-style: italic;
   }
