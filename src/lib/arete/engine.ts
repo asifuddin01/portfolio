@@ -85,8 +85,17 @@ export function got(ctx: Ctx, c: number, x: Exercise, w: number): Entry | null {
   return L && (L.kg != null || L.d || (L.r ?? []).some((v) => v != null)) ? L : null;
 }
 
-/** Sets done of the `n` planned: all of them where the exercise was marked done as planned. */
-const setsDone = (L: Entry | null, n: number): number => (L?.d ? n : (L?.r ?? []).filter((v) => v != null).length);
+const typed = (r: readonly (number | null)[]): number => r.filter((v) => v != null).length;
+
+/** Whether an entry holds anything. A set added and still empty is nothing yet. */
+export const logged = (L: Entry | null | undefined): boolean =>
+  !!L && (L.kg != null || !!L.d || !!L.n || typed(L.r ?? []) > 0);
+
+/** Sets done: the `n` planned, all of them where marked done as planned, and any the owner added after them. */
+const setsDone = (L: Entry | null, n: number): number => {
+  const r = L?.r ?? [];
+  return L?.d ? n + typed(r.slice(n)) : typed(r);
+};
 
 /** The start weight's estimated one-rep max, from the owner's numbers. */
 export function startE(ctx: Ctx, x: Exercise): number | null {
@@ -223,8 +232,9 @@ export function logText(x: Exercise, L: Entry): string {
 export function cell(x: Exercise, e: Entry | Target, sug = false): string {
   const k = KINDS[x.k];
   const t = e as Target;
-  const n = sug ? t.n || x.s : x.s;
-  const r = (e.r ?? []).slice(0, n);
+  const all = e.r ?? [];
+  // A target's own sets; or every set logged, the added ones too, and a planned one left out as a dash.
+  const r = all.slice(0, sug ? t.n || x.s : Math.max(x.s, all.findLastIndex((v) => v != null) + 1));
   const rs = r.every((v) => v == null) ? (sug && k.bw ? 'max' : '') : r.map((v) => (v == null ? '–' : v)).join('/');
   const kg = k.bw || k.sec ? '' : e.kg == null ? (sug ? '?' : '') : x.k === 'bx' ? (e.kg ? `+${fmt(e.kg)}` : 'BW') : fmt(e.kg);
   const out = (kg && rs ? `${kg} × ${rs}` : kg || rs) + (k.sec && rs ? ' s' : '');
@@ -299,13 +309,16 @@ export function history(ctx: Ctx, mv: string): Point[] {
       const r = (L?.r ?? []).filter((v): v is number => v != null);
       if (!L || (!r.length && L.kg == null)) continue;
       const k = KINDS[x.k];
+      // Total reps count the planned sets only: a set added one week is not a
+      // gain in strength, nor is leaving it out the next a loss.
+      const total = () => (L.r ?? []).slice(0, x.s).reduce<number>((a, b) => a + (b ?? 0), 0);
       let metric: number;
       if (k.sec) metric = r.length ? Math.max(...r) : 0;
-      else if (k.bw) metric = r.reduce((a, b) => a + b, 0);
+      else if (k.bw) metric = total();
       else if (x.k === 'st') metric = L.kg ?? 0;
       else if (x.k === 'bx') {
         const bw = bodyweightAt(ctx, s.t);
-        metric = bw == null ? r.reduce((a, b) => a + b, 0) : e1rm(bw + (L.kg ?? 0), r.length ? Math.max(...r) : 0);
+        metric = bw == null ? total() : e1rm(bw + (L.kg ?? 0), r.length ? Math.max(...r) : 0);
       } else metric = L.kg != null && r.length ? e1rm(L.kg, Math.max(...r)) : 0;
       out.push({
         c: +m[1], w: +m[2], day: x.day, id: x.id, t: s.t, kg: L.kg, r, m: Math.round(metric * 10) / 10,
@@ -388,17 +401,18 @@ export function daysDone(ctx: Ctx, c: number, w: number): boolean[] {
   return [1, 2, 3, 4, 5].map((d) => !!session(ctx, sessionKey(c, w, d))?.f || dayList(w, d, c).some((x) => got(ctx, c, x, w)));
 }
 
-/** Sets logged in one session, and how many the program asks for. */
-export function sessionSets(ctx: Ctx, c: number, w: number, d: number): { done: number; planned: number } {
+/** Sets logged in one session of those the program asks for, and how many were added on top. */
+export function sessionSets(ctx: Ctx, c: number, w: number, d: number): { done: number; planned: number; extra: number } {
   const deload = phaseOf(w) === 'deload';
-  let done = 0;
-  let planned = 0;
+  const out = { done: 0, planned: 0, extra: 0 };
   for (const x of dayList(w, d, c)) {
     const n = deload ? Math.ceil(x.s / 2) : x.s;
-    planned += n;
-    done += Math.min(n, setsDone(got(ctx, c, x, w), n));
+    const s = setsDone(got(ctx, c, x, w), n);
+    out.planned += n;
+    out.done += Math.min(n, s);
+    out.extra += Math.max(0, s - n);
   }
-  return { done, planned };
+  return out;
 }
 
 /**

@@ -15,7 +15,7 @@ import path from 'node:path';
 import { EX, VERSIONS, KINDS, sessionKey, loadProgram, applyEdits, dayList, editKey } from '../src/lib/arete/program.ts';
 import { MOVES, groupsOf } from '../src/lib/arete/moves.ts';
 import {
-  plan, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, e1rm, bestBefore, sessionSets, daysDone,
+  plan, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, e1rm, bestBefore, sessionSets, daysDone, logged, cell,
   weekOrder, weekWords,
 } from '../src/lib/arete/engine.ts';
 
@@ -190,7 +190,24 @@ check('a day marked complete counts as trained, and a set done as planned counts
   assert.deepEqual(nextUp(ctx), { c: 1, w: 2, d: 5 });
   assert.deepEqual(daysDone(ctx, 1, 2), [false, false, false, true, false]);
   const done = ctxOf({}, 1, { [sessionKey(1, 2, 2)]: { x: { 'A2-2': { kg: null, r: [9, null, null], d: true } } } });
-  assert.deepEqual(sessionSets(done, 1, 2, 2), { done: 3, planned: 5 });
+  assert.deepEqual(sessionSets(done, 1, 2, 2), { done: 3, planned: 5, extra: 0 });
+});
+
+check('sets added to an exercise count as work done, never against its target', () => {
+  const three = ctxOf({ 'A1-1': { 2: [60, [10, 10, 10]] } });
+  const four = ctxOf({ 'A1-1': { 2: [60, [10, 10, 10, 5]] } });
+  assert.deepEqual(targetFor(four, EX['A1-1'], 1, 3), targetFor(three, EX['A1-1'], 1, 3), 'next week asks the same');
+  assert.equal(volume(four, 1, 2).chest, volume(three, 1, 2).chest + 1);
+  assert.deepEqual(sessionSets(four, 1, 2, 1), { done: 3, planned: 11, extra: 1 });
+  assert.equal(cell(EX['A1-1'], { kg: 60, r: [10, 10, 10, 5] }), '60 × 10/10/10/5');
+  assert.equal(cell(EX['A1-1'], { kg: 60, r: [10, 10, 10, null] }), '60 × 10/10/10', 'added, not done yet');
+  // Pull-ups, bodyweight unknown: total reps of the three planned sets.
+  const reps = (r) => history(ctxOf({ 'A2-2': { 2: [null, r] } }), 'pull-up')[0].m;
+  assert.equal(reps([8, 8, 8, 8]), reps([8, 8, 8]));
+  const ticked = ctxOf({}, 1, { [sessionKey(1, 2, 2)]: { x: { 'A2-2': { kg: null, r: [null, null, null, 7], d: true } } } });
+  assert.deepEqual(sessionSets(ticked, 1, 2, 2), { done: 3, planned: 5, extra: 1 });
+  assert.equal(logged({ kg: null, r: [null, null, null, null] }), false, 'a set only added is nothing logged');
+  assert.equal(logged({ kg: null, r: [null, null, null, 4] }), true);
 });
 
 check('a rest day can follow any training day, two of them in a row', () => {

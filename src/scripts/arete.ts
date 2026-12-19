@@ -21,13 +21,15 @@ import { MOVES, GROUPS, MUSCLE_NAMES, restOf, tempoOf, groupsOf, type Muscle } f
 import { Player, timing, phase, muscleMap, type Timing } from '../lib/arete/figure.ts';
 import {
   targetFor, tgtText, lastLog, cell, fmt, rng, unitOf, got, history, metricOf, volume, plannedVolume,
-  tonnage, daysDone, sessionSets, recoveryFlag, nextUp, dayInfo, e1rm, logText, weekOrder, weekWords,
+  tonnage, daysDone, sessionSets, recoveryFlag, nextUp, dayInfo, e1rm, logText, logged, weekOrder, weekWords,
   type Ctx, type Session, type Entry, type Check, type Docs, type Point,
 } from '../lib/arete/engine.ts';
 
 const API = '/artifacts/private/api/arete';
 const MEDIA = `${API}/media/`;
 const CACHE = 'arete-cache-v1';
+/** Sets an exercise can hold in one session; the Worker refuses more. */
+const MAX_SETS = 8;
 const UI_KEY = 'arete-ui';
 const REST_KEY = 'arete-rest';
 
@@ -352,9 +354,9 @@ function renderFigs(): void {
     planned += x.planned;
   }
   fig('week', `${done} / ${planned}`, `sets in week ${ui.w} · ${PHASES[phaseOf(ui.w)].label.toLowerCase()}`);
-  const logged = sessions().filter(([, sx]) => sx.f || Object.values(sx.x ?? {}).some(Boolean));
-  const first = logged.map(([, sx]) => sx.t).filter(Boolean).sort()[0];
-  fig('count', logged.length, first ? `since ${nice(first)}` : 'none yet');
+  const trained = sessions().filter(([, sx]) => sx.f || Object.values(sx.x ?? {}).some((L) => logged(L)));
+  const first = trained.map(([, sx]) => sx.t).filter(Boolean).sort()[0];
+  fig('count', trained.length, first ? `since ${nice(first)}` : 'none yet');
   const recs = records().filter((r) => r.p.c === ui.c);
   fig('prs', recs.length, `new bests in cycle ${ui.c}`);
 }
@@ -629,17 +631,45 @@ function card(x: Exercise, flag: boolean, superset?: 'A' | 'B'): HTMLElement {
   // A target with no number (max reps) is done as planned without one: the sets are ticked, a count is optional.
   const numeric = t.r.slice(0, sets).some((v) => v != null) || t.kg != null;
   let ticked = !!L?.d;
-  const hold = (i: number) => (t.r[i] != null ? String(t.r[i]) : ticked ? '✓' : k.bw ? 'max' : '');
+  // A set added past the plan is asked for what the last planned one was.
+  const hold = (i: number) => {
+    const want = t.r[Math.min(i, sets - 1)];
+    return want != null ? String(want) : ticked && i < sets ? '✓' : k.bw ? 'max' : '';
+  };
   const repIns: HTMLInputElement[] = [];
-  for (let i = 0; i < sets; i++) {
+  const field = (): HTMLElement => {
+    const i = repIns.length;
     const r = L?.r?.[i];
     const inp = h('input', {
       type: 'text', inputmode: 'numeric', autocomplete: 'off', 'aria-label': `${x.name}: set ${i + 1}, ${k.sec ? 'seconds' : x.k === 'st' ? 'steps' : 'reps'}`,
       value: r != null ? r : '', placeholder: hold(i),
+      oninput: () => commit(),
+      onchange: (e: Event) => {
+        if ((e.target as HTMLInputElement).value.trim() === '' || superset === 'A') return; // A goes straight into B
+        startRest(superset === 'B' ? 60 : restOf(x.mv), `${x.name} · set ${i + 1} done`);
+      },
     });
     repIns.push(inp);
-    log.append(h('label', { class: 'pl-field' }, h('span', {}, `Set ${i + 1}${unitOf(x)}`), inp));
-  }
+    return h('label', { class: 'pl-field' }, h('span', {}, `Set ${i + 1}${unitOf(x)}`), inp);
+  };
+  // The planned sets, and any added: those are kept in the log's `r`, done or not.
+  for (let n = Math.max(sets, L?.r?.length ?? 0); n > 0; n--) log.append(field());
+  const more = h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-fill', 'aria-label': `Add a set to ${x.name}`, title: 'Add a set', onclick: () => resize(1) }, '+ Set');
+  const less = h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-fill', 'aria-label': `Take the added set off ${x.name}`, title: 'Take the added set off', onclick: () => resize(-1) }, '− Set');
+  const resize = (by: 1 | -1) => {
+    if (by > 0) more.before(field());
+    else repIns.pop()!.closest('label')!.remove();
+    count();
+    if (less.hidden) more.focus();
+    else if (more.disabled) less.focus();
+    commit();
+  };
+  const count = () => {
+    more.disabled = repIns.length >= MAX_SETS;
+    less.hidden = repIns.length <= sets;
+  };
+  count();
+  log.append(more, less);
   const fillBtn = h(
     'button',
     {
@@ -659,10 +689,10 @@ function card(x: Exercise, flag: boolean, superset?: 'A' | 'B'): HTMLElement {
       const n = int ? parseInt(v, 10) : parseFloat(v.replace(',', '.'));
       return Number.isFinite(n) && n >= 0 && n < 10000 ? n : null;
     };
-    const r = Array.from({ length: x.s }, (_, i) => (repIns[i] ? num(repIns[i].value, true) : (L?.r?.[i] ?? null)));
+    const r = repIns.map((inp) => num(inp.value, true));
     const kg = kgIn ? num(kgIn.value, false) : null;
     const n = $<HTMLTextAreaElement>('textarea', note)?.value.trim() ?? '';
-    if (kg == null && r.every((v) => v == null) && !n && !ticked) return null;
+    if (kg == null && r.every((v) => v == null) && !n && !ticked && r.length <= sets) return null;
     return { kg, r, ...(n ? { n } : {}), ...(ticked ? { d: true } : {}) };
   };
   const mark = () => {
@@ -670,7 +700,7 @@ function card(x: Exercise, flag: boolean, superset?: 'A' | 'B'): HTMLElement {
       const v = parseInt(inp.value, 10);
       const want = t.r[i];
       inp.classList.toggle('met', Number.isFinite(v) && want != null && v >= want);
-      inp.classList.toggle('miss', Number.isFinite(v) && x.lo != null && !k.sec && v < x.lo && ph !== 'deload');
+      inp.classList.toggle('miss', i < sets && Number.isFinite(v) && x.lo != null && !k.sec && v < x.lo && ph !== 'deload');
     });
     // A new best, against every session of the movement before this one.
     const k2 = ctx();
@@ -690,21 +720,15 @@ function card(x: Exercise, flag: boolean, superset?: 'A' | 'B'): HTMLElement {
     if (e) xs[x.id] = e;
     else delete xs[x.id];
     const now = Date.now();
-    save(key, { ...cur, x: xs, t: cur.t ?? (e ? today() : undefined), a: cur.a ?? (e ? now : undefined), b: e ? now : cur.b });
+    const did = logged(e); // a set added and not done yet starts no clock
+    save(key, { ...cur, x: xs, t: cur.t ?? (did ? today() : undefined), a: cur.a ?? (did ? now : undefined), b: did ? now : cur.b });
     mark();
     renderFigs();
     renderBar();
     const end = $<HTMLElement>('.pl-end');
     if (end) renderEnd(end);
   };
-  for (const inp of [kgIn, ...repIns]) if (inp) inp.addEventListener('input', commit);
-  repIns.forEach((inp, i) =>
-    inp.addEventListener('change', () => {
-      if (inp.value.trim() === '') return;
-      if (superset === 'A') return; // straight into B
-      startRest(superset === 'B' ? 60 : restOf(x.mv), `${x.name} · set ${i + 1} done`);
-    }),
-  );
+  kgIn?.addEventListener('input', commit);
   $<HTMLTextAreaElement>('textarea', note)?.addEventListener('input', commit);
   noteBtn.addEventListener('click', () => {
     note.hidden = !note.hidden;
@@ -754,7 +778,7 @@ function renderEnd(end: HTMLElement): void {
     return h(
       'div',
       { class: 'pl-summary' },
-      h('div', {}, h('strong', {}, `${ss.done} / ${ss.planned}`), 'working sets'),
+      h('div', {}, h('strong', {}, `${ss.done} / ${ss.planned}`), `working sets${ss.extra ? `, ${ss.extra} extra` : ''}`),
       h('div', {}, h('strong', {}, tons ? `${Math.round(tons).toLocaleString()} kg` : '—'), 'lifted, weight × reps'),
       h('div', {}, h('strong', {}, mins ? `${Math.floor(mins / 60) ? `${Math.floor(mins / 60)} h ` : ''}${mins % 60} min` : '—'), 'first set to last'),
       h('div', {}, h('strong', {}, recs || '—'), recs === 1 ? 'new best' : 'new bests'),
@@ -1349,9 +1373,9 @@ function renderProgress(): void {
   const root = $<HTMLElement>('#v-progress');
   if (!root) return;
   const k = ctx();
-  const logged = [...new Set(Object.values(EX).map((x) => x.mv))].filter((mv) => history(k, mv).some((p) => p.m > 0));
+  const known = [...new Set(Object.values(EX).map((x) => x.mv))].filter((mv) => history(k, mv).some((p) => p.m > 0));
   const firstOfDay = dayList(ui.w, ui.d, ui.c)[0]?.mv ?? Object.keys(MOVES)[0];
-  if (!ui.mv || !MOVES[ui.mv]) ui.mv = logged.includes(firstOfDay) ? firstOfDay : (logged[0] ?? firstOfDay);
+  if (!ui.mv || !MOVES[ui.mv]) ui.mv = known.includes(firstOfDay) ? firstOfDay : (known[0] ?? firstOfDay);
 
   // One lift over time.
   const pick = h(
@@ -1359,7 +1383,7 @@ function renderProgress(): void {
     { 'aria-label': 'Exercise', onchange: (e: Event) => { ui.mv = (e.target as HTMLSelectElement).value; renderProgress(); } },
     ...[...new Set(Object.values(EX).map((x) => x.mv))]
       .sort((a, b) => MOVES[a].name.localeCompare(MOVES[b].name))
-      .map((mv) => h('option', { value: mv, selected: mv === ui.mv }, `${MOVES[mv].name}${logged.includes(mv) ? '' : ' (not logged)'}`)),
+      .map((mv) => h('option', { value: mv, selected: mv === ui.mv }, `${MOVES[mv].name}${known.includes(mv) ? '' : ' (not logged)'}`)),
   );
   const met = metricOf(ui.mv);
   const lift = h(
