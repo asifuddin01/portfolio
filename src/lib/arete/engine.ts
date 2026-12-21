@@ -209,6 +209,16 @@ export function next(x: Exercise, b: Sets & { proj?: boolean }, body: number | n
     // Every set past the top, as after the rep range came down: one step would leave it too light for weeks.
     const far = body != null && x.k !== 'st' && hit.every((v) => v > x.hi!) ? startKg(x, e1rm(b.kg + body, Math.max(...hit)), body) : 0;
     if (far > step) return { kg: far, r: fill(n, x.lo), why: `Every set went past ${x.hi}: worked out again for ${x.lo} reps, 2 short of failure` };
+    // 2.5 kg is a fifth of a light dumbbell. The reps go on past the top until they pay for such a step: one short of the bottom there.
+    const was = b.kg + (body ?? 0);
+    const need = x.k !== 'st' && x.lo! < x.hi! && body != null && was > 0 ? Math.ceil(30 * ((1 + k.inc / was) * (1 + x.lo! / 30) - 1) - 1.001) : 0;
+    if (Math.min(...hit) < need) {
+      return {
+        kg: b.kg,
+        r: r.map((v) => (v == null ? x.hi : v < need ? v + 1 : v)),
+        why: `Every set hit ${x.hi}, but ${fmt(k.inc)} kg is ${Math.round((100 * k.inc) / was)}% more: go on to ${need} reps first`,
+      };
+    }
     return {
       kg: step,
       r: fill(n, x.lo),
@@ -218,7 +228,7 @@ export function next(x: Exercise, b: Sets & { proj?: boolean }, body: number | n
   if (hit.some((v) => v < x.lo!)) return { kg: b.kg, r: fill(n, x.lo), why: `Same weight until every set reaches ${x.lo}` };
   return {
     kg: b.kg,
-    r: r.map((v) => (v == null ? x.lo : Math.min(x.hi!, v + 1))),
+    r: r.map((v) => (v == null ? x.lo : Math.max(v, Math.min(x.hi!, v + 1)))),
     why: light > 1
       ? 'Every set at this weight before adding more'
       : x.lo === x.hi ? 'Same weight, finish every set' : 'Same weight, 1 more rep a set',

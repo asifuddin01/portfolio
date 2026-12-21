@@ -131,6 +131,18 @@ check('every set past the top, as after the range came down: a weight worked out
   assert.equal(chins({}), KINDS.bx.inc);
 });
 
+check('a step that is a fifth of a light dumbbell waits until the reps pay for it', () => {
+  const x = EX['A1-2']; // 3 × 8–12, dumbbells
+  const after = (kg, reps) => targetFor(ctxOf({ 'A1-2': { 1: [kg, reps] } }), x, 1, 2);
+  // 12.5 kg for 7 with one left is a max of 15.8: at 10 kg that is 17 with one left.
+  assert.deepEqual([after(10, [12, 12, 12]).kg, after(10, [12, 12, 12]).r], [10, [13, 13, 13]]);
+  assert.match(after(10, [12, 12, 12]).why, /2.5 kg is 25% more: go on to 17 reps first/);
+  assert.deepEqual([after(10, [18, 14, 13]).r, after(10, [15, 14, 11]).r], [[18, 15, 14], [15, 14, 12]], 'never fewer than were done');
+  assert.deepEqual([after(10, [17, 17, 17]).kg, after(10, [17, 17, 17]).r], [12.5, [8, 8, 8]]);
+  assert.equal(after(25, [12, 12, 12]).kg, 27.5, 'a tenth is no such step');
+  assert.equal(targetFor(ctxOf({ 'A3-1': { 1: [30, [8, 8, 8]] } }), EX['A3-1'], 1, 2).kg, 32.5, 'just paid for');
+});
+
 check('a set under the bottom of the range holds the weight there', () => {
   const ctx = ctxOf({ 'A3-1': { 2: [65, [7, 6, 5]] } });
   const t = targetFor(ctx, EX['A3-1'], 1, 3);
@@ -530,10 +542,12 @@ if (existsSync(PRIVATE)) {
       ].filter(Boolean);
       const needles = [...new Set(text.flatMap((t) => t.split(/<[^>]*>|["'\n<>&\\]/)).map((t) => t.trim()).filter((t) => t.length >= 30))];
       assert.ok(needles.length > 50, `only ${needles.length} sentences to look for`);
+      const any = new RegExp(needles.map(RegExp.escape).join('|')); // one pass a file: ten times as fast as looking for each
+      assert.ok(needles.every((t) => any.test(`x\\n${t}y`)));
       const files = readdirSync(DIST, { recursive: true }).filter((f) => /\.(html|js|mjs|json|xml|txt|css)$/.test(f));
       for (const f of files) {
         const body = readFileSync(path.join(DIST, f), 'utf8').replace(/\\u([0-9a-f]{4})/gi, (_, x) => String.fromCharCode(parseInt(x, 16)));
-        const hit = needles.find((t) => body.includes(t));
+        const [hit] = body.match(any) ?? [];
         assert.ok(!hit, `dist/${f} holds program text: "${hit?.slice(0, 40)}…"`);
       }
     });
