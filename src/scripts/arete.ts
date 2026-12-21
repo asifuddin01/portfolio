@@ -530,7 +530,8 @@ function renderSession(): void {
     h(
       'div',
       {},
-      h('p', { class: 'pl-kicker' }, `Cycle ${cycleName(c)} · Week ${w} · Day ${d}`),
+      // The dot stays with the word before it, so no line starts on one.
+      h('p', { class: 'pl-kicker' }, `Cycle ${cycleName(c)} · Week ${w} · Day ${d}`.replaceAll(' ·', '\u00a0·')),
       h('h2', { class: 'pl-h2' }, DAYS[d - 1].name),
       h('p', { class: 'pl-note' }, [`Version ${info.v}`, info.focus, setsByGroup(list), `about ${dayMinutes(list, w)} min${DAYS[d - 1].cardio ? `, then ${DAYS[d - 1].cardio} of cardio` : ''}`].filter(Boolean).join(' · ')),
     ),
