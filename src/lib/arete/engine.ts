@@ -120,25 +120,24 @@ const setsDone = (L: Entry | null, n: number): number => {
  * The most a lift's own movement has been logged at since the owner last saved
  * the numbers, where that is over the number: cycles whose exercises are new
  * then start from the strength there is now, not from what it was once.
+ * `before` a day, for a start weight: a session must not move its own target.
  */
-export function loggedMax(ctx: Ctx, key: LiftKey): number | null {
+export function loggedMax(ctx: Ctx, key: LiftKey, before = Infinity): number | null {
   const since = String((ctx.lifts as { u?: string }).u ?? '').slice(0, 10);
   const own = Object.keys(MOVES).filter((mv) => MOVES[mv].base?.lift === key && MOVES[mv].base!.ratio === 1);
-  const best = Math.max(0, ...own.flatMap((mv) => history(ctx, mv)).filter((p) => (p.t ?? '') >= since).map((p) => p.m));
+  const best = Math.max(0, ...own.flatMap((mv) => history(ctx, mv)).filter((p) => (p.t ?? '') >= since && order(p.c, p.w, p.day) < before).map((p) => p.m));
   return best > (ctx.lifts[key]?.e ?? 0) ? best : null;
 }
 
-/** The start weight's estimated one-rep max, from the owner's numbers. */
-export function startE(ctx: Ctx, x: Exercise): number | null {
+/** The max a start weight is worked out from, and in words where it comes from: the owner's numbers, or the log. */
+function startFrom(ctx: Ctx, x: Exercise, before: number): { e: number; src: string } | null {
   if (!x.base) return null;
-  const e = loggedMax(ctx, x.base.lift) ?? ctx.lifts[x.base.lift]?.e;
-  return e ? e * x.base.ratio : null;
-}
-
-function startSrc(ctx: Ctx, x: Exercise): string {
-  const lift = LIFTS.find((l) => l.key === x.base!.lift)!;
-  const your = loggedMax(ctx, lift.key) ? 'your logged ' : 'your ';
-  return (x.base!.ratio === 1 ? 'from ' : 'est. from ') + your + lower(lift.name) + (x.base!.why ? `, ${x.base!.why}` : '');
+  const { lift, ratio, why } = x.base;
+  const log = loggedMax(ctx, lift, before);
+  const e = log ?? ctx.lifts[lift]?.e;
+  if (!e) return null;
+  const name = lower(LIFTS.find((l) => l.key === lift)!.name);
+  return { e: e * ratio, src: `${ratio === 1 ? '' : 'est. '}from your ${log ? 'logged ' : ''}${name}${why ? `, ${why}` : ''}` };
 }
 
 /* ------------------------------------------------------------ targets -- */
@@ -152,13 +151,13 @@ function first(ctx: Ctx, x: Exercise, c: number, w0: number): Target {
   // Trained before, in this cycle or another: its last full week is what there is to beat.
   const was = history(ctx, x.mv).filter((p) => order(p.c, p.w, 0) < order(c, w0, 0) && phaseOf(p.w) !== 'deload').at(-1);
   const when = was && (was.c === c ? `week ${was.w}` : `cycle ${was.c}`);
+  const body = x.k === 'bx' ? bodyweightAt(ctx, was?.t) : 0;
   if (was && (k.bw || k.sec || (was.x.lo === x.lo && was.x.hi === x.hi))) {
-    const s = next(x, was.e);
+    const s = next(x, was.e, body);
     return { ...s, why: `Beat ${when}: ${lower(s.why)}` };
   }
   if (was?.e.kg != null) {
     // In another rep range: the weight its estimated max gives for this one.
-    const body = x.k === 'bx' ? bodyweightAt(ctx, was.t) : 0;
     const known = x.k !== 'st' && body != null;
     return {
       kg: known ? startKg(x, was.m || e1rm(was.e.kg + body, was.x.lo!), body) : was.e.kg,
@@ -169,8 +168,8 @@ function first(ctx: Ctx, x: Exercise, c: number, w0: number): Target {
   if (k.bw) return { kg: null, r: fill(x.s, null), why: 'Max clean reps, stop 2 short this week' };
   if (k.sec) return { kg: null, r: fill(x.s, x.lo), why: `Hold ${x.lo} seconds` };
   if (x.k === 'bx') return { kg: 0, r: fill(x.s, x.lo), why: `Bodyweight first: add weight once every set reaches ${x.hi}` };
-  const e = startE(ctx, x);
-  if (e) return { kg: startKg(x, e), r: fill(x.s, x.lo), why: `Start weight ${startSrc(ctx, x)}, 2 reps short of failure` };
+  const from = startFrom(ctx, x, order(c, w0, x.day));
+  if (from) return { kg: startKg(x, from.e), r: fill(x.s, x.lo), why: `Start weight ${from.src}, 2 reps short of failure` };
   if (x.lo === x.hi) {
     return { kg: null, r: fill(x.s, x.lo), why: `Find a weight you can finish ${x.lo}${unitOf(x)} with, then log it` };
   }

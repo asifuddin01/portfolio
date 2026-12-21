@@ -454,6 +454,8 @@ check('an exercise never trained starts from the strength in the log, where that
   assert.match(from(docs, '2026-01-01T09:00:00Z').why, /^Start weight est. from your logged bench/);
   assert.equal(from(docs, '2026-03-01T09:00:00Z').kg, 37.5, 'a number saved since then is the newer word');
   assert.equal(from({ 's:c1-w5-d1': { t: '2026-02-01', x: { 'A1-1': { kg: 60, r: [6] } } } }).kg, 37.5, 'a lighter day takes nothing off');
+  const own = { docs: { 's:c1-w1-d1': { t: '2026-02-01', x: { 'A1-1': { kg: 100, r: [6, 6, 6] } } } }, lifts: { bench: { e: 100 } } };
+  assert.equal(targetFor(own, dayList(1, 1, 1)[0], 1, 1).kg, 77.5, 'a session does not move its own target');
 });
 
 check('added weight and steps in another rep range', () => {
