@@ -10,7 +10,7 @@
  *   npm run arete -- push          upload program.json and its media to KV
  *   npm run arete -- push --dry-run
  *
- * The library is every exercise in three open sources, with its pictures,
+ * The library is every exercise in four open sources, with its pictures,
  * videos and muscles, so adding an exercise to the program means naming a
  * library entry: its media is already here.
  *
@@ -22,6 +22,8 @@
  *   RepDB, free tier       708 exercises: colour drawings, start and peak. Free to
  *                          use inside an app with a credit; never to be republished
  *                          as a dataset, which is one reason none of this is committed.
+ *   Open Exercises Dataset 1,157 exercises, each a drawn animation of the whole rep with
+ *                          the working muscles coloured (CC BY 4.0, by Laurent Wu)
  *
  * `library` skips whatever is already on disk, so running it again picks up
  * only what the sources have added. The videos need ffmpeg; `push` needs
@@ -166,6 +168,17 @@ async function repdb() {
   await rm(tgz);
 }
 
+/** The animations as published, not re-encoded: an animated WebP plays in any browser, a phone saving power too. */
+async function openExercises() {
+  const dir = path.join(ROOT, 'oed');
+  const base = 'https://laurentwu.github.io/open-exercises-dataset';
+  console.log('open exercises: the data and an animation each');
+  const data = await getJson(`${base}/data/en.json`);
+  const list = Array.isArray(data) ? data : (data.exercises ?? Object.values(data));
+  await writeJson(path.join(dir, 'exercises.json'), list);
+  await pool(list.filter((e) => e.media?.webp), 8, (e) => save(`${base}/${e.media.webp}`, path.join(dir, 'media', path.basename(e.media.webp))));
+}
+
 /* -------------------------------------------------------------- index ---- */
 
 /** Each source's muscle names, in the program's terms (src/lib/arete/moves.ts). */
@@ -190,6 +203,8 @@ const NAMED_MUSCLE = {
   'lower back': 'lower-back', abdominals: 'abs', 'lower abdominals': 'abs', core: 'abs', lats: 'lats',
   hamstring: 'hamstrings', calves: 'calves', gluts: 'glutes', glutes: 'glutes', 'hip abductors': 'abductors',
 };
+/** The Open Exercises Dataset's names are the program's, but for the plurals. */
+const OED_MUSCLE = (names) => names.map((n) => ({ 'front-delts': 'front-delt', 'side-delts': 'side-delt', 'rear-delts': 'rear-delt' })[n] ?? n);
 const ours = (names) => [...new Set(names.flatMap((n) => String(n ?? '').split(',')).map((n) => NAMED_MUSCLE[n.trim().toLowerCase()]).filter(Boolean))];
 const unsafeSvg = (text) => /<script|<foreignObject|\son[a-z]+\s*=|javascript:/i.test(text);
 const rel = (...p) => path.join(...p).split(path.sep).join('/');
@@ -249,16 +264,26 @@ async function index() {
     });
   }
 
+  for (const e of await readJson(path.join(ROOT, 'oed', 'exercises.json'))) {
+    const f = rel('oed', 'media', path.basename(e.media?.webp ?? ''));
+    out.push({
+      id: `oe:${e.id}`, name: e.name, cat: e.category, gear: e.equipment,
+      p: OED_MUSCLE(e.muscles.primary), s: OED_MUSCLE(e.muscles.secondary),
+      frames: e.media?.webp && (await exists(path.join(ROOT, f))) ? [f] : [], moving: true,
+      credit: 'Open Exercises Dataset by Laurent Wu, CC BY 4.0', steps: e.steps,
+    });
+  }
+
   await writeJson(path.join(ROOT, 'index.json'), out);
   const n = (f) => out.filter(f).length;
-  console.log(`index.json: ${out.length} exercises; ${n((x) => x.video?.length)} with video, ${n((x) => x.frames?.length === 2)} with start and end drawings, ${n((x) => x.images?.length)} with wger pictures`);
+  console.log(`index.json: ${out.length} exercises; ${n((x) => x.moving && x.frames.length)} drawn animations, ${n((x) => x.video?.length)} with video, ${n((x) => x.frames?.length === 2)} with start and end drawings, ${n((x) => x.images?.length)} with wger pictures`);
 }
 
 function find(words) {
   return readJson(path.join(ROOT, 'index.json')).then((all) => {
     const q = words.join(' ').toLowerCase().split(/\s+/).filter(Boolean);
     for (const x of all.filter((e) => q.every((w) => e.name.toLowerCase().includes(w)))) {
-      const media = [x.video?.length && `${x.video.length} video`, x.frames?.length === 2 && 'drawings', x.images?.length && `${x.images.length} pictures`].filter(Boolean).join(', ') || 'no media';
+      const media = [x.moving && x.frames.length && 'animation', x.video?.length && `${x.video.length} video`, x.frames?.length === 2 && 'drawings', x.images?.length && `${x.images.length} pictures`].filter(Boolean).join(', ') || 'no media';
       console.log(`${x.id.padEnd(34)} ${x.name.padEnd(42)} ${media.padEnd(22)} ${x.p.join(', ')}${x.s.length ? ` | ${x.s.join(', ')}` : ''}`);
     }
   });
@@ -268,16 +293,17 @@ function find(words) {
 
 /**
  * What a library file is served as, and back. The names say where a file came
- * from, rd- RepDB, ek- Everkinetic, wg- wger pictures, wv- wger videos and
- * their posters, and are what edge/arete.js accepts (MEDIA_NAME).
+ * from, oe- the Open Exercises Dataset, rd- RepDB, ek- Everkinetic, wg- wger
+ * pictures, wv- wger videos and their posters, and are what edge/arete.js
+ * accepts (MEDIA_NAME). An oe- picture moves: the page can hold it still.
  */
-const DIRS = { rd: 'repdb/images/flat', ek: 'everkinetic/svg', wg: 'wger/img', wv: 'wger/video' };
+const DIRS = { oe: 'oed/media', rd: 'repdb/images/flat', ek: 'everkinetic/svg', wg: 'wger/img', wv: 'wger/video' };
 export function servedName(file) {
   for (const [k, dir] of Object.entries(DIRS)) if (file.startsWith(`${dir}/`)) return `${k}-${file.slice(dir.length + 1)}`;
   return null;
 }
 export function mediaFile(name) {
-  const m = /^(rd|ek|wg|wv)-([A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(?:mp4|jpg|webp|png|svg|gif))$/.exec(name);
+  const m = /^(oe|rd|ek|wg|wv)-([A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(?:mp4|jpg|webp|png|svg|gif))$/.exec(name);
   return m ? path.join(ROOT, DIRS[m[1]], m[2]) : null;
 }
 const TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg', webp: 'image/webp', png: 'image/png', svg: 'image/svg+xml', gif: 'image/gif' };
@@ -308,7 +334,7 @@ async function resolve(program) {
       } else if (!video && pictures?.length && !media.frames) {
         media.frames = pictures.map(servedName);
         const by = x.credit ?? wgerCredit(x.images.find((i) => i.file === pictures[0]).credit);
-        credit.push(`${pictures.length > 1 ? 'Drawings' : 'Picture'}: ${by}`);
+        credit.push(`${x.moving ? 'Animation' : pictures.length > 1 ? 'Drawings' : 'Picture'}: ${by}`);
       } else throw new Error(`${key}: ${id} adds nothing (already has its ${video ? 'video' : 'drawings'}, or the entry has no media)`);
     }
     moves[key] = use.length ? { ...move, media: { ...media, credit: credit.join(' · ') } } : move;
@@ -421,6 +447,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   else if (cmd === 'push') await push(rest.includes('--dry-run'));
   else if (cmd === 'library') {
     await mkdir(path.join(ROOT, 'tmp'), { recursive: true });
+    await openExercises();
     await repdb();
     await everkinetic();
     await wger();

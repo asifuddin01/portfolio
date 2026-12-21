@@ -740,18 +740,20 @@ const PATTERNS: Record<string, Pattern> = {
     },
   },
 
+  /* A cable from above to the lower ribs: hands together, or on a long bar with the elbows wide. */
   'high-low-row': {
     cam: { az: 34, el: 8 },
-    pose(t) {
+    pose(t, o) {
       const f = new Fig();
       f.body([0, 0.56, 0], lerp(-6, 6, t));
       for (const s of [1, -1] as Side[]) f.legTo(s, [0.45, L.ankle, 0.17 * s], [1, 0.4, 0.15 * s]);
       const anchor: V = [0.75, 2.05, 0];
+      const out = o.wide ? 0.34 : 0;
       for (const s of [1, -1] as Side[]) {
         const sh = f.j[`sh${S(s)}`];
-        const far = add(sh, mul(norm(sub(anchor, sh)), 0.58));
-        const near = add(add(f.P, mul(f.U, 0.2)), [0.12, 0, 0.15 * s]);
-        f.armTo(s, mix(near, far, t), [-1, -0.4, 0.5 * s]);
+        const far = add(sh, mul(norm(sub(add(anchor, [0, 0, out * s]), sh)), 0.58));
+        const near = add(add(f.P, mul(f.U, o.wide ? 0.3 : 0.2)), [0.12, 0, (out || 0.15) * s]);
+        f.armTo(s, mix(near, far, t), o.wide ? [-0.7, -0.6, s] : [-1, -0.4, 0.5 * s]);
       }
       f.gear.push(...handle(f, anchor, 0.05), ...seat(f));
       f.gear.push(box([0.32, 0.72, 0], [0.05, 0.04, 0.2], 0, 'fg-pad'));
@@ -1510,10 +1512,10 @@ export interface Timing {
 }
 
 /** The program's tempo for a movement. */
-export function timing(m: { iso?: boolean; heavy?: boolean; squeeze?: number; pause?: number; demo?: Demo }): Timing {
+export function timing(m: { iso?: boolean; heavy?: boolean; down?: number; squeeze?: number; pause?: number; demo?: Demo }): Timing {
   if (m.demo?.p === 'vacuum') return { down: 1.4, pause: 0.8, up: 1.2, top: 3 };
   if (m.iso) return { down: 3, pause: m.pause ?? 1, up: 1, top: m.squeeze ?? 0.3 };
-  return { down: m.heavy ? 2 : 1.8, pause: m.pause ?? 0.3, up: 1, top: m.squeeze ?? 0.4 };
+  return { down: m.down ?? (m.heavy ? 2 : 1.8), pause: m.pause ?? 0.3, up: 1, top: m.squeeze ?? 0.4 };
 }
 
 const ease = (x: number) => (x < 0.5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2);
@@ -1623,7 +1625,7 @@ export function muscleMap(view: 'front' | 'back'): { viewBox: string; shapes: Ma
       ...line(f.j[`kn${n}`], f.j[`an${n}`], W.sh, front ? undefined : 'calves'),
       ...line(heel, f.j[`to${n}`], W.foot),
       ...line(f.j[`sh${n}`], f.j[`el${n}`], W.ua, front ? 'biceps' : 'triceps'),
-      ...line(f.j[`el${n}`], f.j[`wr${n}`], W.fa),
+      ...line(f.j[`el${n}`], f.j[`wr${n}`], W.fa, 'forearms'),
       ...line(f.j[`wr${n}`], f.j[`ha${n}`], W.hand),
     );
   }

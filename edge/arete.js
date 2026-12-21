@@ -12,7 +12,7 @@
  *   arete:week                        where the owner rests: the training day
  *                                         each of the two rest days follows
  *   arete:p:<A|B><day>-c<cycle>-w<week>  the owner's change to a day: from that
- *                                         cycle and week on, these exercises
+ *                                         week of that cycle on, these exercises
  *   arete:program                     the program itself, read only: written
  *                                         by `npm run arete -- push`, never here
  *   arete-media:<name>                its videos and drawings, a prefix apart so
@@ -28,7 +28,7 @@
 const PREFIX = 'arete:';
 const MEDIA_PREFIX = 'arete-media:';
 /** A library file's served name (scripts/arete.mjs): source, then its own name. */
-const MEDIA_NAME = /^(?:rd|ek|wg|wv)-[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(mp4|jpg|webp|png|svg|gif)$/;
+const MEDIA_NAME = /^(?:oe|rd|ek|wg|wv)-[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(mp4|jpg|webp|png|svg|gif)$/;
 const TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg', webp: 'image/webp', png: 'image/png', svg: 'image/svg+xml', gif: 'image/gif' };
 const WEEK = '(?:[1-9]|1[0-2])';
 const KEY = new RegExp(`^(s:c[1-9]\\d?-w${WEEK}-d[1-5]|p:[AB][1-5]-c[1-9]\\d?-w${WEEK}|b:\\d{4}-\\d{2}-\\d{2}|lifts|week)$`);

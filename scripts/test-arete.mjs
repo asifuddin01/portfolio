@@ -12,11 +12,11 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { EX, VERSIONS, KINDS, sessionKey, loadProgram, applyEdits, dayList, editKey } from '../src/lib/arete/program.ts';
-import { MOVES, groupsOf } from '../src/lib/arete/moves.ts';
+import { EX, CYCLES, KINDS, sessionKey, loadProgram, applyEdits, cycleOf, dayList, editKey, idFor } from '../src/lib/arete/program.ts';
+import { MOVES, altsOf, groupsOf } from '../src/lib/arete/moves.ts';
 import {
   plan, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, metricOf, e1rm, bestBefore, sessionSets, daysDone, logged, cell,
-  logText, tonnage, afterSets, dropTo, warmUp, weekOrder, weekWords,
+  logText, lastLog, tonnage, afterSets, dropTo, warmUp, weekOrder, weekWords,
 } from '../src/lib/arete/engine.ts';
 
 let passed = 0;
@@ -30,9 +30,9 @@ const check = (name, fn) => {
   }
 };
 
-/* ---- a made-up program, with only what the rules read ---- */
+/* ---- a made-up program, with only what the rules read: as it was before each cycle had its own exercises ---- */
 
-const move = (p, s = []) => ({ name: 'Test movement', gear: 'Test', p, s, setup: 'Set up.', steps: ['Brace.', 'Lift.', 'Lower.'], avoid: ['Rushing.', 'Bouncing.'] });
+const move = (p, s = [], more = {}) => ({ name: 'Test movement', gear: 'Test', p, s, setup: 'Set up.', steps: ['Brace.', 'Lift.', 'Lower.'], avoid: ['Rushing.', 'Bouncing.'], ...more });
 const ex = (id, s, lo, hi, k, mv, more = {}) => ({ id, n: id.split('-')[1], name: `Exercise ${id}`, s, lo, hi, k, t: 'Straight sets', mv, ...more });
 loadProgram({
   lede: '',
@@ -43,7 +43,6 @@ loadProgram({
   versions: {
     A: {
       focus: [],
-      vol: [],
       days: [
         [
           ex('A1-1', 3, 6, 10, 'bb', 'press-a', { base: { lift: 'bench', ratio: 0.8 } }),
@@ -59,7 +58,6 @@ loadProgram({
     },
     B: {
       focus: [],
-      vol: [],
       days: [
         [ex('B1-1', 3, 8, 12, 'mc', 'press-b')],
         [ex('B2-1', 3, 8, 12, 'mc', 'pull-up')],
@@ -296,13 +294,13 @@ check('a rest day can follow any training day, two of them in a row', () => {
 
 check("the owner's change to a day holds from its week on, and the sessions before keep theirs", () => {
   const fly = { id: 'A1-5', n: '5', name: 'Fly', s: 4, lo: 12, hi: 15, k: 'mc', t: '', mv: 'press-b' };
-  const docs = { [editKey('A', 1, 1, 3)]: { list: [EX['A1-1'], fly] }, [editKey('A', 1, 2, 2)]: { list: null } };
+  const docs = { [editKey('A', 1, 1, 3)]: { list: [EX['A1-1'], fly] }, [editKey('A', 1, 1, 5)]: { list: null } };
   applyEdits(docs);
   assert.equal(dayList(2, 1, 1).length, 4, 'week 2 is before the change');
   assert.deepEqual(dayList(3, 1, 1).map((x) => x.id), ['A1-1', 'A1-5']);
-  assert.deepEqual(dayList(1, 1, 2).map((x) => x.id), ['A1-1', 'A1-5'], 'and it carries into the next cycle');
-  assert.equal(dayList(2, 1, 2).length, 4, 'until the program is put back');
-  assert.equal(dayList(1, 1, Infinity).length, 4);
+  assert.deepEqual(dayList(4, 1, 1).map((x) => x.id), ['A1-1', 'A1-5'], 'and it holds the week after');
+  assert.equal(dayList(5, 1, 1).length, 4, 'until the program is put back');
+  assert.equal(dayList(3, 1, 2).length, 4, 'the next cycle has its own');
   assert.equal(dayList(7, 1, 1).length, 1, 'Version B is its own');
   assert.equal(EX['A1-5'].day, 1);
   // A1-2 logged in week 2 stays in its history; in week 3 the day no longer has it.
@@ -311,6 +309,92 @@ check("the owner's change to a day holds from its week on, and the sessions befo
   assert.equal(plannedVolume(3, 1).chest, 3 + 4);
   applyEdits({});
   assert.equal(dayList(3, 1, 1).length, 4);
+});
+
+/* ---- another, whose cycles each have their own exercises ---- */
+
+const at = (id, s, lo, hi, mv, more = {}) => ({ id, n: id.split('-')[1], s, lo, hi, t: '', mv, ...more });
+const half = (...first) => ({ focus: ['', '', '', '', ''], days: [first, [], [], [], []] });
+loadProgram({
+  lede: '',
+  manual: '',
+  lifts: [{ key: 'bench', name: 'Bench' }],
+  days: [1, 2, 3, 4, 5].map((d) => ({ name: `Day ${d}`, note: '' })),
+  phases: { intro: { label: '', how: '' }, beast: { label: '', how: '' }, deload: { label: '', how: '' } },
+  cycles: [
+    {
+      name: 'One', goal: 'First.',
+      A: { focus: ['Press', '', '', '', ''], days: [[at('A1-1', 3, 6, 8, 'press'), at('A1-2', 3, 8, 12, 'row')], [], [at('A3-1', 3, 6, 10, 'dip')], [], [at('A5-1', 3, 20, 20, 'walk')]] },
+      B: half(at('B1-1', 3, 8, 12, 'fly')),
+    },
+    {
+      name: 'Two', goal: 'Second.',
+      A: { focus: ['Row', '', '', '', ''], days: [[at('A1-21', 3, 8, 12, 'fly'), at('A1-2', 3, 8, 12, 'row')], [], [at('A3-1', 3, 5, 6, 'dip')], [], [at('A5-1', 3, 30, 30, 'walk')]] },
+      B: half(at('B1-22', 3, 12, 15, 'press')),
+    },
+  ],
+  moves: {
+    press: move(['chest'], [], { name: 'Press', k: 'bb', base: { lift: 'bench', ratio: 1 }, alt: ['fly', 'dip'] }),
+    row: move(['lats'], [], { name: 'Row', k: 'mc' }),
+    fly: move(['chest'], [], { name: 'Fly', k: 'mc', rir: 1, hint: 'Slowly.' }),
+    dip: move(['chest'], [], { name: 'Dip', k: 'bx' }),
+    walk: move(['glutes'], [], { name: 'Walk', k: 'st' }),
+  },
+});
+
+check('each cycle has its own exercises, and after the last they come round again', () => {
+  const day = (c, w) => dayList(w, 1, c).map((x) => x.name);
+  assert.deepEqual([day(1, 1), day(1, 7), day(2, 1), day(2, 7)], [['Press', 'Row'], ['Fly'], ['Fly', 'Row'], ['Press']]);
+  assert.deepEqual([day(3, 1), cycleOf(3).name, cycleOf(4).name], [day(1, 1), 'One', 'Two']);
+  // What an exercise does not say, its movement does.
+  const [fly] = dayList(1, 1, 2);
+  assert.deepEqual([fly.k, fly.rir, fly.hint, fly.v, fly.day], ['mc', 1, 'Slowly.', 'A', 1]);
+  assert.deepEqual(altsOf('press'), ['fly', 'dip']);
+});
+
+check('an exercise added on the page never takes the id of another with sets under it', () => {
+  const list = dayList(1, 1, 1);
+  assert.equal(idFor(1, 1, 'fly', list, {}), 'A1-21', 'the one it has on this day in another cycle');
+  assert.equal(idFor(1, 1, 'dip', list, {}), 'A1-99', 'a new one, far from where the program counts');
+  // It was A1-99 once, and was taken out again with sets logged.
+  const docs = { 's:c1-w2-d1': { x: { 'A1-99': { kg: 10, r: [8] } } }, lifts: { bench: { e: 100 } }, week: null };
+  assert.equal(idFor(1, 1, 'walk', list, docs), 'A1-98');
+  applyEdits({ [editKey('A', 1, 1, 3)]: { list: [{ ...list[0], id: 'A1-99', mv: 'dip' }] } });
+  assert.equal(idFor(1, 1, 'dip', list, docs), 'A1-99', 'and the same movement comes back to its own');
+  assert.equal(idFor(1, 1, 'walk', list, {}), 'A1-98');
+  applyEdits({});
+});
+
+check('an exercise starts from the last time its movement was trained, on any day of any cycle', () => {
+  const on = (c, w, i = 0) => dayList(w, 1, c)[i];
+  const log = (entries) => ({ lifts: LIFTS, docs: Object.fromEntries(Object.entries(entries).map(([key, x]) => [key, { x }])) });
+  // Nothing logged: the first press starts from the bench, and so does the next cycle's.
+  assert.equal(targetFor(log({}), on(2, 7), 2, 7).kg, 67.5); // 100 / (1 + 14/30) = 68.2
+  // 70 kg for 8, 8, 8 at 6–8: in another rep range its estimated max, 88.7, gives 12 reps with 2 in hand.
+  const pressed = log({ 's:c1-w5-d1': { 'A1-1': { kg: 70, r: [8, 8, 8] } }, 's:c1-w6-d1': { 'A1-1': { kg: 50, r: [6, 6] } } });
+  const press = targetFor(pressed, on(2, 7), 2, 7);
+  assert.deepEqual([press.kg, press.r], [60, [12, 12, 12]]);
+  assert.match(press.why, /^Worked out from cycle 1 for 12 reps/);
+  // The same rep range: carried on, though it moved from Version B to Version A.
+  const flew = targetFor(log({ 's:c1-w11-d1': { 'B1-1': { kg: 20, r: [12, 12, 12] } } }), on(2, 1), 2, 1);
+  assert.deepEqual([flew.kg, flew.r], [22.5, [8, 8, 8]]);
+  assert.match(flew.why, /^Beat cycle 1: every set hit 12/);
+  // Two cycles back, and never a session still ahead.
+  assert.equal(targetFor(log({ 's:c1-w2-d1': { 'A1-2': { kg: 40, r: [10, 10, 10] } } }), on(3, 1, 1), 3, 1).kg, 40);
+  assert.equal(targetFor(log({ 's:c2-w2-d1': { 'A1-2': { kg: 40, r: [10, 10, 10] } } }), on(1, 1, 1), 1, 1).kg, null);
+  // Last time, whichever cycle that was.
+  assert.equal(lastLog(pressed, on(2, 7), 2, 7), 'cycle 1 week 6, 50 kg × 6 · 6');
+  assert.equal(lastLog(pressed, on(1, 6), 1, 6), 'week 5, 70 kg × 8 · 8 · 8');
+});
+
+check('added weight and steps in another rep range', () => {
+  const log = (x, extra = {}) => ({ lifts: {}, docs: { 's:c1-w5-d3': { t: '2026-01-02', x }, 's:c1-w5-d5': { x }, ...extra } });
+  const dips = { 'A3-1': { kg: 10, r: [10, 10, 10] } };
+  const dip = dayList(1, 3, 2)[0]; // 5–6 where it was 6–10
+  assert.equal(targetFor(log(dips), dip, 2, 1).kg, 10, 'with no bodyweight on record, the same weight');
+  // 80 + 10 for 10 is a max of 120; for 5 with 2 in hand 97.3, of which 80 is the body.
+  assert.equal(targetFor(log(dips, { 'b:2026-01-01': { bw: 80 } }), dip, 2, 1).kg, 15);
+  assert.equal(targetFor(log({ 'A5-1': { kg: 12.5, r: [20, 20, 20] } }), dayList(1, 5, 2)[0], 2, 1).kg, 12.5, 'more steps, the same dumbbells');
 });
 
 /* ---- the real program, where this machine has it ---- */
@@ -325,44 +409,54 @@ if (existsSync(PRIVATE)) {
     for (const x of Object.values(EX)) {
       const m = MOVES[x.mv];
       assert.ok(m, `${x.id}: no movement "${x.mv}"`);
-      assert.ok(m.setup && m.steps.length >= 3 && m.avoid.length >= 2, `${x.mv}: incomplete form guide`);
+      assert.ok(m.setup && (m.cues ?? m.steps).length >= 3 && m.avoid.length >= 2, `${x.mv}: incomplete form guide`);
+      if (real.cycles) assert.ok(m.aim && m.feel && m.hold?.use && altsOf(x.mv).length >= 3, `${x.mv}: no emphasis, feel, grip or alternatives`);
       assert.ok(m.use?.length || m.demo?.p, `${x.mv}: no pictures and no figure`);
       assert.ok(KINDS[x.k], `${x.id}: kind "${x.k}"`);
     }
   });
 
-  check('the program: ids are unique and filed under their own day', () => {
-    let n = 0;
-    for (const v of ['A', 'B']) {
-      VERSIONS[v].days.forEach((list, i) => {
-        for (const x of list) assert.equal(x.day, i + 1, `${x.id} sits on day ${i + 1}`);
-        n += list.length;
-      });
+  check('the program: an id is one movement, on its own day of its own version', () => {
+    const is = {};
+    for (const c of CYCLES) {
+      for (const v of ['A', 'B']) {
+        c[v].days.forEach((list, i) => {
+          for (const x of list) {
+            assert.ok(x.id.startsWith(`${v}${i + 1}-`), `${x.id} sits on ${v}${i + 1}`);
+            assert.equal((is[x.id] ??= x.mv), x.mv, `${x.id} is two movements`);
+          }
+          assert.equal(new Set(list.map((x) => x.id)).size, list.length, `cycle ${c.name}, ${v}${i + 1}: an id is there twice`);
+        });
+      }
     }
-    assert.equal(Object.keys(EX).length, n, 'an id is used twice');
   });
 
-  check("the program: each day's sets add up to the volume it states", () => {
-    const word = { trap: 'traps', shoulder: 'shoulders', quad: 'quads', hamstring: 'hamstrings', hip: 'hips', sumo: 'hips', calf: 'calves', ab: 'abs' };
-    for (const v of ['A', 'B']) {
-      VERSIONS[v].days.forEach((list, i) => {
-        const got = {};
-        for (const x of list) {
-          const gs = groupsOf(x.mv);
-          for (const g of gs) got[g] = (got[g] ?? 0) + x.s;
-          if (gs.some((g) => g.endsWith('-delt'))) got.shoulders = (got.shoulders ?? 0) + x.s;
+  if (real.cycles) {
+    check('the program: no two cycles share half their exercises, and each trains the whole body twice over', () => {
+      const has = CYCLES.map((c) => new Set([c.A, c.B].flatMap((h) => h.days.flat().map((x) => x.mv))));
+      has.forEach((a, i) => has.slice(i + 1).forEach((b, j) => {
+        const share = [...a].filter((mv) => b.has(mv)).length / Math.min(a.size, b.size);
+        assert.ok(share < 0.5, `cycles ${i + 1} and ${i + j + 2} share ${Math.round(share * 100)}%`);
+      }));
+      for (const c of CYCLES) {
+        for (const h of [c.A, c.B]) {
+          const mvs = h.days.flat().map((x) => x.mv);
+          assert.equal(new Set(mvs).size, mvs.length, `cycle ${c.name}: a movement twice in a week`);
+          for (const g of ['chest', 'back', 'side-delt', 'rear-delt', 'biceps', 'triceps', 'quads', 'hamstrings', 'hips', 'calves', 'abs']) {
+            assert.ok(mvs.some((mv) => groupsOf(mv).includes(g)), `cycle ${c.name}: nothing for ${g}`);
+          }
         }
-        const said = [...VERSIONS[v].vol[i].matchAll(/(\d+) ([a-z-]+)/g)];
-        assert.ok(said.length, `Version ${v} day ${i + 1}: no volume stated`);
-        for (const [, n, w] of said) assert.equal(got[word[w] ?? w], +n, `Version ${v} day ${i + 1}: ${w}`);
-      });
-    }
-  });
+      }
+    });
+  }
 
   if (existsSync(DIST)) {
     check('the built site carries none of the program', () => {
       // Sentences of it, cut where HTML or JS might escape a character.
-      const text = [real.lede, real.manual, ...real.days.map((d) => d.note), ...Object.values(real.phases).map((p) => p.how), ...Object.values(real.moves).map((m) => m.setup)];
+      const text = [
+        real.lede, real.manual, ...real.days.map((d) => d.note), ...Object.values(real.phases).map((p) => p.how), ...(real.cycles ?? []).map((c) => c.goal),
+        ...Object.values(real.moves).flatMap((m) => [m.setup, m.aim, m.feel, m.also, ...(m.cues ?? []).map(([, how]) => how), ...m.avoid]),
+      ].filter(Boolean);
       const needles = [...new Set(text.flatMap((t) => t.split(/<[^>]*>|["'\n<>&\\]/)).map((t) => t.trim()).filter((t) => t.length >= 30))];
       assert.ok(needles.length > 50, `only ${needles.length} sentences to look for`);
       const files = readdirSync(DIST, { recursive: true }).filter((f) => /\.(html|js|mjs|json|xml|txt|css)$/.test(f));

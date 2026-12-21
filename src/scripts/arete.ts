@@ -8,16 +8,16 @@
  *
  * The program itself arrives the same way, as the document `program`, which
  * only the private side writes (scripts/arete.mjs): this script fills the page
- * with it (applyProgram) and keeps it on the device with the log. The numbers
- * come from src/lib/arete/engine.ts; each movement is shown by its drawings
- * from the exercise library, or a figure from figure.ts where the library had
- * none that fit, beside a map of the muscles it works.
+ * with it (applyProgram) and keeps it on the device beside the log. The numbers
+ * come from src/lib/arete/engine.ts; each movement is shown by its animation or
+ * drawings from the exercise library, or a figure from figure.ts where the
+ * library had none that fit, beside a map of the muscles it works.
  */
 import {
-  DAYS, KINDS, LIFTS, PHASES, WEEKS, MAX_CYCLE, EX, VERSIONS, phaseOf, dayList, sessionKey, blockStart, versionOf, loadProgram,
-  applyEdits, editKey, type Exercise, type Kind, type Lifts, type Program,
+  DAYS, KINDS, LIFTS, PHASES, WEEKS, MAX_CYCLE, EX, CYCLES, cycleOf, phaseOf, programDay, dayList, idFor, sessionKey, blockStart, versionOf,
+  loadProgram, applyEdits, editKey, exercise, type Exercise, type Kind, type Lifts, type Program,
 } from '../lib/arete/program.ts';
-import { MOVES, GROUPS, MUSCLE_NAMES, restOf, tempoOf, groupsOf, type Muscle } from '../lib/arete/moves.ts';
+import { MOVES, GROUPS, MUSCLE_NAMES, altsOf, restOf, tempoOf, groupsOf, type Muscle } from '../lib/arete/moves.ts';
 import { Player, timing, phase, muscleMap, type Timing } from '../lib/arete/figure.ts';
 import {
   targetFor, tgtText, lastLog, cell, fmt, rng, unitOf, got, history, metricOf, volume, plannedVolume,
@@ -29,6 +29,8 @@ import {
 const API = '/artifacts/private/api/arete';
 const MEDIA = `${API}/media/`;
 const CACHE = 'arete-cache-v1';
+/** The program's copy on this device, apart from the log: it is many times the size, and the log is written at every set. */
+const PROGRAM = 'arete-program';
 /** Sets an exercise can hold in one session; the Worker refuses more. */
 const MAX_SETS = 8;
 const UI_KEY = 'arete-ui';
@@ -83,17 +85,27 @@ const nice = (iso?: string): string =>
   iso ? new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
 const where = (c: number, w: number, d: number): string => `C${c} · W${w} · D${d}`;
 
-function loadCache(): void {
+/** Reads the log kept on this device. Until December 2026 the program was among its documents: it is handed back. */
+function loadCache(): Program | undefined {
   try {
     const j = JSON.parse(localStorage.getItem(CACHE) ?? 'null');
     if (j && typeof j === 'object') {
-      docs = j.docs ?? {};
+      const { program, ...log } = j.docs ?? {};
+      docs = log;
       dirty = new Set(j.dirty ?? []);
+      return program;
     }
   } catch {
     /* a broken cache is replaced by the server's copy */
   }
-  applyProgram();
+}
+/** The program kept on this device, if one is. */
+function keptProgram(): Program | undefined {
+  try {
+    return JSON.parse(localStorage.getItem(PROGRAM) ?? 'null') ?? undefined;
+  } catch {
+    return undefined;
+  }
 }
 function saveCache(): void {
   try {
@@ -122,10 +134,12 @@ function saveUI(): void {
   }
 }
 const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
-/** The program as it stands now, the owner's changes included. */
-const current = (): Exercise[] => [1, 7].flatMap((w) => [1, 2, 3, 4, 5].flatMap((d) => [...dayList(w, d, Infinity)]));
-/** The days a movement is on now: A1, B3… */
-const daysOf = (mv: string): string[] => [...new Set(current().filter((x) => x.mv === mv).map((x) => `${x.v}${x.day}`))];
+/** What a cycle trains, the owner's changes to it included, as each version ends. */
+const trains = (c: number): Exercise[] => [6, 12].flatMap((w) => [1, 2, 3, 4, 5].flatMap((d) => [...dayList(w, d, c)]));
+/** The numbers of the cycles this time round: 1–9, then 10–18. */
+const round = (): number[] => CYCLES.map((_, i) => ui.c - ((ui.c - 1) % CYCLES.length) + i);
+/** A cycle by number and name: "3 · Its name". */
+const cycleName = (c: number): string => [c, cycleOf(c).name].filter(Boolean).join(' · ');
 
 /* ------------------------------------------------------------ sync ---- */
 
@@ -151,21 +165,18 @@ async function pull(): Promise<void> {
     if (!json) return setMode('local');
     const body = await res.json().catch(() => ({}));
     if (!res.ok) return setMode('error', body.message ?? `The log server answered ${res.status}.`);
-    const server: Docs = body.docs ?? {};
+    const { program, ...server } = (body.docs ?? {}) as Docs;
     for (const [k, v] of Object.entries(server)) {
-      if (k === 'program') {
-        docs.program = v;
-        continue;
-      }
       if (stamp(docs[k]) > stamp(v)) dirty.add(k);
       else if (stamp(docs[k]) < stamp(v) || !(k in docs)) {
         docs[k] = v;
+        if (k.startsWith('p:')) libraryOf = '';
         dirty.delete(k);
       }
     }
-    for (const k of Object.keys(docs)) if (!(k in server) && k !== 'program') dirty.add(k);
+    for (const k of Object.keys(docs)) if (!(k in server)) dirty.add(k);
     saveCache();
-    applyProgram();
+    applyProgram(program as Program | undefined);
     try {
       localStorage.setItem('codex-owner', '1');
       document.documentElement.dataset.owner = '';
@@ -260,12 +271,16 @@ function setMode(m: Mode, msg = ''): void {
 
 /* --------------------------------------------------------- program ---- */
 
-let applied: unknown;
-/** The program arrived, or changed: load it and fill what is only its words. */
-function applyProgram(): void {
-  const p = docs.program as Program | undefined;
-  if (!p || p === applied) return;
+let applied: Program | undefined;
+/** The program arrived, or changed: load it, keep it on this device, and fill what is only its words. */
+function applyProgram(p: Program | undefined, kept = false): void {
+  if (!p || (p.u && p.u === applied?.u)) return;
   applied = p;
+  try {
+    if (!kept) localStorage.setItem(PROGRAM, JSON.stringify(p));
+  } catch {
+    /* storage full or blocked: the server's copy still works */
+  }
   loadProgram(p);
   applyEdits(docs);
   ready = true;
@@ -278,7 +293,7 @@ function applyProgram(): void {
   // Read before the owner's own rest days are put in the table.
   const t = weekTable();
   programRest = t ? t.order.flatMap((d, i) => (d ? [] : [t.order.slice(0, i).filter(Boolean).pop() ?? 5])) : [];
-  buildLibrary();
+  libraryOf = '';
   buildLifts();
 }
 
@@ -324,6 +339,7 @@ function render(fromServer = false): void {
   if (ui.view === 'session' && !(fromServer && typing)) renderSession();
   if (ui.view === 'weeks') renderWeeks();
   if (ui.view === 'progress') renderProgress();
+  if (ui.view === 'exercises') buildLibrary();
   if (ui.view === 'manual') {
     fillLifts();
     placeRests();
@@ -350,7 +366,7 @@ function renderFigs(): void {
     const dd = $<HTMLElement>(`[data-fig="${name}"]`);
     if (dd) dd.replaceChildren(typeof main === 'number' ? String(main) : main, small ? h('small', {}, small) : '');
   };
-  fig('next', h('button', { type: 'button', class: 'pl-link', onclick: () => go(nx.c, nx.w, nx.d, 'session') }, `W${nx.w} · Day ${nx.d}`), `${DAYS[nx.d - 1].name}${nx.c > 1 ? ` · cycle ${nx.c}` : ''}`);
+  fig('next', h('button', { type: 'button', class: 'pl-link', onclick: () => go(nx.c, nx.w, nx.d, 'session') }, `W${nx.w} · Day ${nx.d}`), `${DAYS[nx.d - 1].name}${nx.c > 1 ? ` · cycle ${cycleName(nx.c)}` : ''}`);
   let done = 0;
   let planned = 0;
   for (let d = 1; d <= 5; d++) {
@@ -359,10 +375,10 @@ function renderFigs(): void {
     planned += x.planned;
   }
   fig('week', `${done} / ${planned}`, `sets in week ${ui.w} · ${PHASES[phaseOf(ui.w)].label.toLowerCase()}`);
-  const trained = sessions().filter(([, sx]) => sx.f || Object.values(sx.x ?? {}).some((L) => logged(L)));
-  const first = trained.map(([, sx]) => sx.t).filter(Boolean).sort()[0];
+  const trained = trainedIn();
+  const first = trained.map((sx) => sx.t).filter(Boolean).sort()[0];
   fig('count', trained.length, first ? `since ${nice(first)}` : 'none yet');
-  const recs = records().filter((r) => r.p.c === ui.c);
+  const recs = records().filter((p) => p.c === ui.c);
   fig('prs', recs.length, `new bests in cycle ${ui.c}`);
 }
 
@@ -370,20 +386,18 @@ function sessions(): [string, Session][] {
   return Object.entries(docs).filter(([k]) => k.startsWith('s:')) as [string, Session][];
 }
 
+/** The sessions with anything logged or marked complete, in one cycle or in all of them. */
+const trainedIn = (c?: number): Session[] =>
+  sessions().filter(([key, sx]) => (!c || key.startsWith(`s:c${c}-`)) && (sx.f || Object.values(sx.x ?? {}).some((L) => logged(L)))).map(([, sx]) => sx);
+
 /** Every session that beat the movement's best before it. */
-function records(): { mv: string; p: Point; was: number }[] {
-  const out: { mv: string; p: Point; was: number }[] = [];
-  const k = ctx();
-  for (const mv of new Set(Object.values(EX).map((x) => x.mv))) {
-    let best = 0;
-    for (const p of history(k, mv)) {
-      if (p.m > best) {
-        if (best > 0) out.push({ mv, p, was: best });
-        best = p.m;
-      }
-    }
-  }
-  return out;
+function records(): Point[] {
+  const best = new Map<string, number>();
+  return history(ctx()).filter((p) => {
+    const was = best.get(p.x.mv) ?? 0;
+    if (p.m > was) best.set(p.x.mv, p.m);
+    return was > 0 && p.m > was;
+  });
 }
 
 /* ---- the bar ---- */
@@ -392,11 +406,9 @@ function renderBar(): void {
   // Nine cycles, more as they are used, and always the next one to start.
   const sel = $<HTMLSelectElement>('#pl-cycle');
   const top = Math.min(MAX_CYCLE - 1, Math.max(9, ui.c, ...sessions().map(([key]) => parseInt(key.slice(3), 10) || 1)));
-  if (sel && sel.options.length !== top + 1) {
-    sel.replaceChildren(
-      ...Array.from({ length: top }, (_, i) => h('option', { value: i + 1 }, `${i + 1}`)),
-      h('option', { value: top + 1 }, `${top + 1} · new`),
-    );
+  const names = Array.from({ length: top + 1 }, (_, i) => cycleName(i + 1));
+  if (sel && names.join() !== [...sel.options].map((o) => o.text).join()) {
+    sel.replaceChildren(...names.map((name, i) => h('option', { value: i + 1 }, name)));
   }
   if (sel) sel.value = String(ui.c);
   const k = ctx();
@@ -493,7 +505,8 @@ function renderSession(): void {
   if (!root) return;
   const { c, w, d } = ui;
   const k = ctx();
-  const info = dayInfo(w, d);
+  const info = dayInfo(c, w, d);
+  const { name, goal } = cycleOf(c);
   const ph = phaseOf(w);
   const sx = sessOf(c, w, d);
   const list = dayList(w, d, c);
@@ -505,9 +518,9 @@ function renderSession(): void {
     h(
       'div',
       {},
-      h('p', { class: 'pl-kicker' }, `Cycle ${c} · Week ${w} · Day ${d}`),
+      h('p', { class: 'pl-kicker' }, `Cycle ${cycleName(c)} · Week ${w} · Day ${d}`),
       h('h2', { class: 'pl-h2' }, DAYS[d - 1].name),
-      h('p', { class: 'pl-note' }, `Version ${info.v}: ${info.focus.toLowerCase()} · ${list === VERSIONS[info.v].days[d - 1] ? info.vol : setsByGroup(list)}`),
+      h('p', { class: 'pl-note' }, [`Version ${info.v}`, info.focus, setsByGroup(list)].filter(Boolean).join(' · ')),
     ),
     h(
       'div',
@@ -534,6 +547,7 @@ function renderSession(): void {
   const notes = h(
     'div',
     { class: 'pl-lines' },
+    goal && ph === 'intro' ? h('p', {}, h('b', {}, name), goal) : null,
     h('p', {}, h('b', {}, PHASES[ph].label), PHASES[ph].how),
     h('p', {}, h('b', {}, 'Today'), DAYS[d - 1].note),
   );
@@ -567,12 +581,10 @@ function renderSession(): void {
   attachFigures(root);
 }
 
-/** A changed day's sets per muscle group, in the words the program uses for its own days. */
+/** A day's sets per muscle group: "Sets: 4 of one group, 3 of another". */
 function setsByGroup(list: readonly Exercise[]): string {
-  return GROUPS.map((g) => [g.name.toLowerCase(), list.filter((x) => groupsOf(x.mv).includes(g.key)).reduce((n, x) => n + x.s, 0)] as const)
-    .filter(([, n]) => n)
-    .map(([name, n]) => `${n} ${name} sets`)
-    .join(', ');
+  const sets = GROUPS.map((g) => [g.name.toLowerCase(), list.filter((x) => groupsOf(x.mv).includes(g.key)).reduce((n, x) => n + x.s, 0)] as const);
+  return `Sets: ${sets.filter(([, n]) => n).map(([name, n]) => `${n} ${name}`).join(', ')}`;
 }
 
 /** A number as typed: whole for reps, with a comma or a point for a weight; null for anything else. */
@@ -600,7 +612,7 @@ function card(x: Exercise, flag: boolean, superset?: 'A' | 'B'): HTMLElement {
   const warm = h('p', { hidden: true });
   const fig = h(
     'button',
-    { type: 'button', class: 'pl-card-fig', 'aria-label': `How to do ${x.name.toLowerCase()}`, onclick: () => openMove(x.mv) },
+    { type: 'button', class: 'pl-card-fig', 'aria-label': `How to do ${x.name.toLowerCase()}`, onclick: () => openMove(x.mv, x) },
     demoFor(x.mv),
     h('span', {}, 'Form guide'),
   );
@@ -827,8 +839,9 @@ function card(x: Exercise, flag: boolean, superset?: 'A' | 'B'): HTMLElement {
     }
     // A new best, against every session of the movement before this one.
     const k2 = ctx();
-    const here = history(k2, x.mv).find((p) => p.c === c && p.w === w && p.day === d && p.id === x.id);
-    const before = history(k2, x.mv).filter((p) => p.c * 1000 + p.w * 10 + p.day < c * 1000 + w * 10 + d && p.m > 0);
+    const all = history(k2, x.mv);
+    const here = all.find((p) => p.c === c && p.w === w && p.day === d && p.x.id === x.id);
+    const before = all.filter((p) => p.c * 1000 + p.w * 10 + p.day < c * 1000 + w * 10 + d && p.m > 0);
     const best = before.length ? Math.max(...before.map((p) => p.m)) : 0;
     const { label, unit } = metricOf(x.mv, k2);
     pr.hidden = !(here && best > 0 && here.m > best);
@@ -886,9 +899,71 @@ function card(x: Exercise, flag: boolean, superset?: 'A' | 'B'): HTMLElement {
     commit();
   });
 
-  el.append(fig, top, log, acts, note, pr, ahead);
+  el.append(fig, top, log, acts, note, pr, ahead, altFold(x) ?? '');
   mark();
   return el;
+}
+
+/* ---- alternatives ---- */
+
+/** What the program itself has in an exercise's place. */
+const ownOf = (x: Exercise): Exercise | undefined => programDay(ui.w, ui.d, ui.c).find((y) => y.n === x.n);
+
+/** What can take an exercise's place: its alternatives, and before them the program's own where another stands in for it. */
+function standIns(x: Exercise): string[] {
+  const today = dayList(ui.w, ui.d, ui.c).map((y) => y.mv);
+  return [...new Set([ownOf(x)?.mv ?? '', ...altsOf(x.mv)])].filter((mv) => MOVES[mv] && !today.includes(mv));
+}
+
+/** An alternative: how it is done, its name and what it takes, and a button of your choice. */
+const altCard = (mv: string, from?: Exercise, action?: HTMLElement): HTMLElement =>
+  h(
+    'li',
+    { class: 'pl-altc' },
+    h(
+      'button',
+      { type: 'button', class: 'pl-altc-open', onclick: () => openMove(mv, from) },
+      demoFor(mv),
+      h('span', {}, h('b', {}, MOVES[mv].name), h('small', {}, MOVES[mv].gear)),
+    ),
+    action ?? '',
+  );
+
+/** The alternatives folded under a card. Drawn when it is first opened: most never are. */
+function altFold(x: Exercise): HTMLElement | null {
+  const keys = standIns(x);
+  if (!keys.length) return null;
+  const list = h('ul', { class: 'pl-altcs' });
+  const fold: HTMLDetailsElement = h(
+    'details',
+    {
+      class: 'pl-fold',
+      ontoggle: () => {
+        if (!fold.open || list.childElementCount) return;
+        const button = (mv: string) =>
+          h('button', { type: 'button', class: 'pl-btn pl-btn-quiet', onclick: (e: Event) => takePlace(x, mv, e.currentTarget as HTMLElement) }, mv === ownOf(x)?.mv ? 'Put back' : 'Do this instead');
+        list.append(...keys.map((mv) => altCard(mv, x, button(mv))));
+        attachFigures(list);
+      },
+    },
+    h('summary', {}, 'Alternatives', h('small', {}, keys.map((mv) => MOVES[mv].name).join(' · '))),
+    list,
+  );
+  return fold;
+}
+
+/** Puts a movement in an exercise's place, from this week until the version ends. */
+function takePlace(x: Exercise, mv: string, button: HTMLElement): void {
+  const { c, w, d } = ui;
+  // Its sets of this week would go out of sight with it.
+  if (got(ctx(), c, x, w)) return void (button.textContent = 'Clear its sets first');
+  const list = dayList(w, d, c).map((y) => ({ ...y }));
+  const i = list.findIndex((y) => y.id === x.id);
+  if (i < 0) return;
+  swapIn(list, i, mv);
+  $<HTMLDialogElement>('#pl-move')?.close();
+  saveDay(list);
+  $<HTMLElement>(`[data-id="${list[i].id}"] .pl-card-fig`)?.focus({ preventScroll: true });
 }
 
 /** The bottom of a session: totals, the day's closing note, a note of your own. */
@@ -899,7 +974,7 @@ function renderEnd(end: HTMLElement): void {
   const ss = sessionSets(k, c, w, d);
   const tons = tonnage(k, c, w, d);
   const mins = sx.a && sx.b ? Math.round((sx.b - sx.a) / 60000) : 0;
-  const recs = records().filter((r) => r.p.c === c && r.p.w === w && r.p.day === d).length;
+  const recs = records().filter((p) => p.c === c && p.w === w && p.day === d).length;
   const prev = end.querySelector('textarea');
   const focused = prev && document.activeElement === prev;
   if (focused) {
@@ -964,25 +1039,18 @@ function editDay(on: boolean): void {
   $('#v-session')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
 }
 
-/** How a movement is done where the program already has it: its kind, start weight and hints. */
+/** A movement as an exercise: its sets and reps where the program has it, else three sets of 8–12. */
 const template = (mv: string): Exercise =>
-  Object.values(EX).find((x) => x.mv === mv) ?? { id: '', n: '', name: MOVES[mv].name, s: 3, lo: 8, hi: 12, k: 'mc', t: '', mv, v: 'A', day: 1 };
+  Object.values(EX).find((x) => x.mv === mv) ?? exercise({ id: '', n: '', s: 3, lo: 8, hi: 12, t: '', mv });
 /** Weight and reps, bodyweight reps, or seconds: a swap keeps the rep range only within one. */
 const counted = (k: Kind): string => (KINDS[k].sec ? 'sec' : KINDS[k].bw ? 'bw' : 'kg');
 
-/** The id a movement takes on the day being changed: the one it had on this day before, so its log carries on, else the next free. */
-function idFor(list: Exercise[], mv: string): string | null {
-  const pre = `${versionOf(ui.w)}${ui.d}-`;
-  const taken = new Set(list.map((x) => x.id));
-  const before = Object.values(EX).find((x) => x.id.startsWith(pre) && x.mv === mv && !taken.has(x.id));
-  if (before) return before.id;
-  const top = Math.max(0, ...[...Object.keys(EX), ...taken].filter((id) => id.startsWith(pre)).map((id) => +id.slice(pre.length)));
-  return top < 99 ? pre + (top + 1) : null;
-}
-
 function swapIn(list: Exercise[], i: number, mv: string): void {
   const old = list[i];
-  const id = idFor(list, mv);
+  // The program's own movement goes back as the program has it.
+  const own = ownOf(old);
+  if (own?.mv === mv) return void (list[i] = { ...own });
+  const id = idFor(ui.w, ui.d, mv, list, docs);
   if (!id) return toast('This day has no room for another exercise.');
   const tpl = template(mv);
   const keep = counted(tpl.k) === counted(old.k);
@@ -993,13 +1061,13 @@ function swapIn(list: Exercise[], i: number, mv: string): void {
 }
 
 function addTo(list: Exercise[], mv: string): void {
-  const id = idFor(list, mv);
+  const id = idFor(ui.w, ui.d, mv, list, docs);
   if (!id) return toast('This day has no room for another exercise.');
   const n = Math.max(0, ...list.map((x) => parseInt(x.n, 10) || 0)) + 1;
   list.push({ ...template(mv), id, n: String(n), v: versionOf(ui.w), day: ui.d, w: undefined });
 }
 
-/** Saves the day from this cycle and week on; null puts the program's day back. */
+/** Saves the day from this week until the version ends; null puts the program's day back. */
 function saveDay(list: Exercise[] | null): void {
   const { c, w, d } = ui;
   const v = versionOf(w);
@@ -1013,13 +1081,12 @@ function saveDay(list: Exercise[] | null): void {
       else if (y.lo > y.hi) [y.lo, y.hi] = [y.hi, y.lo];
       return y;
     });
-  const mine = list && JSON.stringify(plain(list)) !== JSON.stringify(plain(VERSIONS[v].days[d - 1])) ? plain(list) : null;
+  const mine = list && JSON.stringify(plain(list)) !== JSON.stringify(plain(programDay(w, d, c))) ? plain(list) : null;
   save(editKey(v, d, c, w), { list: mine });
   draft = null;
-  applyEdits(docs);
-  buildLibrary();
+  libraryOf = '';
   render();
-  toast(mine ? `Day ${d} changed from week ${w} on` : `Day ${d} is the program's again from week ${w} on`);
+  toast(mine ? `Day ${d} changed, weeks ${w}–${blockStart(w) + 5}` : `Day ${d} is the program’s again from week ${w} on`);
 }
 
 /** The day's exercises as fields: name, sets, range and note; swap, remove, add. */
@@ -1028,7 +1095,6 @@ function editor(): HTMLElement {
   const { c, w, d } = ui;
   const v = versionOf(w);
   const redraw = () => $('.pl-edit')?.replaceWith(editor());
-  const byName = new Map(Object.entries(MOVES).map(([k, x]) => [x.name.toLowerCase(), k]));
   const muscles = (mv: string) => (MOVES[mv].p.length ? MOVES[mv].p : (MOVES[mv].s ?? []));
   const options = (mvs: string[]) => mvs.map((mv) => h('option', { value: mv }, MOVES[mv].name));
   const int = (e: Event) => {
@@ -1046,7 +1112,7 @@ function editor(): HTMLElement {
       if (n != null) x[end] = clamp(n, 1, 999);
       else if (KINDS[x.k].bw) x[end] = null;
     };
-    const alts = [...new Set((m.alt ?? []).map((a) => byName.get(a.toLowerCase())).filter((k): k is string => !!k && k !== x.mv))];
+    const alts = altsOf(x.mv);
     const same = Object.keys(MOVES).filter((k) => k !== x.mv && !alts.includes(k) && muscles(k).some((q) => muscles(x.mv).includes(q))).sort(byGroup);
     return h(
       'li',
@@ -1094,7 +1160,7 @@ function editor(): HTMLElement {
   return h(
     'div',
     { class: 'pl-edit' },
-    h('p', { class: 'pl-note' }, `Version ${v}, day ${d}. Changes hold from cycle ${c}, week ${w} on, this week included; the sessions before it keep what they had.`),
+    h('p', { class: 'pl-note' }, `Cycle ${cycleName(c)}, version ${v}, day ${d}. Changes hold from this week to week ${blockStart(w) + 5}. The sessions before it keep what they had, and the other cycles stay as they are.`),
     h('ol', { class: 'pl-cards' }, ...rows),
     h(
       'label',
@@ -1119,7 +1185,7 @@ function editor(): HTMLElement {
       { class: 'pl-actions' },
       h('button', { type: 'button', class: 'pl-btn', onclick: () => saveDay(list) }, 'Save changes'),
       h('button', { type: 'button', class: 'pl-btn pl-btn-quiet', onclick: () => editDay(false) }, 'Cancel'),
-      dayList(w, d, c) !== VERSIONS[v].days[d - 1] ? h('button', { type: 'button', class: 'pl-link', onclick: () => saveDay(null) }, 'Put the program’s day back') : '',
+      dayList(w, d, c) !== programDay(w, d, c) ? h('button', { type: 'button', class: 'pl-link', onclick: () => saveDay(null) }, 'Put the program’s day back') : '',
     ),
   );
 }
@@ -1272,6 +1338,47 @@ function initTimer(): void {
 
 /* --------------------------------------------------- twelve weeks ---- */
 
+/** The program's cycles side by side: what each is for, and the sessions of it trained. Choosing one opens its weeks. */
+function cycleCards(): HTMLElement {
+  return h(
+    'ol',
+    { class: 'pl-cycles' },
+    ...round().map((c) => {
+      const n = trainedIn(c).length;
+      return h(
+        'li',
+        {},
+        h(
+          'button',
+          { type: 'button', 'aria-current': String(c === ui.c), onclick: () => go(c, ui.w, ui.d) },
+          h('span', { class: 'pl-num' }, c),
+          h('b', {}, cycleOf(c).name),
+          h('span', {}, cycleOf(c).goal),
+          h('small', {}, n ? `${n}/${WEEKS * DAYS.length} done` : ''),
+        ),
+      );
+    }),
+  );
+}
+
+/** What each day of a cycle is about, in both versions. */
+function focusTable(c: number): HTMLElement {
+  return h(
+    'div',
+    { class: 'pl-tablewrap' },
+    h(
+      'table',
+      { class: 'pl-table pl-focus' },
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Day'), h('th', { scope: 'col' }, 'Version A, weeks 1–6'), h('th', { scope: 'col' }, 'Version B, weeks 7–12'))),
+      h(
+        'tbody',
+        {},
+        ...DAYS.map((dd, i) => h('tr', {}, h('th', { scope: 'row' }, `${i + 1} · ${dd.name}`), ...[1, 7].map((w) => h('td', {}, dayInfo(c, w, i + 1).focus)))),
+      ),
+    ),
+  );
+}
+
 function renderWeeks(): void {
   const root = $<HTMLElement>('#v-weeks');
   if (!root) return;
@@ -1280,7 +1387,7 @@ function renderWeeks(): void {
   const cal = h('div', { class: 'pl-cal', role: 'group', 'aria-label': `Cycle ${c}, week by week` });
   cal.append(h('span', {}), ...DAYS.map((dd, i) => h('span', { class: 'hd', title: dd.name }, `Day ${i + 1}`)));
   for (let w = 1; w <= WEEKS; w++) {
-    cal.append(h('span', { title: PHASES[phaseOf(w)].label }, `W${w} · ${versionOf(w)}${phaseOf(w) === 'beast' ? '' : phaseOf(w) === 'intro' ? ' · intro' : ' · deload'}`));
+    cal.append(h('span', { title: PHASES[phaseOf(w)].label }, `W${w} · ${versionOf(w)} `, phaseOf(w) === 'beast' ? '' : h('small', {}, phaseOf(w))));
     for (let d = 1; d <= 5; d++) {
       const ss = sessionSets(k, c, w, d);
       const { t, f } = sessOf(c, w, d);
@@ -1323,8 +1430,13 @@ function renderWeeks(): void {
     h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Exercise'), ...Array.from({ length: 6 }, (_, i) => h('th', { scope: 'col' }, `W${w0 + i}${i === 0 ? ' intro' : i === 5 ? ' deload' : ''}`)))),
     h('tbody', {}, ...rows),
   );
+  const { goal } = cycleOf(c);
   root.replaceChildren(
-    h('h2', { class: 'pl-h2' }, `Cycle ${c}, twelve weeks`),
+    ...(CYCLES.length > 1
+      ? [h('h2', { class: 'pl-h2' }, 'The cycles'), h('p', { class: 'pl-note' }, 'Twelve weeks each, with exercises of its own. Choose one to see its weeks and plan it.'), cycleCards()]
+      : []),
+    h('h2', { class: 'pl-h2' }, `Cycle ${cycleName(c)}, twelve weeks`),
+    ...(goal ? [h('p', { class: 'pl-note' }, goal), focusTable(c)] : []),
     h('p', { class: 'pl-note' }, 'Each square is a session: sets logged against the sets planned. Open one to log it.'),
     cal,
     h('h2', { class: 'pl-h2' }, `Day ${ui.d} across Version ${versionOf(ui.w)}`),
@@ -1493,13 +1605,12 @@ function drawChart(pts: Pt[], o: { unit: string; label: string; bars?: boolean; 
 }
 
 function liftPts(mv: string): Pt[] {
-  const x0 = Object.values(EX).find((e) => e.mv === mv);
   return history(ctx(), mv)
     .filter((p) => p.m > 0)
     .map((p) => ({
       x: p.t ? nice(p.t) : `W${p.w}`,
       y: p.m,
-      tip: `${where(p.c, p.w, p.day)}${p.t ? ` · ${nice(p.t)}` : ''} · ${x0 ? logText(EX[p.id], p.e) : ''}`,
+      tip: `${where(p.c, p.w, p.day)}${p.t ? ` · ${nice(p.t)}` : ''} · ${logText(p.x, p.e)}`,
     }));
 }
 
@@ -1507,17 +1618,22 @@ function renderProgress(): void {
   const root = $<HTMLElement>('#v-progress');
   if (!root) return;
   const k = ctx();
-  const known = [...new Set(Object.values(EX).map((x) => x.mv))].filter((mv) => history(k, mv).some((p) => p.m > 0));
+  // Every movement's best session, and with it the list of those there is something to show of.
+  const best = new Map<string, Point>();
+  for (const p of history(k)) if (p.m > (best.get(p.x.mv)?.m ?? 0)) best.set(p.x.mv, p);
+  const byName = (a: string, b: string) => MOVES[a].name.localeCompare(MOVES[b].name);
+  const known = [...best.keys()].sort(byName);
+  const ahead = [...new Set(trains(ui.c).map((x) => x.mv))].filter((mv) => !best.has(mv)).sort(byName);
   const firstOfDay = dayList(ui.w, ui.d, ui.c)[0]?.mv ?? Object.keys(MOVES)[0];
-  if (!ui.mv || !MOVES[ui.mv]) ui.mv = known.includes(firstOfDay) ? firstOfDay : (known[0] ?? firstOfDay);
+  if (![...known, ...ahead].includes(ui.mv)) ui.mv = best.has(firstOfDay) ? firstOfDay : (known[0] ?? firstOfDay);
 
   // One lift over time.
   const pick = h(
     'select',
     { 'aria-label': 'Exercise', onchange: (e: Event) => { ui.mv = (e.target as HTMLSelectElement).value; renderProgress(); } },
-    ...[...new Set(Object.values(EX).map((x) => x.mv))]
-      .sort((a, b) => MOVES[a].name.localeCompare(MOVES[b].name))
-      .map((mv) => h('option', { value: mv, selected: mv === ui.mv }, `${MOVES[mv].name}${known.includes(mv) ? '' : ' (not logged)'}`)),
+    ...([['Logged', known], [`Cycle ${ui.c}, not logged yet`, ahead]] as const)
+      .filter(([, mvs]) => mvs.length)
+      .map(([label, mvs]) => h('optgroup', { label }, ...mvs.map((mv) => h('option', { value: mv, selected: mv === ui.mv }, MOVES[mv].name)))),
   );
   const met = metricOf(ui.mv, k);
   const lift = h(
@@ -1562,7 +1678,7 @@ function renderProgress(): void {
       ),
     ),
   );
-  const sets = (g: string) => `${GROUPS.find((x) => x.key === g)?.name ?? g}: ${done[g] ?? 0} of ${plan[g] ?? 0} sets`;
+  const sets = (g: string) => region(g).name + (plan[g] ? `: ${done[g] ?? 0} of ${plan[g]} sets` : '');
   const level = (g: string) => (plan[g] ? Math.min(1, done[g] / plan[g]) : null);
   const maps = h('div', { class: 'pl-map' }, mapSvg('front', level, sets), mapSvg('back', level, sets));
   const vol = h(
@@ -1623,28 +1739,25 @@ function renderProgress(): void {
     h('div', { class: 'pl-grid2', style: 'margin-top:0.6rem' }, h('div', {}, h('h3', {}, 'Bodyweight'), chart(bwPts, { unit: 'kg', label: 'Bodyweight' })), h('div', {}, h('h3', {}, 'Waist'), chart(waPts, { unit: 'cm', label: 'Waist' }))),
   );
 
-  // Every movement's best.
-  const best = [...new Set(Object.values(EX).map((x) => x.mv))]
-    .map((mv) => {
-      const hs = history(k, mv).filter((p) => p.m > 0);
-      if (!hs.length) return null;
-      const top = hs.reduce((a, b) => (b.m > a.m ? b : a));
-      return { mv, top };
-    })
-    .filter((v): v is { mv: string; top: Point } => !!v)
-    .sort((a, b) => MOVES[a.mv].name.localeCompare(MOVES[b.mv].name));
   const recPanel = h(
     'section',
     { class: 'pl-panel' },
     h('h2', {}, 'Bests'),
     h('p', { class: 'pl-note' }, 'The best session of every movement so far: estimated max for weights, total reps for bodyweight, the longest hold.'),
-    best.length
-      ? h('ul', { class: 'pl-prs' }, ...best.map(({ mv, top }) => h('li', {}, h('span', {}, MOVES[mv].name), h('span', {}, `${fmt(top.m)} ${metricOf(mv, k).unit} · ${where(top.c, top.w, top.day)}`))))
+    known.length
+      ? h('ul', { class: 'pl-prs' }, ...known.map((mv) => {
+          const top = best.get(mv)!;
+          return h('li', {}, h('span', {}, MOVES[mv].name), h('span', {}, `${fmt(top.m)} ${metricOf(mv, k).unit} · ${where(top.c, top.w, top.day)}`));
+        }))
       : h('p', { class: 'pl-empty' }, 'Your bests appear here as you log.'),
   );
 
   root.replaceChildren(lift, keyLifts, vol, tonPanel, body, recPanel);
 }
+
+/** A region of the body map: a muscle group, or the forearms, which only ever help and have no group. */
+const region = (g: string): { name: string; muscles: readonly Muscle[] } =>
+  GROUPS.find((x) => x.key === g) ?? { name: MUSCLE_NAMES[g as Muscle], muscles: [g as Muscle] };
 
 /** The body from the front or behind, each muscle group shaded by `level`, 0–1, or plain for null. */
 function mapSvg(view: 'front' | 'back', level: (g: string) => number | null, title: (g: string) => string): SVGSVGElement {
@@ -1668,9 +1781,9 @@ function mapSvg(view: 'front' | 'back', level: (g: string) => number | null, tit
 /** The muscles a movement works, front and back: the main ones strong, the helpers light. */
 function targetMap(mv: string): HTMLElement {
   const m = MOVES[mv];
-  const has = (list: readonly Muscle[] | undefined, g: string) => !!list?.some((x) => GROUPS.find((y) => y.key === g)?.muscles.includes(x));
+  const has = (list: readonly Muscle[] | undefined, g: string) => !!list?.some((x) => region(g).muscles.includes(x));
   const level = (g: string) => (has(m.p, g) || has(m.s, g) ? 1 : null);
-  const title = (g: string) => `${GROUPS.find((x) => x.key === g)?.name ?? g}${has(m.p, g) ? ': worked' : has(m.s, g) ? ': helps' : ''}`;
+  const title = (g: string) => `${region(g).name}${has(m.p, g) ? ': worked' : has(m.s, g) ? ': helps' : ''}`;
   const map = h('div', { class: 'pl-map' }, mapSvg('front', level, title), mapSvg('back', level, title));
   for (const p of $$<SVGPathElement>('path[data-g]', map)) if (!has(m.p, p.dataset.g!) && has(m.s, p.dataset.g!)) p.classList.add('help');
   return map;
@@ -1685,12 +1798,12 @@ let raf = 0;
 let last = 0;
 
 /**
- * How a movement is shown: its drawings from the library on a plate, a start
- * and an end in turn over the length of one rep, or a single picture; in the
- * dialog, its animation if the library has one. Where the library had nothing
- * that fit, the figure from figure.ts, and failing that the muscles it works,
- * as where a picture cannot be had for want of a signal. In the dialog that
- * last case is null: the muscle map is there already.
+ * How a movement is shown: its animation from the library on a plate, or its
+ * drawings, a start and an end in turn over the length of one rep; in the
+ * dialog, its video if the library has one. Where the library had nothing that
+ * fit, the figure from figure.ts, and failing that the muscles it works, as
+ * where a picture cannot be had for want of a signal. In the dialog that last
+ * case is null: the muscle map is there already.
  */
 function demoFor(mv: string, big = false): Element | null {
   const m = MOVES[mv];
@@ -1705,10 +1818,16 @@ function demoFor(mv: string, big = false): Element | null {
     const tm = timing(m);
     const plate = h(
       'div',
-      { class: `pl-plate${md.frames.length > 1 ? ' pl-flip' : ''}`, style: `--rep:${(tm.down + tm.pause + tm.up + tm.top).toFixed(1)}s`, 'aria-hidden': 'true' },
+      {
+        class: `pl-plate${md.frames.length > 1 ? ' pl-flip' : ''}`, style: `--rep:${(tm.down + tm.pause + tm.up + tm.top).toFixed(1)}s`,
+        'data-moves': animated(mv), 'aria-hidden': 'true',
+      },
       // Line drawings and renders are on white: multiplied, the white takes the plate's colour.
       ...md.frames.map((f) => h('img', {
-        src: MEDIA + f, alt: '', loading: big ? null : 'lazy', decoding: 'async', class: f.startsWith('rd-') ? null : 'ink',
+        src: MEDIA + f, alt: '', loading: big ? null : 'lazy', decoding: 'async', class: /^(rd|oe)-/.test(f) ? null : 'ink',
+        onload: (e: Event) => {
+          if (animated(mv) && (reduced.matches || (e.currentTarget as HTMLElement).hidden)) freeze(plate, true);
+        },
         onerror: () => plate.replaceWith(muscles() ?? ''),
       })),
     );
@@ -1720,6 +1839,21 @@ function demoFor(mv: string, big = false): Element | null {
     return svg;
   }
   return muscles();
+}
+
+/** Whether a movement's picture moves by itself: an animation from the Open Exercises Dataset. */
+const animated = (mv: string): boolean => !!MOVES[mv]?.media?.frames?.[0].startsWith('oe-');
+/** Holds such a picture at its first frame, or lets it run again. */
+function freeze(plate: HTMLElement, on: boolean): void {
+  const img = $<HTMLImageElement>('img', plate);
+  if (!img) return;
+  $('canvas', plate)?.remove();
+  img.hidden = on;
+  if (!on || !img.naturalWidth) return;
+  const width = Math.min(img.naturalWidth, 2 * plate.clientWidth || img.naturalWidth);
+  const still = h('canvas', { width, height: Math.round((width * img.naturalHeight) / img.naturalWidth) });
+  still.getContext('2d')?.drawImage(img, 0, 0, still.width, still.height);
+  plate.append(still);
 }
 
 function svgFor(mv: string): SVGSVGElement {
@@ -1790,6 +1924,8 @@ function playBig(on: boolean): void {
   if (video && on) void video.play().catch(() => {});
   else video?.pause();
   $<HTMLElement>('.pl-flip', box)?.toggleAttribute('data-paused', !on);
+  const plate = $<HTMLElement>('[data-moves]', box);
+  if (plate) freeze(plate, !on);
   const svg = $<SVGSVGElement>('svg[data-demo]', box);
   if (svg && on) play(svg);
   else if (svg) {
@@ -1797,7 +1933,9 @@ function playBig(on: boolean): void {
     playerFor(svg)?.still();
   }
 }
-function openMove(mv: string): void {
+
+/** A movement's guide. `from` is the exercise on the session's card it was opened from, which another can replace. */
+function openMove(mv: string, from?: Exercise): void {
   const m = MOVES[mv];
   const dlg = $<HTMLDialogElement>('#pl-move');
   const box = $<HTMLElement>('#pl-move-media');
@@ -1808,41 +1946,31 @@ function openMove(mv: string): void {
   };
   set('#pl-move-h', m.name);
   set('#pl-move-gear', m.gear);
-  const names = (list?: readonly Muscle[]) => {
-    const n = (list ?? []).map((x) => MUSCLE_NAMES[x].toLowerCase());
-    return n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n.at(-1)}` : (n[0] ?? '');
-  };
-  set('#pl-move-muscles', `Works ${names(m.p) || 'the core'}${m.s?.length ? `, with help from ${names(m.s)}` : ''}.`);
-  set('#pl-move-setup', m.setup);
-  $('#pl-move-steps')?.replaceChildren(...m.steps.map((x) => h('li', {}, x)));
-  $('#pl-move-avoid')?.replaceChildren(...m.avoid.map((x) => h('li', {}, x)));
-  const tm = timing(m);
-  const tempo = tempoOf(mv);
-  set('#pl-move-tempo', `${tempo || `${tm.down} s down, ${tm.up} s up`} · ${restOf(mv) === 120 ? '2 min rest' : '45–60 s rest'}`);
-  const uses = current().filter((x) => x.mv === mv);
+  set('#pl-move-tempo', [tempoOf(mv), restOf(mv) === 120 ? '2 min rest' : '45–60 s rest'].filter(Boolean).join(' · '));
+
+  const part = (title: string, ...kids: Kid[]) => (kids.some(Boolean) ? h('section', {}, h('h3', { class: 'pl-h4' }, title), ...kids) : '');
+  const list = (muscles?: readonly Muscle[]) => muscles?.map((x, i) => (i ? MUSCLE_NAMES[x].toLowerCase() : MUSCLE_NAMES[x])).join(', ');
+  const table = (cls: string, rows: readonly (readonly [string, string | undefined])[]) =>
+    h('dl', { class: cls }, ...rows.flatMap(([a, b]) => (b ? [h('dt', {}, a), h('dd', {}, b)] : [])));
+  const alts = altsOf(mv);
+  // In the older program an alternative may be a name with no guide.
+  const named = (m.alt ?? []).filter((a) => !alts.some((k) => k === a || MOVES[k].name.toLowerCase() === a.toLowerCase()));
+  const uses = round().flatMap((c) => trains(c).filter((x) => x.mv === mv).map((x) => [`${CYCLES.length > 1 ? `Cycle ${cycleName(c)}, ` : ''}${x.v}${x.day}`, `${x.s} × ${rng(x)}${x.t ? ` · ${x.t}` : ''}`] as const));
   const pts = liftPts(mv);
-  // Alternatives the program has a guide for open it; the rest are names.
-  const byName = new Map(Object.entries(MOVES).map(([k, x]) => [x.name.toLowerCase(), k]));
-  $('#pl-move-alt')?.replaceChildren(
-    ...(m.alt ?? []).map((a) => {
-      const k = byName.get(a.toLowerCase());
-      const where = k ? daysOf(k).join(' · ') : '';
-      return h('li', {}, k ? h('button', { type: 'button', class: 'pl-link', 'data-move': k }, a) : a, where ? h('small', { class: 'pl-mv-where' }, where) : '');
-    }),
-  );
-  const alts = $<HTMLElement>('#pl-move-alts');
-  if (alts) alts.hidden = !m.alt?.length;
-  $('#pl-move-log')?.replaceChildren(
-    h('h3', { class: 'pl-h4' }, 'In the program'),
-    h(
-      'p',
-      { class: 'pl-note' },
-      uses.length
-        ? uses.map((x) => `Version ${x.v}, day ${x.day}: ${x.s} × ${rng(x)}${x.t ? `, ${x.t.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}` : ''}`).join('. ') + '.'
-        : 'Not in the program as it stands.',
-    ),
-    pts.length ? h('h3', { class: 'pl-h4' }, 'Your log') : '',
-    pts.length ? chart(pts, { ...metricOf(mv, ctx()), small: true, best: true }) : '',
+  $('#pl-move-guide')?.replaceChildren(
+    from && from.mv !== mv && standIns(from).includes(mv)
+      ? h('button', { type: 'button', class: 'pl-btn', onclick: (e: Event) => takePlace(from, mv, e.currentTarget as HTMLElement) }, `Do this instead of ${from.name.toLowerCase()}`)
+      : '',
+    part('Muscles', table('pl-facts', [
+      ['Primary', list(m.p) || 'The deep core'], ['Secondary', list(m.s)], ['Emphasis', m.aim], ['What you feel', m.feel], ['Also working', m.also],
+    ])),
+    part('Set up', h('p', {}, m.setup)),
+    m.hold ? part(m.hold.of, h('p', {}, m.hold.use), m.hold.or?.length ? table('pl-facts', m.hold.or) : '') : '',
+    part('The rep', h('ol', { class: m.cues ? 'pl-rep' : null }, ...(m.cues?.map(([a, b]) => h('li', {}, h('b', {}, a), b)) ?? m.steps?.map((x) => h('li', {}, x)) ?? []))),
+    part('Avoid', h('ul', {}, ...m.avoid.map((x) => h('li', {}, x)))),
+    part('Alternatives', alts.length ? h('ul', { class: 'pl-altcs' }, ...alts.map((a) => altCard(a, from))) : '', named.length ? h('p', { class: 'pl-note' }, named.join(' · ')) : ''),
+    part('In the program', uses.length ? table('pl-facts', uses) : h('p', { class: 'pl-note' }, 'On no day as the program stands: here as an alternative.')),
+    part('Your log', pts.length ? chart(pts, { ...metricOf(mv, ctx()), small: true, best: true }) : ''),
   );
 
   playBig(false);
@@ -1859,7 +1987,7 @@ function openMove(mv: string): void {
     credit.hidden = !m.media?.credit;
   }
   // The drawings in turn stand still, side by side, for reduced motion.
-  const moves = !!m.media?.video || (!m.media && !!m.demo) || ((m.media?.frames?.length ?? 0) > 1 && !reduced.matches);
+  const moves = !!m.media?.video || animated(mv) || (!m.media && !!m.demo) || ((m.media?.frames?.length ?? 0) > 1 && !reduced.matches);
   bigPlaying = moves && !reduced.matches;
   const btn = $<HTMLButtonElement>('#pl-move-play');
   if (btn) {
@@ -1867,6 +1995,8 @@ function openMove(mv: string): void {
     btn.textContent = bigPlaying ? 'Pause' : 'Play';
     btn.setAttribute('aria-pressed', String(!bigPlaying));
   }
+  const guide = $<HTMLElement>('#pl-move-guide');
+  if (guide) attachFigures(guide);
   if (!dlg.open) dlg.showModal();
   // Opened from an alternative, the dialog is already open: start the new movement at its top.
   for (const el of [dlg, $('.pl-dlg-text', dlg)]) el?.scrollTo(0, 0);
@@ -1876,10 +2006,6 @@ function initDialog(): void {
   const dlg = $<HTMLDialogElement>('#pl-move');
   if (!dlg) return;
   $('#pl-move-close')?.addEventListener('click', () => dlg.close());
-  $('#pl-move-alt')?.addEventListener('click', (e) => {
-    const b = (e.target as Element).closest<HTMLElement>('[data-move]');
-    if (b) openMove(b.dataset.move!);
-  });
   dlg.addEventListener('click', (e) => {
     if (e.target === dlg) dlg.close();
   });
@@ -1905,34 +2031,66 @@ function groupAt(mv: string): number {
 }
 const byGroup = (a: string, b: string): number => groupAt(a) - groupAt(b) || MOVES[a].name.localeCompare(MOVES[b].name);
 
-/** Every movement in the program's library, by the muscle group it works most, with the days it is on now. */
+/** The cycle the list below was built for; '' when the program or a day has changed since. */
+let libraryOf = '';
+/** What it is narrowed to: a muscle group, 'now' for the cycle on screen, or '' for all. */
+let libraryGroup = '';
+
+/** Every movement in the program's library, by the muscle group it works most, with where it is trained. */
 function buildLibrary(): void {
   const ul = $<HTMLElement>('#pl-lib');
-  if (!ul) return;
-  const group = (mv: string) => GROUPS[groupAt(mv)]?.key ?? 'other';
+  if (!ul || libraryOf === String(ui.c)) return;
+  libraryOf = String(ui.c);
+  const now = new Map<string, Set<string>>();
+  const ever = new Map<string, number[]>();
+  const put = (x: Exercise) => now.set(x.mv, (now.get(x.mv) ?? new Set()).add(`${x.v}${x.day}`));
+  trains(ui.c).forEach(put);
+  for (const c of round()) for (const mv of new Set(trains(c).map((x) => x.mv))) ever.set(mv, [...(ever.get(mv) ?? []), c]);
+  const at = (mv: string) =>
+    now.has(mv) ? `${CYCLES.length > 1 ? `Cycle ${ui.c}: ` : ''}${[...now.get(mv)!].join(' · ')}` : ever.has(mv) ? `Cycle ${ever.get(mv)!.join(', ')}` : 'Alternative';
+
   const lib = Object.keys(MOVES).sort(byGroup);
+  const chip = (g: string, name: string) => h('button', { type: 'button', 'aria-pressed': String(g === libraryGroup), 'data-g': g }, name);
   $('#pl-lib-filter')?.replaceChildren(
-    h('button', { type: 'button', 'aria-pressed': 'true', 'data-g': '' }, 'All'),
-    ...GROUPS.filter((g) => lib.some((mv) => group(mv) === g.key)).map((g) => h('button', { type: 'button', 'aria-pressed': 'false', 'data-g': g.key }, g.name)),
+    chip('', 'All'),
+    CYCLES.length > 1 ? chip('now', `Cycle ${ui.c}`) : '',
+    ...GROUPS.filter((g) => lib.some((mv) => groupsOf(mv).includes(g.key))).map((g) => chip(g.key, g.name)),
   );
   detachFigures(ul);
   ul.replaceChildren(
     ...lib.map((mv) =>
       h(
         'li',
-        { 'data-g': group(mv) },
+        { 'data-now': now.has(mv) },
         h(
           'button',
           { type: 'button', class: 'pl-mv', 'data-move': mv },
           demoFor(mv),
           h('span', { class: 'pl-mv-name' }, MOVES[mv].name),
           h('span', { class: 'pl-mv-meta' }, MOVES[mv].p.map((x) => MUSCLE_NAMES[x]).join(', ') || 'Core'),
-          h('span', { class: 'pl-mv-where' }, daysOf(mv).join(' · ')),
+          h('span', { class: 'pl-mv-where' }, at(mv)),
         ),
       ),
     ),
   );
   attachFigures(ul);
+  narrow();
+}
+
+/** Shows the movements of the chosen group whose name, equipment or muscles hold every word searched for. */
+function narrow(): void {
+  const words = ($<HTMLInputElement>('#pl-lib-q')?.value ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+  let n = 0;
+  for (const li of $$<HTMLElement>('#pl-lib > li')) {
+    const mv = $<HTMLElement>('[data-move]', li)!.dataset.move!;
+    const m = MOVES[mv];
+    const text = [m.name, m.gear, ...[...m.p, ...(m.s ?? [])].map((x) => MUSCLE_NAMES[x])].join(' ').toLowerCase();
+    const inGroup = !libraryGroup || (libraryGroup === 'now' ? 'now' in li.dataset : groupsOf(mv).includes(libraryGroup));
+    li.hidden = !inGroup || !words.every((w) => text.includes(w));
+    if (!li.hidden) n++;
+  }
+  const say = $<HTMLElement>('#pl-lib-n');
+  if (say) say.textContent = n === 1 ? '1 exercise' : `${n || 'No'} exercises`;
 }
 
 function initLibrary(): void {
@@ -1943,12 +2101,11 @@ function initLibrary(): void {
   $('#pl-lib-filter')?.addEventListener('click', (e) => {
     const b = (e.target as Element).closest<HTMLButtonElement>('button[data-g]');
     if (!b) return;
+    libraryGroup = b.dataset.g!;
     for (const x of $$<HTMLButtonElement>('#pl-lib-filter button')) x.setAttribute('aria-pressed', String(x === b));
-    for (const li of $$<HTMLElement>('#pl-lib > li')) {
-      const g = b.dataset.g;
-      li.hidden = !!g && li.dataset.g !== g && !groupsOf(($('[data-move]', li) as HTMLElement).dataset.move!).includes(g);
-    }
+    narrow();
   });
+  $('#pl-lib-q')?.addEventListener('input', narrow);
 }
 
 /* -------------------------------------------------------- numbers ---- */
@@ -2043,7 +2200,7 @@ async function forget(): Promise<void> {
   if (no && say) say.textContent = `Not done: ${no}`;
   if (no) return;
   $('#pl')?.remove(); // an app on a Home Screen can keep this page open behind the next
-  for (const key of [CACHE, UI_KEY, REST_KEY, 'codex-owner']) localStorage.removeItem(key);
+  for (const key of [CACHE, PROGRAM, UI_KEY, REST_KEY, 'codex-owner']) localStorage.removeItem(key);
   try {
     await Promise.all(['arete-page', 'arete-pictures'].map((name) => caches.delete(name)));
     await (await navigator.serviceWorker.getRegistration('/artifacts/private/arete'))?.unregister();
@@ -2055,7 +2212,9 @@ async function forget(): Promise<void> {
 /* ----------------------------------------------------------- start ---- */
 
 function start(): void {
-  loadCache();
+  const old = loadCache();
+  const kept = keptProgram();
+  applyProgram(kept ?? old, !!kept);
   const had = loadUI();
   if (!had) Object.assign(ui, nextUp(ctx()));
   setMode('loading');

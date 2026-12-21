@@ -2,12 +2,13 @@
  * How each movement is done: the form guide on its card, the muscles it is
  * counted against, how long to rest after it, and what demonstrates it.
  * Exercises in the program point here by `mv`; a movement that appears in
- * both versions is written once. The movements themselves arrive with the
+ * several cycles is written once. The movements themselves arrive with the
  * program, behind Access (program.ts, loadProgram).
  *
  * Muscles: `p` is what the set counts toward in the weekly volume, the way the
  * program counts it ("16 chest sets"); `s` is also worked, shown, not counted.
  */
+import type { Exercise } from './program.ts';
 
 export type Muscle =
   | 'chest' | 'front-delt' | 'side-delt' | 'rear-delt' | 'biceps' | 'triceps' | 'forearms'
@@ -48,8 +49,9 @@ export interface Demo {
 /**
  * A movement's demonstration, files under /artifacts/private/api/arete/media/.
  * `video` loops in the movement's dialog; `frames` is a start and an end
- * drawing, shown in turn, or a single picture; `credit` names their authors
- * and licences, as those licences require.
+ * drawing, shown in turn, or a single picture, which moves by itself where it
+ * is an animation (oe-); `credit` names their authors and licences, as those
+ * licences require.
  */
 export interface Media {
   video?: string;
@@ -58,8 +60,10 @@ export interface Media {
   credit: string;
 }
 
-export interface Move {
-  name: string;
+/** What is the same wherever a movement is trained: its name, how its weight goes up, its start weight, a hint. */
+export type Shared = Pick<Exercise, 'name' | 'k' | 'base' | 'hint' | 'each' | 'ref' | 'rir'>;
+
+export interface Move extends Shared {
   gear: string;
   p: readonly Muscle[];
   s?: readonly Muscle[];
@@ -67,17 +71,27 @@ export interface Move {
   iso?: true;
   /** A heavy compound lift: 2 minutes' rest. Everything else gets 60 seconds. */
   heavy?: true;
-  /** Seconds held at the contraction and in the stretch, where the program asks. */
+  /** Seconds of the negative, held at the contraction and in the stretch, where the program asks. */
+  down?: number;
   squeeze?: number;
   pause?: number;
   /** A drawn figure (figure.ts), for a movement with no media. */
   demo?: Demo;
   /** Video and drawings from the exercise library, served behind Access. */
   media?: Media;
+  /** The intended emphasis; what it should feel like, and what else works to hold it together. */
+  aim?: string;
+  feel?: string;
+  also?: string;
   setup: string;
-  steps: readonly string[];
+  /** The grip, stance or seat: the one used here, and what each of the others would change. */
+  hold?: { of: string; use: string; or?: readonly (readonly [name: string, change: string])[] };
+  /** The rep in its parts, in the order they come: "Lower", "Stretch", "Press", "Squeeze", and how. */
+  cues?: readonly (readonly [part: string, how: string])[];
+  /** The rep in a program from before its parts were named. */
+  steps?: readonly string[];
   avoid: readonly string[];
-  /** Other exercises for the same target muscles, by name. One the program uses opens its own guide. */
+  /** Other exercises for the same target muscles, by key; in the older program by name. */
   alt?: readonly string[];
 }
 
@@ -86,6 +100,10 @@ export interface Move {
  * Empty until the program arrives (program.ts, loadProgram).
  */
 export const MOVES: Record<string, Move> = {};
+
+/** The movements that can stand in for this one. */
+export const altsOf = (mv: string): string[] =>
+  (MOVES[mv]?.alt ?? []).flatMap((a) => (MOVES[a] ? a : (Object.keys(MOVES).find((k) => MOVES[k].name.toLowerCase() === a.toLowerCase()) ?? [])));
 
 /** The muscle group keys a movement's sets count toward, each once. */
 export function groupsOf(mv: string): string[] {
@@ -101,9 +119,7 @@ export const restOf = (mv: string): number => (MOVES[mv]?.heavy ? 120 : 60);
 export function tempoOf(mv: string): string {
   const m = MOVES[mv];
   if (!m) return '';
-  const parts: string[] = [];
-  if (m.iso) parts.push(`3 s down, ${m.pause ?? 1} s pause in the stretch`);
-  else if (m.pause) parts.push(`${m.pause} s pause in the stretch`);
-  if (m.squeeze) parts.push(`${m.squeeze} s squeeze at the top`);
-  return parts.join(' · ');
+  const down = m.down ?? (m.iso ? 3 : 0);
+  const pause = m.pause ?? (m.iso ? 1 : 0);
+  return [down && `${down} s negative`, pause && `${pause} s pause in the stretch`, m.squeeze && `${m.squeeze} s squeeze`].filter(Boolean).join(' · ');
 }

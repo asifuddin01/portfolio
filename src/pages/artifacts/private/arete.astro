@@ -66,16 +66,23 @@ const VIEWS = [
       <div class="pl-libhead">
         <h2 id="pl-lib-h" class="pl-h2">How to perform every exercise</h2>
         <p class="pl-note">
-          Every exercise in the program, drawn at the start and the end of the rep. Open one for
-          the muscles it works, the setup, the steps and what to avoid.
+          Every exercise in the program, and every alternative to one. Open one for the muscles it
+          works, how to set up, the grips and what each changes, the rep part by part, what you
+          should feel and what to do instead.
         </p>
         <div class="pl-chips" id="pl-lib-filter" role="group" aria-label="Filter by muscle"></div>
+        <p class="pl-search">
+          <input type="search" id="pl-lib-q" aria-label="Search the exercises" placeholder="Search: row, cable, glutes…" autocomplete="off" />
+          <span class="pl-note" id="pl-lib-n" role="status"></span>
+        </p>
       </div>
       <ul class="pl-lib" id="pl-lib"></ul>
       <p class="pl-credit">
-        Drawings by <a href="https://repdb.co" rel="nofollow">RepDB (repdb.co)</a> and
-        <a href="https://github.com/everkinetic/data">Everkinetic</a>, CC BY-SA 4.0; renders and
-        animation from <a href="https://wger.de">wger</a>, CC BY-SA 4.0. Each exercise names its source.
+        Animations from the <a href="https://github.com/laurentwu/open-exercises-dataset">Open Exercises Dataset</a>
+        by Laurent Wu, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Drawings
+        by <a href="https://repdb.co" rel="nofollow">RepDB (repdb.co)</a> and
+        <a href="https://github.com/everkinetic/data">Everkinetic</a>, CC BY-SA 4.0; renders from
+        <a href="https://wger.de">wger</a>, CC BY-SA 4.0. Each exercise names its source.
       </p>
     </section>
 
@@ -137,19 +144,7 @@ const VIEWS = [
         <div class="pl-dlg-text">
           <p class="pl-kicker" id="pl-move-gear"></p>
           <h2 class="pl-h2" id="pl-move-h"></h2>
-          <p class="pl-note" id="pl-move-muscles"></p>
-          <h3 class="pl-h4">Setup</h3>
-          <p id="pl-move-setup"></p>
-          <h3 class="pl-h4">The rep</h3>
-          <ol id="pl-move-steps"></ol>
-          <h3 class="pl-h4">Avoid</h3>
-          <ul id="pl-move-avoid"></ul>
-          <div id="pl-move-alts" hidden>
-            <h3 class="pl-h4">Alternatives</h3>
-            <p class="pl-note">Other exercises for the same muscles. Those the program has open their own guide.</p>
-            <ul id="pl-move-alt"></ul>
-          </div>
-          <div id="pl-move-log"></div>
+          <div id="pl-move-guide"></div>
         </div>
         <button type="button" class="pl-x" id="pl-move-close" aria-label="Close">×</button>
       </div>
@@ -185,7 +180,7 @@ const VIEWS = [
     padding-bottom: 7rem;
     max-width: min(100%, 84rem);
   }
-  .pl-kicker { font-family: var(--font-mono); font-size: var(--t-xs); letter-spacing: 0.2em; text-transform: uppercase; color: var(--brass-text); margin: 0 0 0.7rem; }
+  .pl-kicker { font-family: var(--font-mono); font-size: var(--t-xs); letter-spacing: 0.2em; text-transform: uppercase; text-wrap: balance; color: var(--brass-text); margin: 0 0 0.7rem; }
   .pl-h1 { font-size: clamp(var(--t-2xl), 6vw, 4.4rem); line-height: 1; margin: 0 0 0.5rem; }
   .pl-gloss { font-family: var(--font-display); font-style: italic; font-size: var(--t-md); color: var(--fundus); margin: 0 0 1.1rem; max-width: 62ch; }
   .pl-h2 { font-size: clamp(1.5rem, 3vw, 2.1rem); line-height: 1.12; margin: 0 0 0.6rem; }
@@ -218,6 +213,7 @@ const VIEWS = [
     background: color-mix(in srgb, var(--paper) 92%, transparent); backdrop-filter: blur(8px);
     border-bottom: var(--rule) solid var(--pl-line);
   }
+  .pl-view:not([data-bar]) { padding-top: 1.4rem; }
   .pl-cyc { display: flex; align-items: center; gap: 0.4rem; font-family: var(--font-mono); font-size: var(--t-xs); letter-spacing: 0.1em; text-transform: uppercase; color: var(--brass-text); }
   .pl select, .pl input, .pl textarea {
     font: inherit; color: var(--ink); background: var(--pl-card); border: var(--rule) solid color-mix(in srgb, var(--ink) 30%, transparent);
@@ -261,11 +257,16 @@ const VIEWS = [
     .pl-bar { position: static; gap: 0.5rem; }
     .pl-weeks { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%; }
     .pl-days { flex-wrap: nowrap; width: 100%; }
-    .pl-day { flex: 1 1 0; min-width: 0; justify-content: center; padding: 0; }
+    .pl-day { flex: 1 1 0; min-width: 0; justify-content: center; padding: 0; white-space: nowrap; }
+    .pl-day.done::after { position: absolute; bottom: 3px; }
     .pl-restday { padding: 0 0.4rem; }
     .pl-sync { margin: 0; }
     .pl-tabs { padding-right: 2rem; mask-image: linear-gradient(90deg, #000 calc(100% - 2rem), transparent); }
     .pl-tabs a { padding-inline: 0.6rem; letter-spacing: 0.08em; }
+  }
+  @media (max-width: 22rem) { /* the smallest phones */
+    .pl-day, .pl-restday { font-size: 0.7rem; }
+    .pl-restday { padding: 0 0.2rem; }
   }
 
   /* ---- Buttons ---- */
@@ -286,6 +287,7 @@ const VIEWS = [
   .pl-sess-meta label { display: flex; gap: 0.4rem; align-items: center; font-family: var(--font-mono); font-size: var(--t-xs); color: var(--ink-soft); }
   @media (max-width: 44rem) { .pl-sess-head { grid-template-columns: minmax(0, 1fr); } .pl-sess-meta { justify-content: start; } }
   .pl-ph { display: inline-block; font-family: var(--font-mono); font-size: var(--t-xs); letter-spacing: 0.1em; text-transform: uppercase; padding: 0.15rem 0.5rem; border-radius: 999px; border: var(--rule) solid currentColor; }
+  @media (min-width: 40rem) { .pl-ph { white-space: nowrap; } }
   .pl-ph[data-phase='intro'] { color: var(--brass-text); }
   .pl-ph[data-phase='beast'] { color: var(--oxblood-text); }
   .pl-ph[data-phase='deload'] { color: var(--verdigris); }
@@ -348,19 +350,29 @@ const VIEWS = [
   .pl-eacts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.2rem; margin-top: 0.7rem; }
   .pl-eacts select, .pl-eadd select { max-width: 100%; }
   .pl-eadd { justify-self: start; max-width: 100%; grid-template-columns: minmax(0, 1fr); }
-  #pl-move-alt .pl-link { font-size: inherit; text-align: left; }
-  #pl-move-alt small { margin-left: 0.5rem; }
   .pl-pr { grid-column: 2; margin: 0.2rem 0 0; font-size: var(--t-sm); color: var(--pl-done); }
   .pl-pr::before { content: '▲ '; }
   .pl-next { grid-column: 2; margin: 0.2rem 0 0; font-size: var(--t-sm); line-height: 1.5; }
   .pl-cnote { grid-column: 2; }
   .pl-cnote textarea { width: 100%; min-height: 2.6rem; font-size: var(--t-sm); }
+  /* What can stand in for an exercise: folded under its card, and in its guide. */
+  .pl-fold { grid-column: 2; min-width: 0; }
+  .pl .pl-fold > summary { margin-top: 0.3rem; color: var(--ink); }
+  .pl-fold > summary small { margin-left: 0.7rem; font-family: var(--font-body); font-size: var(--t-sm); color: var(--ink-soft); }
+  .pl ul.pl-altcs { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 0.5rem; }
+  .pl-altc { display: grid; align-content: space-between; gap: 0.5rem; padding: 0.5rem; border: var(--rule) solid var(--pl-line); border-radius: 10px; }
+  .pl-altc .pl-btn { justify-self: start; }
+  .pl-altc-open { display: grid; grid-template-columns: 5.6rem minmax(0, 1fr); gap: 0.7rem; align-items: center; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .pl-altc-open > :first-child { width: 5.6rem; height: 4.2rem; border-radius: 6px; }
+  .pl-altc-open b { display: block; font-family: var(--font-display); font-weight: 500; font-size: var(--t-base); line-height: 1.25; }
+  .pl-altc-open:hover b { text-decoration: underline; text-decoration-thickness: 0.5px; text-underline-offset: 0.18em; }
+  .pl-altc-open small { display: block; margin-top: 0.1rem; font-size: var(--t-xs); line-height: 1.4; color: var(--ink-soft); }
   .pl-link { border: 0; background: none; padding: 0; font: inherit; font-size: var(--t-sm); color: var(--fundus); cursor: pointer; text-decoration: underline; text-decoration-thickness: 0.5px; text-underline-offset: 0.18em; }
   @media (max-width: 40rem) {
     .pl-card { grid-template-columns: 4.6rem minmax(0, 1fr); padding: 0.85rem; gap: 0.35rem 0.8rem; }
     .pl-card-fig > :first-child { width: 4.6rem; height: 3.7rem; }
     .pl-card-fig span { display: none; }
-    .pl-log, .pl-acts, .pl-pr, .pl-next, .pl-cnote { grid-column: 1 / -1; }
+    .pl-log, .pl-acts, .pl-pr, .pl-next, .pl-cnote, .pl-fold { grid-column: 1 / -1; }
     .pl-field input { width: 3.6rem; }
     .pl-field.kg input { width: 4.8rem; }
   }
@@ -371,9 +383,30 @@ const VIEWS = [
   .pl-summary strong { display: block; font-family: var(--font-display); font-weight: 500; font-size: var(--t-lg); color: var(--ink); }
 
   /* ---- Twelve weeks ---- */
+  .pl-cycles { list-style: none; margin: 0.8rem 0 2.4rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.7rem; }
+  .pl-cycles button {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; gap: 0.3rem 0.5rem; width: 100%; height: 100%; padding: 0.8rem 0.9rem;
+    border: var(--rule) solid var(--pl-line); border-radius: 12px; background: var(--pl-card); color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+  }
+  .pl-cycles button:hover { border-color: color-mix(in srgb, var(--fundus) 60%, transparent); }
+  .pl-cycles button[aria-current='true'] { outline: 2px solid var(--fundus); outline-offset: -2px; }
+  .pl-cycles b { align-self: baseline; font-family: var(--font-display); font-weight: 500; font-size: var(--t-md); line-height: 1.1; }
+  .pl-cycles .pl-num { min-width: 1.2rem; }
+  .pl-cycles span:not(.pl-num), .pl-cycles small { grid-column: 1 / -1; font-size: var(--t-sm); line-height: 1.5; color: var(--ink-soft); }
+  .pl-cycles small { font-family: var(--font-mono); font-size: var(--t-xs); color: var(--pl-done); }
+  @media (max-width: 40rem) {
+    /* A phone shows the nine at a glance: what the chosen one is for stands under them. */
+    .pl-cycles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; margin-bottom: 1.6rem; }
+    .pl-cycles button { grid-template-columns: minmax(0, 1fr); padding: 0.6rem; }
+    .pl-cycles b { font-size: var(--t-base); }
+    .pl .pl-cycles span:not(.pl-num) { display: none; }
+  }
+  @media (max-width: 22rem) { .pl-cycles button { padding: 0.5rem 0.4rem; } .pl-cycles b { font-size: 0.9rem; } }
   .pl-cal { display: grid; grid-template-columns: 5.2rem repeat(5, minmax(0, 1fr)); gap: 4px; margin: 0.5rem 0 2rem; }
   .pl-cal > span { font-family: var(--font-mono); font-size: var(--t-xs); color: var(--ink-soft); align-self: center; }
   .pl-cal > span.hd { text-align: center; }
+  .pl-cal > span:not(.hd) { white-space: nowrap; }
+  .pl-cal > span small { display: block; }
   .pl-cal button {
     position: relative; min-height: 2.6rem; border-radius: 6px; border: var(--rule) solid var(--pl-line); background: var(--pl-card);
     color: var(--ink); cursor: pointer; text-align: left; padding: 0.35rem 0.5rem; font-size: var(--t-xs); font-family: var(--font-mono); overflow: hidden;
@@ -385,7 +418,7 @@ const VIEWS = [
   .pl-cal button[data-done='true'] { background: color-mix(in srgb, var(--pl-done) 16%, var(--pl-card)); border-color: color-mix(in srgb, var(--pl-done) 55%, var(--pl-line)); }
   .pl-cal button .ok { position: absolute; top: 0.2rem; right: 0.35rem; color: var(--pl-done); font-size: 0.8rem; line-height: 1; }
   @media (max-width: 40rem) {
-    .pl-cal { grid-template-columns: 3.4rem repeat(5, minmax(0, 1fr)); gap: 3px; }
+    .pl-cal { grid-template-columns: 3.6rem repeat(5, minmax(0, 1fr)); gap: 3px; }
     .pl-cal button { padding: 0.3rem 0.2rem; text-align: center; font-size: 0.68rem; letter-spacing: -0.02em; }
     .pl-cal button small { display: none; }
   }
@@ -394,6 +427,9 @@ const VIEWS = [
   .pl-table th, .pl-table td { padding: 0.5rem 0.75rem; text-align: left; vertical-align: top; border-bottom: var(--rule) solid var(--pl-line); }
   .pl-table thead th { font-family: var(--font-mono); font-size: var(--t-xs); font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--brass-text); white-space: nowrap; }
   .pl-table tbody th { font-weight: 500; }
+  .pl-focus { table-layout: fixed; }
+  .pl-focus thead th { white-space: normal; }
+  @media (max-width: 40rem) { .pl-focus :is(th, td) { padding-inline: 0.5rem; line-height: 1.45; } }
   .pl-table tr:last-child > * { border-bottom: 0; }
   .pl-table .pl-rest { color: var(--ink-soft); font-style: italic; }
   .pl-table td.n { font-family: var(--font-mono); font-size: var(--t-xs); white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -452,13 +488,15 @@ const VIEWS = [
 
   /* ---- Exercises ---- */
   .pl-libhead { display: grid; gap: 0.6rem; margin-bottom: 1.2rem; }
+  .pl-search { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; margin: 0.2rem 0 0; }
+  .pl .pl-search input { flex: 0 1 24rem; min-width: 0; height: 2.6rem; font-size: 16px; } /* smaller, and a phone zooms in on it */
   .pl-libhead .pl-note { max-width: 70ch; }
   .pl-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
   .pl-chips button { font-family: var(--font-mono); font-size: var(--t-xs); padding: 0.35rem 0.7rem; border-radius: 999px; border: var(--rule) solid var(--pl-line); background: transparent; color: var(--ink); cursor: pointer; }
   .pl-chips button[aria-pressed='true'] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
   .pl-lib { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: 0.9rem; }
   .pl-mv {
-    display: grid; gap: 0.25rem; width: 100%; height: 100%; text-align: left; padding: 0.55rem 0.55rem 0.8rem; border-radius: 12px;
+    display: grid; align-content: start; gap: 0.25rem; width: 100%; height: 100%; text-align: left; padding: 0.55rem 0.55rem 0.8rem; border-radius: 12px;
     border: var(--rule) solid var(--pl-line); background: var(--pl-card); color: var(--ink); cursor: pointer; transition: border-color 0.2s var(--ease-out), translate 0.2s var(--ease-out);
   }
   .pl-mv:hover { border-color: color-mix(in srgb, var(--fundus) 60%, transparent); translate: 0 -2px; }
@@ -477,8 +515,9 @@ const VIEWS = [
      both themes and only dimmed in Nocturne, as the site's plates are
      (global.css). Line art is multiplied so its white takes the plate's colour. ---- */
   .pl-plate { position: relative; display: block; aspect-ratio: 5 / 4; background: #d9f0fd; border-radius: 8px; overflow: hidden; isolation: isolate; }
-  .pl-plate img, .pl-plate video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .pl-plate :is(img, video, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .pl-plate .ink { mix-blend-mode: multiply; }
+  .pl-plate[data-moves] { aspect-ratio: 4 / 3; background: #fafafa; } /* the animations' own shape and ground */
   [data-theme='nocturne'] .pl-plate { filter: brightness(0.86) saturate(0.92); }
   .pl-flip img { animation: pl-a var(--rep, 4s) ease-in-out infinite; }
   .pl-flip img + img { animation-name: pl-b; }
@@ -543,14 +582,31 @@ const VIEWS = [
   .pl-dlg-fig { padding: 1rem; display: grid; gap: 0.6rem; align-content: start; background: var(--paper-raised); }
   .pl-fig-big { width: 100%; height: auto; aspect-ratio: 5 / 4; border-radius: 10px; }
   .pl-dlg-play { display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; }
-  .pl-dlg-text { padding: 1.6rem 1.6rem 1.8rem; overflow-y: auto; max-height: calc(100dvh - 2rem); }
-  .pl-dlg-text ol, .pl-dlg-text ul { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.3rem; }
+  .pl-dlg-text { padding: 1.6rem 3.6rem 1.8rem 1.6rem; overflow-y: auto; max-height: calc(100dvh - 2rem); } /* clear of the close button */
+  .pl-dlg-text ol, .pl-dlg-text ul { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.3rem; list-style: revert; }
   .pl-dlg-text p { margin: 0; }
+  .pl-dlg-text :is(p, li, dt, dd) { line-height: 1.5; }
+  .pl-dlg-text section + section { margin-top: 1.5rem; }
+  .pl-facts { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: 0.45rem 1rem; margin: 0; }
+  .pl-facts dt { color: var(--ink-soft); }
+  .pl-facts dd { margin: 0; }
+  p + .pl-facts { margin-top: 0.7rem; }
+  .pl .pl-rep { list-style: none; padding: 0; gap: 0.5rem; }
+  .pl-rep li { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 0.8rem; align-items: baseline; }
+  .pl-rep b { font-family: var(--font-mono); font-size: var(--t-xs); font-weight: 500; color: var(--oxblood-text); }
   .pl-x { position: absolute; z-index: 1; top: 0.6rem; right: 0.7rem; width: 2.4rem; height: 2.4rem; border-radius: 50%; border: 1px solid var(--pl-line); background: var(--pl-card); color: var(--ink); font-size: 1.4rem; cursor: pointer; }
   @media (max-width: 46rem) {
     .pl-dlg { grid-template-columns: minmax(0, 1fr); }
-    .pl-dlg-text { max-height: none; padding: 1.2rem; }
+    .pl-dlg-fig { grid-area: 1 / 1; }
+    .pl-dlg-text { grid-area: 2 / 1; max-height: none; padding: 1.2rem; }
+    .pl-dlg-text .pl-h2 { padding-right: 2.6rem; }
     .pl-dialog { overflow-y: auto; }
+    /* The guide is longer than the screen: the way out stays in sight. */
+    .pl-x { position: sticky; right: auto; grid-area: 1 / 1 / span 2; place-self: start end; margin-right: 0.7rem; }
+  }
+  @media (max-width: 60rem) {
+    .pl-facts { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; }
+    .pl-facts dd { margin-bottom: 0.6rem; }
   }
 
   /* ---- Manual ---- */

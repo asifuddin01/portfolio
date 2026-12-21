@@ -5,16 +5,18 @@
  * log worked them out: start at the bottom of the range, add a rep a set each
  * week at the same weight, and when every set reaches the top, add weight and
  * drop back to the bottom. Every week's target follows the weeks logged before
- * it; a week not yet logged is projected from the target before it.
+ * it; a week not yet logged is projected from the target before it. A block's
+ * first week starts from the last time the movement was trained, on any day of
+ * any cycle.
  *
  * Pure functions of the log, so they run the same in the page and in
  * scripts/test-arete.mjs.
  */
 import {
-  KINDS, LIFTS, VERSIONS, EX, WEEKS, sessionKey, blockStart, phaseOf, dayList,
+  KINDS, LIFTS, WEEKS, sessionKey, blockStart, phaseOf, versionOf, cycleOf, dayList,
   type Exercise, type Lifts,
 } from './program.ts';
-import { GROUPS, groupsOf } from './moves.ts';
+import { GROUPS, MOVES, groupsOf } from './moves.ts';
 
 /** One exercise as logged: the working weight and the reps of each set. */
 export interface Entry {
@@ -127,28 +129,34 @@ function startSrc(x: Exercise): string {
 
 /* ------------------------------------------------------------ targets -- */
 
+/** The weight for the bottom of the range with two reps in hand, less what the body weighs where it is lifted too. */
+const startKg = (x: Exercise, e: number, body = 0): number =>
+  Math.max(0, floorTo(e / (1 + (x.lo! + Math.max(2, rirOf(x) + 1)) / 30) - body, KINDS[x.k].rnd));
+
 function first(ctx: Ctx, x: Exercise, c: number, w0: number): Target {
   const k = KINDS[x.k];
-  if (c > 1) {
-    // A new cycle starts from the last beast-mode week logged in the one
-    // before ("start from your week 5 weights and beat them").
-    for (let w = w0 + 4; w >= w0; w--) {
-      const L = got(ctx, c - 1, x, w);
-      if (L) {
-        const s = next(x, L);
-        s.why = `Beat cycle ${c - 1}: ${lower(s.why)}`;
-        return s;
-      }
-    }
+  // Trained before, in this cycle or another: its last full week is what there is to beat.
+  const was = history(ctx, x.mv).filter((p) => order(p.c, p.w, 0) < order(c, w0, 0) && phaseOf(p.w) !== 'deload').at(-1);
+  const when = was && (was.c === c ? `week ${was.w}` : `cycle ${was.c}`);
+  if (was && (k.bw || k.sec || (was.x.lo === x.lo && was.x.hi === x.hi))) {
+    const s = next(x, was.e);
+    return { ...s, why: `Beat ${when}: ${lower(s.why)}` };
+  }
+  if (was?.e.kg != null) {
+    // In another rep range: the weight its estimated max gives for this one.
+    const body = x.k === 'bx' ? bodyweightAt(ctx, was.t) : 0;
+    const known = x.k !== 'st' && body != null;
+    return {
+      kg: known ? startKg(x, was.m || e1rm(was.e.kg + body, was.x.lo!), body) : was.e.kg,
+      r: fill(x.s, x.lo),
+      why: known ? `Worked out from ${when} for ${x.lo} reps, 2 short of failure` : `The weight of ${when}`,
+    };
   }
   if (k.bw) return { kg: null, r: fill(x.s, null), why: 'Max clean reps, stop 2 short this week' };
   if (k.sec) return { kg: null, r: fill(x.s, x.lo), why: `Hold ${x.lo} seconds` };
   if (x.k === 'bx') return { kg: 0, r: fill(x.s, x.lo), why: `Bodyweight first: add weight once every set reaches ${x.hi}` };
   const e = startE(ctx, x);
-  if (e) {
-    const kg = floorTo(e / (1 + (x.lo! + Math.max(2, rirOf(x) + 1)) / 30), k.rnd);
-    return { kg, r: fill(x.s, x.lo), why: `Start weight ${startSrc(x)}, 2 reps short of failure` };
-  }
+  if (e) return { kg: startKg(x, e), r: fill(x.s, x.lo), why: `Start weight ${startSrc(x)}, 2 reps short of failure` };
   if (x.lo === x.hi) {
     return { kg: null, r: fill(x.s, x.lo), why: `Find a weight you can finish ${x.lo}${unitOf(x)} with, then log it` };
   }
@@ -312,19 +320,10 @@ export function cell(x: Exercise, e: Entry | Target, sug = false): string {
   return (sug && t.n ? 'deload ' : '') + (out.join(', ') || (!sug && (e as Entry).d ? '✓' : '–'));
 }
 
+/** What was logged the last time the movement was trained, wherever that was. */
 export function lastLog(ctx: Ctx, x: Exercise, c: number, w: number): string {
-  const w0 = blockStart(w);
-  for (let k = w - 1; k >= w0; k--) {
-    const L = got(ctx, c, x, k);
-    if (L) return `week ${k}, ${logText(x, L)}`;
-  }
-  if (c > 1) {
-    for (let k = w0 + 5; k >= w0; k--) {
-      const L = got(ctx, c - 1, x, k);
-      if (L) return `cycle ${c - 1} week ${k}, ${logText(x, L)}`;
-    }
-  }
-  return '';
+  const was = trained(ctx, x.mv).filter((p) => order(p.c, p.w, p.day) < order(c, w, x.day)).at(-1);
+  return was ? `${was.c === c ? '' : `cycle ${was.c} `}week ${was.w}, ${logText(was.x, was.e)}` : '';
 }
 
 /* -------------------------------------------------------- the record --- */
@@ -343,66 +342,77 @@ export function bodyweightAt(ctx: Ctx, day: string | undefined): number | null {
   return (before.at(-1) ?? checks[0])[1];
 }
 
-export interface Point {
+/** One exercise of one session: where it stands, what it was there, and what was logged. */
+interface Done {
   c: number;
   w: number;
   day: number;
-  id: string;
+  x: Exercise;
   /** The day trained. */
   t?: string;
   e: Entry;
+}
+export interface Point extends Done {
   /** What the chart plots: an estimated max, total reps, or the longest hold. */
   m: number;
 }
 /** What a movement's progress is measured in: the same choice `history` makes. */
 export function metricOf(mv: string, ctx: Ctx): { label: string; unit: string; how: string } {
-  const x = Object.values(EX).find((e) => e.mv === mv);
-  const k = x ? KINDS[x.k] : KINDS.mc;
+  const kind = MOVES[mv]?.k ?? 'mc';
+  const k = KINDS[kind];
   const is = (label: string, unit: string, how = `${label}, from the best set of each session.`) => ({ label, unit, how });
   if (k.sec) return is('Longest hold', 's', 'The longest hold of each session.');
   const total = 'Total reps of each session.';
   if (k.bw) return is('Total reps', 'reps', total);
-  if (x?.k === 'st') return is('Weight per dumbbell', 'kg');
-  if (x?.k !== 'bx') return is('Estimated one-rep max', 'kg');
+  if (kind === 'st') return is('Weight per dumbbell', 'kg');
+  if (kind !== 'bx') return is('Estimated one-rep max', 'kg');
   return bodyweightAt(ctx, undefined) == null
     ? is('Total reps', 'reps', `${total} Log your bodyweight below and it becomes an estimated max.`)
     : is('Estimated max, bodyweight included', 'kg');
 }
 
-/** Every logged session of a movement, across both versions and every cycle, in order. */
-export function history(ctx: Ctx, mv: string): Point[] {
-  const out: Point[] = [];
+/** Order of two sessions in the program: cycle, then week, then day. */
+const order = (c: number, w: number, d: number): number => (c * 100 + w) * 10 + d;
+
+/** Every session a movement was trained in, on any day of any cycle, in order; with none named, every movement's. */
+function trained(ctx: Ctx, mv?: string): Done[] {
+  const out: Done[] = [];
   for (const [key, raw] of Object.entries(ctx.docs)) {
     const m = /^s:c(\d+)-w(\d+)-d(\d)$/.exec(key);
     if (!m) continue;
-    const s = raw as Session;
+    const { x: log, t } = raw as Session;
+    if (!log) continue;
     for (const x of dayList(+m[2], +m[3], +m[1])) {
-      if (x.mv !== mv) continue;
-      const L = s.x?.[x.id];
-      if (!L || (L.kg == null && !typed(L.r ?? []))) continue;
-      const k = KINDS[x.k];
-      // The sets that measure strength: done, and not lighter than the working weight.
-      const sets = (L.r ?? []).flatMap((r, i) => (r && !lighter(L, i) ? [{ r, kg: kgAt(L, i), i }] : []));
-      // Total reps count the planned sets only: a set added one week is not a
-      // gain in strength, nor is leaving it out the next a loss.
-      const total = () => sets.reduce((a, b) => a + (b.i < x.s ? b.r : 0), 0);
-      const top = (of: (b: { r: number; kg: number | null }) => number) => Math.max(0, ...sets.map(of));
-      let metric: number;
-      if (k.sec) metric = top((b) => b.r);
-      else if (k.bw) metric = total();
-      else if (x.k === 'st') metric = Math.max(L.kg ?? 0, top((b) => b.kg ?? 0));
-      else if (x.k === 'bx') {
-        const bw = bodyweightAt(ctx, s.t);
-        metric = bw == null ? total() : top((b) => e1rm(bw + (b.kg ?? 0), b.r));
-      } else metric = top((b) => (b.kg == null ? 0 : e1rm(b.kg, b.r)));
-      out.push({ c: +m[1], w: +m[2], day: x.day, id: x.id, t: s.t, e: L, m: Math.round(metric * 10) / 10 });
+      const e = log[x.id];
+      if ((!mv || x.mv === mv) && worked(e)) out.push({ c: +m[1], w: +m[2], day: x.day, x, t, e });
     }
   }
-  return out.sort((a, b) => a.c - b.c || a.w - b.w || a.day - b.day);
+  return out.sort((a, b) => order(a.c, a.w, a.day) - order(b.c, b.w, b.day));
 }
 
-/** Order of two sessions in the program: cycle, then week, then day. */
-const order = (c: number, w: number, d: number): number => (c * 100 + w) * 10 + d;
+/** The same sessions with what each measures, but for those that logged neither a weight nor a rep. */
+export function history(ctx: Ctx, mv?: string): Point[] {
+  return trained(ctx, mv).flatMap((p) => {
+    const { x, e: L } = p;
+    if (L.kg == null && !typed(L.r ?? [])) return [];
+    const k = KINDS[x.k];
+    // The sets that measure strength: done, and not lighter than the working weight.
+    const sets = (L.r ?? []).flatMap((r, i) => (r && !lighter(L, i) ? [{ r, kg: kgAt(L, i), i }] : []));
+    // Total reps count the planned sets only: a set added one week is not a
+    // gain in strength, nor is leaving it out the next a loss.
+    const total = () => sets.reduce((a, b) => a + (b.i < x.s ? b.r : 0), 0);
+    const top = (of: (b: { r: number; kg: number | null }) => number) => Math.max(0, ...sets.map(of));
+    let metric: number;
+    if (k.sec) metric = top((b) => b.r);
+    else if (k.bw) metric = total();
+    else if (x.k === 'st') metric = Math.max(L.kg ?? 0, top((b) => b.kg ?? 0));
+    else if (x.k === 'bx') {
+      const bw = bodyweightAt(ctx, p.t);
+      metric = bw == null ? total() : top((b) => e1rm(bw + (b.kg ?? 0), b.r));
+    } else metric = top((b) => (b.kg == null ? 0 : e1rm(b.kg, b.r)));
+    return [{ ...p, m: Math.round(metric * 10) / 10 }];
+  });
+}
 
 /** The best a movement had reached before this session, or null if never logged. */
 export function bestBefore(ctx: Ctx, mv: string, c: number, w: number, d: number): number | null {
@@ -497,7 +507,7 @@ export function recoveryFlag(ctx: Ctx, c: number, w: number, d: number): boolean
   const x = dayList(w, d, c)[0];
   if (!x) return false;
   const pts = history(ctx, x.mv).filter(
-    (p) => p.id === x.id && order(p.c, p.w, p.day) < order(c, w, d) && phaseOf(p.w) === 'beast' && p.m > 0,
+    (p) => p.c === c && p.x.id === x.id && order(p.c, p.w, p.day) < order(c, w, d) && phaseOf(p.w) === 'beast' && p.m > 0,
   );
   const last = pts.slice(-3);
   return last.length === 3 && last[2].m < last[1].m && last[1].m < last[0].m;
@@ -521,8 +531,8 @@ export function nextUp(ctx: Ctx): { c: number; w: number; d: number } {
   return { c: c + 1, w: 1, d: 1 };
 }
 
-/** Which version and focus a week and day belong to. */
-export function dayInfo(w: number, d: number) {
-  const v = w <= 6 ? 'A' : 'B';
-  return { v, focus: VERSIONS[v].focus[d - 1], vol: VERSIONS[v].vol[d - 1] } as const;
+/** Which version a session belongs to, and what its day is about in that cycle. */
+export function dayInfo(c: number, w: number, d: number) {
+  const v = versionOf(w);
+  return { v, focus: cycleOf(c)[v].focus[d - 1] ?? '' } as const;
 }
