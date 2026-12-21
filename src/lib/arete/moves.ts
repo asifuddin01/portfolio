@@ -120,12 +120,12 @@ const bigLeg = (m: Move): boolean => !m.iso && m.k !== 'bw' && !!m.s?.length && 
  * Rest after a working set, in seconds: 90, half a minute more on a heavy
  * lift or a big one for the legs, and more again at eight reps or fewer, where
  * resting is what lets the weight stay heavy: three minutes on those, two on
- * anything else.
+ * anything else. Half a minute less where one side rests while the other works.
  */
 export const restOf = ({ mv, hi }: Pick<Exercise, 'mv'> & Partial<Pick<Exercise, 'hi'>>): number => {
   const m = MOVES[mv];
   const low = (hi ?? 99) <= 8;
-  return m && (m.heavy || bigLeg(m)) ? (low ? 180 : 120) : low ? 120 : 90;
+  return (m && (m.heavy || bigLeg(m)) ? (low ? 180 : 120) : low ? 120 : 90) - (m?.each ? 30 : 0);
 };
 /** The same in words. */
 export const restText = (sec: number): string => `${sec % 60 ? `${sec} s` : `${sec / 60} min`} rest`;

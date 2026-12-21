@@ -660,14 +660,14 @@ export function verdict(weight: number | null, waist: number | null, strength: n
 /**
  * About how long a session takes, in minutes: setting up each exercise and
  * each warm-up at a minute and a quarter, the reps at three and a half seconds
- * or, lowered slowly, five, and the rests. A superset's first half rests with
- * the second.
+ * or, lowered slowly, five, twice over where each side has its turn, and the
+ * rests. A superset's first half rests with the second.
  */
 export function dayMinutes(list: readonly Exercise[], w: number): number {
   const sec = list.reduce((t, x) => {
     const m = MOVES[x.mv];
     const set = KINDS[x.k].sec ? (x.hi ?? 45) : (x.hi ?? 12) * (m?.iso || (m?.down ?? 0) > 2 ? 5 : 3.5);
-    return t + 75 * (1 + warmUps(x)) + setsIn(x, w) * (set + (/A$/.test(x.n) ? 0 : restOf(x)));
+    return t + 75 * (1 + warmUps(x)) + setsIn(x, w) * (set * (x.each ? 2 : 1) + (/A$/.test(x.n) ? 0 : restOf(x)));
   }, 0);
   return Math.round(sec / 300) * 5;
 }

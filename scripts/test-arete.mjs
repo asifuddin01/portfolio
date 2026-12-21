@@ -317,11 +317,15 @@ check('the technique says what follows the last set, and the weights are worked 
   const light = Object.keys(MOVES).find((mv) => !MOVES[mv].heavy);
   assert.deepEqual([[EX['A1-1'].mv, 8], [EX['A1-1'].mv, 10], [light, 8], [light, 12], [light, null]].map(([mv, hi]) => restOf({ mv, hi })), [180, 120, 120, 90, 90]);
   assert.deepEqual([8, 12].map((hi) => restOf({ mv: 'leg-press', hi })), [180, 120], 'a big leg lift rests like a heavy one');
+  MOVES[light].each = 'each arm';
+  assert.equal(restOf({ mv: light, hi: 12 }), 60, 'one side rests while the other works');
+  delete MOVES[light].each;
   assert.deepEqual([restText(180), restText(90)], ['3 min rest', '90 s rest']);
   // Three sets of six at 3.5 s a rep, three rests of three minutes, two warm-ups and the setting up.
   const day = [{ ...EX['A1-1'], s: 3, hi: 6, w: '2 warm-up' }];
   assert.equal(dayMinutes(day, 2), 15);
   assert.ok(dayMinutes(day, 6) < 15, 'a deload is shorter');
+  assert.ok(dayMinutes([{ ...day[0], s: 9, hi: 12, each: 'each arm' }], 2) > dayMinutes([{ ...day[0], s: 9, hi: 12 }], 2), 'and each side has its turn');
 });
 
 check('the goals: how fast the body changes, and whether the heavy lifts go up', () => {
