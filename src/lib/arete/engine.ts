@@ -14,9 +14,9 @@
  */
 import {
   KINDS, LIFTS, WEEKS, sessionKey, blockStart, phaseOf, versionOf, cycleOf, dayList,
-  type Exercise, type Lifts,
+  type Exercise, type LiftKey, type Lifts,
 } from './program.ts';
-import { GROUPS, MOVES, groupsOf } from './moves.ts';
+import { GROUPS, MOVES, groupsOf, restOf } from './moves.ts';
 
 /** One exercise as logged: the working weight and the reps of each set. */
 export interface Entry {
@@ -46,12 +46,13 @@ export interface Session {
   /** Marked complete. */
   f?: boolean;
 }
-/** A body check-in, filed as `b:YYYY-MM-DD`. */
-export interface Check {
-  bw?: number | null;
-  wa?: number | null;
-  u?: string;
-}
+/** What a check-in can hold, in the order it is asked for: its letters in the document, its name and unit. */
+export const MEASURES = [
+  ['bw', 'Bodyweight', 'kg'], ['wa', 'Waist', 'cm'], ['ca', 'Cardio', 'min'],
+] as const;
+export type Measure = (typeof MEASURES)[number][0];
+/** A day's check-in, filed as `b:YYYY-MM-DD`: any of the measures, and none of them needed. */
+export type Check = { u?: string } & { [K in Measure]?: number | null };
 export type Docs = Record<string, unknown>;
 
 export interface Ctx {
@@ -115,16 +116,29 @@ const setsDone = (L: Entry | null, n: number): number => {
   return L?.d ? n + typed(r.slice(n)) : typed(r);
 };
 
+/**
+ * The most a lift's own movement has been logged at since the owner last saved
+ * the numbers, where that is over the number: cycles whose exercises are new
+ * then start from the strength there is now, not from what it was once.
+ */
+export function loggedMax(ctx: Ctx, key: LiftKey): number | null {
+  const since = String((ctx.lifts as { u?: string }).u ?? '').slice(0, 10);
+  const own = Object.keys(MOVES).filter((mv) => MOVES[mv].base?.lift === key && MOVES[mv].base!.ratio === 1);
+  const best = Math.max(0, ...own.flatMap((mv) => history(ctx, mv)).filter((p) => (p.t ?? '') >= since).map((p) => p.m));
+  return best > (ctx.lifts[key]?.e ?? 0) ? best : null;
+}
+
 /** The start weight's estimated one-rep max, from the owner's numbers. */
 export function startE(ctx: Ctx, x: Exercise): number | null {
   if (!x.base) return null;
-  const e = ctx.lifts[x.base.lift]?.e;
+  const e = loggedMax(ctx, x.base.lift) ?? ctx.lifts[x.base.lift]?.e;
   return e ? e * x.base.ratio : null;
 }
 
-function startSrc(x: Exercise): string {
+function startSrc(ctx: Ctx, x: Exercise): string {
   const lift = LIFTS.find((l) => l.key === x.base!.lift)!;
-  return (x.base!.ratio === 1 ? 'from your ' : 'est. from your ') + lower(lift.name) + (x.base!.why ? `, ${x.base!.why}` : '');
+  const your = loggedMax(ctx, lift.key) ? 'your logged ' : 'your ';
+  return (x.base!.ratio === 1 ? 'from ' : 'est. from ') + your + lower(lift.name) + (x.base!.why ? `, ${x.base!.why}` : '');
 }
 
 /* ------------------------------------------------------------ targets -- */
@@ -156,14 +170,15 @@ function first(ctx: Ctx, x: Exercise, c: number, w0: number): Target {
   if (k.sec) return { kg: null, r: fill(x.s, x.lo), why: `Hold ${x.lo} seconds` };
   if (x.k === 'bx') return { kg: 0, r: fill(x.s, x.lo), why: `Bodyweight first: add weight once every set reaches ${x.hi}` };
   const e = startE(ctx, x);
-  if (e) return { kg: startKg(x, e), r: fill(x.s, x.lo), why: `Start weight ${startSrc(x)}, 2 reps short of failure` };
+  if (e) return { kg: startKg(x, e), r: fill(x.s, x.lo), why: `Start weight ${startSrc(ctx, x)}, 2 reps short of failure` };
   if (x.lo === x.hi) {
     return { kg: null, r: fill(x.s, x.lo), why: `Find a weight you can finish ${x.lo}${unitOf(x)} with, then log it` };
   }
   return { kg: null, r: fill(x.s, x.lo), why: `Find a weight for ${x.lo} reps with 2 left in the tank, then log it` };
 }
 
-export function next(x: Exercise, b: Sets & { proj?: boolean }): Target {
+/** What to do after a session. `body` is what the body weighs where it is lifted too, null where nobody knows. */
+export function next(x: Exercise, b: Sets & { proj?: boolean }, body: number | null = 0): Target {
   const k = KINDS[x.k];
   const n = x.s;
   const all = Array.from({ length: n }, (_, i) => b.r?.[i] ?? null);
@@ -191,8 +206,12 @@ export function next(x: Exercise, b: Sets & { proj?: boolean }): Target {
   if (hit.length === full && hit.every((v) => v >= x.hi!)) {
     if (b.kg == null && b.proj) return { kg: null, r: fill(n, x.hi), why: 'Log your weight to get a target here' };
     if (b.kg == null) return { kg: null, r: fill(n, x.lo), why: `Every set hit ${x.hi}: go heavier and back to ${x.lo}` };
+    const step = +(b.kg + k.inc).toFixed(2);
+    // Every set past the top, as after the rep range came down: one step would leave it too light for weeks.
+    const far = body != null && x.k !== 'st' && hit.every((v) => v > x.hi!) ? startKg(x, e1rm(b.kg + body, Math.max(...hit)), body) : 0;
+    if (far > step) return { kg: far, r: fill(n, x.lo), why: `Every set went past ${x.hi}: worked out again for ${x.lo} reps, 2 short of failure` };
     return {
-      kg: +(b.kg + k.inc).toFixed(2),
+      kg: step,
       r: fill(n, x.lo),
       why: `Every ${light ? 'full-weight ' : ''}set hit ${x.hi}${unitOf(x)}: add ${fmt(k.inc)} kg, back to ${x.lo}`,
     };
@@ -206,6 +225,9 @@ export function next(x: Exercise, b: Sets & { proj?: boolean }): Target {
       : x.lo === x.hi ? 'Same weight, finish every set' : 'Same weight, 1 more rep a set',
   };
 }
+
+/** The sets an exercise asks for in a week: half of them in a deload. */
+const setsIn = (x: Exercise, w: number): number => (phaseOf(w) === 'deload' ? Math.ceil(x.s / 2) : x.s);
 
 function deload(x: Exercise, b: { kg: number | null }): Target {
   const n = Math.ceil(x.s / 2);
@@ -221,9 +243,10 @@ function deload(x: Exercise, b: { kg: number | null }): Target {
 /** The six weeks of a block for one exercise. */
 export function plan(ctx: Ctx, x: Exercise, c: number, w0: number): Target[] {
   const out: Target[] = [];
+  const body = x.k === 'bx' ? bodyweightAt(ctx, '9999') : 0; // the latest there is
   let b: Sets & { proj?: boolean } = { kg: null, r: [] };
   for (let i = 0; i < 6; i++) {
-    const s: Target = i === 0 ? first(ctx, x, c, w0) : i === 5 ? deload(x, b) : next(x, b);
+    const s: Target = i === 0 ? first(ctx, x, c, w0) : i === 5 ? deload(x, b) : next(x, b, body);
     out.push(s);
     const L = got(ctx, c, x, w0 + i);
     b = L ? { ...L, kg: L.kg ?? s.kg } : { ...s, proj: true };
@@ -261,9 +284,24 @@ export function dropTo(x: Exercise, kg: number): number {
   return /run the rack/i.test(x.t) ? Math.max(step, kg - step) : nearest(kg * 0.725, step);
 }
 
-/** The two warm-up sets before a day's first lift: half the weight for 8, then three quarters for 4. */
-export const warmUp = (x: Exercise, kg: number): string =>
-  ([[0.5, 8], [0.75, 4]] as const).map(([part, reps]) => `${fmt(nearest(kg * part, KINDS[x.k].rnd))} kg × ${reps}`).join(', then ');
+/** Warm-up sets, by how many there are: each a share of the working weight, and its reps. */
+const RAMPS: readonly (readonly (readonly [number, number])[])[] = [
+  [],
+  [[0.6, 6]],
+  [[0.5, 8], [0.75, 4]],
+  [[0.4, 8], [0.6, 5], [0.8, 3]],
+  [[0.4, 8], [0.6, 5], [0.75, 3], [0.9, 1]],
+];
+
+/** How many warm-up sets a card asks for: "3–4 ramp-up" is four. */
+const warmUps = (x: Exercise): number => Math.min(Number(x.w?.match(/\d/g)?.at(-1) ?? 0), RAMPS.length - 1);
+
+/** The warm-up sets before a lift, or '' where its card asks for none. Weight hung from a belt starts with none on it. */
+export function warmUp(x: Exercise, kg: number): string {
+  const n = warmUps(x);
+  if (x.k === 'bx' && n) return `bodyweight × 6, then ${fmt(nearest(kg / 2, KINDS.bx.rnd))} kg × 3`;
+  return RAMPS[n].map(([part, reps]) => `${fmt(nearest(kg * part, KINDS[x.k].rnd))} kg × ${reps}`).join(', then ');
+}
 
 /* -------------------------------------------------------------- text --- */
 
@@ -331,12 +369,16 @@ export function lastLog(ctx: Ctx, x: Exercise, c: number, w: number): string {
 /** Estimated one-rep max (Epley). Comparable across weeks of one lift. */
 export const e1rm = (kg: number, reps: number): number => (reps <= 1 ? kg : kg * (1 + reps / 30));
 
+/** One measure as checked in, in order: the day and the number. */
+export const readings = (ctx: Ctx, key: Measure): [string, number][] =>
+  Object.entries(ctx.docs)
+    .filter(([k, v]) => k.startsWith('b:') && (v as Check)?.[key])
+    .map(([k, v]): [string, number] => [k.slice(2), (v as Check)[key]!])
+    .sort((a, b) => a[0].localeCompare(b[0]));
+
 /** The latest bodyweight on or before a day, else the earliest on record. */
 export function bodyweightAt(ctx: Ctx, day: string | undefined): number | null {
-  const checks = Object.entries(ctx.docs)
-    .filter(([k, v]) => k.startsWith('b:') && (v as Check)?.bw)
-    .map(([k, v]) => [k.slice(2), (v as Check).bw!] as const)
-    .sort((a, b) => a[0].localeCompare(b[0]));
+  const checks = readings(ctx, 'bw');
   if (!checks.length) return null;
   const before = day ? checks.filter(([d]) => d <= day) : [];
   return (before.at(-1) ?? checks[0])[1];
@@ -425,7 +467,7 @@ export function volume(ctx: Ctx, c: number, w: number): Record<string, number> {
   const out: Record<string, number> = Object.fromEntries(GROUPS.map((g) => [g.key, 0]));
   for (let d = 1; d <= 5; d++) {
     for (const x of dayList(w, d, c)) {
-      const sets = setsDone(got(ctx, c, x, w), phaseOf(w) === 'deload' ? Math.ceil(x.s / 2) : x.s);
+      const sets = setsDone(got(ctx, c, x, w), setsIn(x, w));
       if (!sets) continue;
       for (const g of groupsOf(x.mv)) out[g] += sets;
     }
@@ -436,10 +478,9 @@ export function volume(ctx: Ctx, c: number, w: number): Record<string, number> {
 /** Working sets the program plans per muscle group in one week of a cycle. */
 export function plannedVolume(w: number, c: number): Record<string, number> {
   const out: Record<string, number> = Object.fromEntries(GROUPS.map((g) => [g.key, 0]));
-  const deload = phaseOf(w) === 'deload';
   for (let d = 1; d <= 5; d++) {
     for (const x of dayList(w, d, c)) {
-      const sets = deload ? Math.ceil(x.s / 2) : x.s;
+      const sets = setsIn(x, w);
       for (const g of groupsOf(x.mv)) out[g] += sets;
     }
   }
@@ -486,10 +527,9 @@ export function daysDone(ctx: Ctx, c: number, w: number): boolean[] {
 
 /** Sets logged in one session of those the program asks for, and how many were added on top. */
 export function sessionSets(ctx: Ctx, c: number, w: number, d: number): { done: number; planned: number; extra: number } {
-  const deload = phaseOf(w) === 'deload';
   const out = { done: 0, planned: 0, extra: 0 };
   for (const x of dayList(w, d, c)) {
-    const n = deload ? Math.ceil(x.s / 2) : x.s;
+    const n = setsIn(x, w);
     const s = setsDone(got(ctx, c, x, w), n);
     out.planned += n;
     out.done += Math.min(n, s);
@@ -499,8 +539,8 @@ export function sessionSets(ctx: Ctx, c: number, w: number, d: number): { done: 
 }
 
 /**
- * The program's recovery check: if the first lift of a day went down two
- * sessions in a row, skip that day's finisher for a week. Intro and deload
+ * The program's recovery check: whether the first lift of a day went down two
+ * sessions in a row, and the day should be lighter for a week. Intro and deload
  * weeks are left out, since both are meant to be lighter.
  */
 export function recoveryFlag(ctx: Ctx, c: number, w: number, d: number): boolean {
@@ -529,6 +569,96 @@ export function nextUp(ctx: Ctx): { c: number; w: number; d: number } {
   if (d < 5) return { c, w, d: d + 1 };
   if (w < WEEKS) return { c, w: w + 1, d: 1 };
   return { c: c + 1, w: 1, d: 1 };
+}
+
+/* --------------------------------------------------------- the goals --- */
+
+const dayNo = (iso: string): number => Date.parse(`${iso}T00:00:00Z`) / 864e5;
+
+/**
+ * How fast a measure is changing, a week: the straight line through its
+ * check-ins of the last four weeks. Water and food move a day's weight by a
+ * kilo either way, so it says nothing of fewer than three of them, or of less
+ * than two weeks.
+ */
+export function trend(ctx: Ctx, key: Measure, now: string): number | null {
+  const pts = readings(ctx, key).map(([d, v]) => [dayNo(d) - dayNo(now), v] as const).filter(([d]) => d > -28 && d <= 0);
+  if (pts.length < 3 || pts.at(-1)![0] - pts[0][0] < 13) return null;
+  const mean = (i: 0 | 1) => pts.reduce((a, p) => a + p[i], 0) / pts.length;
+  const [mx, my] = [mean(0), mean(1)];
+  return (7 * pts.reduce((a, [x, y]) => a + (x - mx) * (y - my), 0)) / pts.reduce((a, [x]) => a + (x - mx) ** 2, 0);
+}
+
+/** Minutes of cardio in the seven days up to this one. */
+export const cardioWeek = (ctx: Ctx, now: string): number =>
+  readings(ctx, 'ca').reduce((a, [d, v]) => a + (dayNo(now) - dayNo(d) >= 0 && dayNo(now) - dayNo(d) < 7 ? v : 0), 0);
+
+/**
+ * How the lifts are moving, the heavy compounds or all the others: each one's
+ * last hard week against its first, in the latest six weeks that have two of
+ * them, and the middle one of them all, in percent. The heavy ones show
+ * strength. The others, taken to failure in the middle rep ranges, are the
+ * best sign of muscle a log can give. The intro and the deload are easier on
+ * purpose, so they are left out; null until there are three lifts to go by.
+ */
+export function liftTrend(ctx: Ctx, heavy: boolean): { pct: number; lifts: number; c: number; v: 'A' | 'B' } | null {
+  const blocks = new Map<string, Map<string, Point[]>>();
+  for (const p of history(ctx)) {
+    if (!MOVES[p.x.mv]?.heavy === heavy || phaseOf(p.w) !== 'beast' || !p.m || metricOf(p.x.mv, ctx).unit !== 'kg') continue;
+    const key = `${p.c}${versionOf(p.w)}`;
+    const lifts = blocks.get(key) ?? new Map<string, Point[]>();
+    blocks.set(key, lifts.set(p.x.mv, [...(lifts.get(p.x.mv) ?? []), p]));
+  }
+  for (const lifts of [...blocks.values()].reverse()) {
+    const twice = [...lifts.values()].filter((ps) => ps.length > 1);
+    if (twice.length < 3) continue;
+    const all = twice.map((ps) => (ps.at(-1)!.m / ps[0].m - 1) * 100).sort((a, b) => a - b);
+    const mid = all.length >> 1;
+    return { pct: all.length % 2 ? all[mid] : (all[mid - 1] + all[mid]) / 2, lifts: all.length, c: twice[0][0].c, v: versionOf(twice[0][0].w) };
+  }
+  return null;
+}
+
+/**
+ * What the numbers say together, and what to do: bodyweight in percent a week,
+ * the waist in centimetres a week, strength in percent over a block. Losing
+ * around 0.7% a week kept and even built muscle where 1.4% did not (Garthe
+ * 2011), and 0.5–1% is what lean lifters are advised (Helms 2014).
+ */
+export function verdict(weight: number | null, waist: number | null, strength: number | null): { head: string; say: string } {
+  const is = (head: string, say: string) => ({ head, say });
+  if (weight == null) {
+    return is('Not enough check-ins yet', 'Weigh in two or three mornings a week and measure your waist once. After two weeks this says whether the fat is coming off, and at the right speed.');
+  }
+  if (weight < -1) return is('Too fast', 'You are losing more than 1% of your weight a week, and at that speed muscle goes with the fat. Eat about 300 kcal a day more.');
+  if (weight <= -0.25) {
+    return strength != null && strength < -2
+      ? is('Your lifts are dropping with your weight', 'Eat about 200 kcal a day more and sleep more. Keep the weights heavy: they are what tells the body to hold on to muscle.')
+      : is('On pace', 'The weight is coming off slowly enough to keep the muscle. Keep going as you are.');
+  }
+  // Half a centimetre in four weeks: a tape reads no finer.
+  const [down, up] = [waist != null && waist <= -0.125, waist != null && waist >= 0.125];
+  if (weight < 0.25) {
+    return down
+      ? is('Fat down, muscle up', 'Your weight holds while your waist shrinks: that is a recomposition. Keep going as you are.')
+      : is('Holding steady', 'To lose fat, eat about 300 kcal a day less, or walk half an hour more. Then give it two weeks before you change it again.');
+  }
+  return up || waist == null
+    ? is('Gaining weight', `${up ? 'Your waist grows with it, so some of it is fat.' : 'Measure your waist too, to know what of it is fat.'} To lose fat, eat about 300 kcal a day less.`)
+    : is('Gaining, but not at the waist', 'Most of it is muscle. If you want to lose fat as well, eat about 200 kcal a day less.');
+}
+
+/**
+ * About how long a session takes, in minutes: setting up each exercise and
+ * each warm-up at a minute and a quarter, three and a half seconds a rep, and
+ * the rests. A superset's first half rests with the second.
+ */
+export function dayMinutes(list: readonly Exercise[], w: number): number {
+  const sec = list.reduce((t, x) => {
+    const set = KINDS[x.k].sec ? (x.hi ?? 45) : (x.hi ?? 12) * 3.5;
+    return t + 75 * (1 + warmUps(x)) + setsIn(x, w) * (set + (/A$/.test(x.n) ? 0 : restOf(x)));
+  }, 0);
+  return Math.round(sec / 300) * 5;
 }
 
 /** Which version a session belongs to, and what its day is about in that cycle. */

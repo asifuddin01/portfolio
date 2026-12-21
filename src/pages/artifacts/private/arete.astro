@@ -94,8 +94,9 @@ const VIEWS = [
       <p class="pl-note">
         The intro weeks start from these: an estimated one-rep max for each lift, from a set you
         have done. Each starting weight is that max worked back to the bottom of the exercise's
-        rep range with two reps in hand, rounded down to a plate. They are stored behind your
-        sign-in, never in the public code.
+        rep range with two reps in hand, rounded down to a plate. Once your log shows more than a
+        number here, the log's is used, so new exercises keep up with your strength. They are
+        stored behind your sign-in, never in the public code.
       </p>
       <form class="pl-lifts" id="pl-lifts">
         <div class="pl-lift-rows" id="pl-lift-rows"></div>
@@ -184,7 +185,7 @@ const VIEWS = [
   .pl-h1 { font-size: clamp(var(--t-2xl), 6vw, 4.4rem); line-height: 1; margin: 0 0 0.5rem; }
   .pl-gloss { font-family: var(--font-display); font-style: italic; font-size: var(--t-md); color: var(--fundus); margin: 0 0 1.1rem; max-width: 62ch; }
   .pl-h2 { font-size: clamp(1.5rem, 3vw, 2.1rem); line-height: 1.12; margin: 0 0 0.6rem; }
-  .pl-h3 { font-size: var(--t-lg); line-height: 1.2; margin: 2.4rem 0 0.6rem; }
+  .pl-h3 { font-size: var(--t-lg); line-height: 1.2; margin: 2.4rem 0 0.6rem; scroll-margin-top: 1rem; }
   .pl-h4 { font-family: var(--font-mono); font-size: var(--t-xs); font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase; color: var(--brass-text); margin: 1.2rem 0 0.35rem; }
   .pl-lede { font-size: var(--body-size); line-height: var(--body-leading); color: var(--ink-soft); max-width: 62ch; margin: 0; }
   .pl-note { color: var(--ink-soft); font-size: var(--t-sm); line-height: 1.6; margin: 0; }
@@ -481,6 +482,9 @@ const VIEWS = [
   .pl-legend { display: flex; align-items: center; gap: 0.4rem; font-family: var(--font-mono); font-size: 0.65rem; color: var(--ink-soft); justify-content: center; margin-top: 0.4rem; }
   .pl-legend i { width: 4.5rem; height: 6px; border-radius: 3px; background: linear-gradient(90deg, color-mix(in oklab, var(--oxblood) 8%, var(--pl-card)), var(--oxblood)); }
   .pl-check { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: end; margin-top: 0.8rem; }
+  .pl-panel .pl-figs { margin: 0.9rem 0 1.1rem; }
+  .pl-say { margin: 0 0 0.4rem; max-width: 62ch; }
+  .pl-say b { font-weight: 500; color: var(--fundus); }
   .pl-prs { list-style: none; margin: 0.5rem 0 0; padding: 0; columns: 2 16rem; column-gap: 2rem; }
   .pl-prs li { break-inside: avoid; display: flex; justify-content: space-between; gap: 1rem; padding: 0.35rem 0; border-bottom: var(--rule) solid var(--pl-line); font-size: var(--t-sm); }
   .pl-prs li span:last-child { font-family: var(--font-mono); font-size: var(--t-xs); white-space: nowrap; }
@@ -612,6 +616,7 @@ const VIEWS = [
   /* ---- Manual ---- */
   .pl-manual { max-width: 52rem; font-size: var(--body-size); line-height: var(--body-leading); }
   .pl-manual > p, .pl-manual-text > p { margin: 0 0 1rem; }
+  .pl-manual-text > .pl-chips { margin: 0 0 1.4rem; }
   .pl-rules { margin: 1rem 0; display: grid; gap: 0.9rem; }
   .pl-rules div { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 1rem; border-top: var(--rule) solid var(--pl-line); padding-top: 0.7rem; }
   .pl-rules dt { font-family: var(--font-mono); font-size: var(--t-xs); letter-spacing: 0.1em; text-transform: uppercase; color: var(--brass-text); padding-top: 0.25rem; }
@@ -626,6 +631,7 @@ const VIEWS = [
   .pl-lifts { display: grid; gap: 0.5rem; margin-top: 0.8rem; font-size: var(--t-base); }
   .pl-lift { display: grid; grid-template-columns: 13rem 7rem minmax(0, 1fr); gap: 0.6rem; align-items: center; }
   .pl-lift small { color: var(--ink-soft); }
+  .pl-lift > small { grid-column: 1 / -1; margin-top: -0.3rem; }
   .pl-lift input { width: 100%; }
   @media (max-width: 40rem) { .pl-lift { grid-template-columns: minmax(0, 1fr) 6rem; } .pl-lift input[type='text'] { grid-column: 1 / -1; } }
   .pl-lifts-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.8rem; margin: 0.6rem 0 0; }

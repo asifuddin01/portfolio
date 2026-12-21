@@ -33,6 +33,7 @@ export const GROUPS: readonly { key: string; name: string; muscles: readonly Mus
   { key: 'rear-delt', name: 'Rear delts', muscles: ['rear-delt'] },
   { key: 'biceps', name: 'Biceps', muscles: ['biceps'] },
   { key: 'triceps', name: 'Triceps', muscles: ['triceps'] },
+  { key: 'forearms', name: 'Forearms', muscles: ['forearms'] },
   { key: 'quads', name: 'Quads', muscles: ['quads'] },
   { key: 'hamstrings', name: 'Hamstrings', muscles: ['hamstrings'] },
   { key: 'hips', name: 'Glutes and hips', muscles: ['glutes', 'adductors', 'abductors'] },
@@ -69,7 +70,7 @@ export interface Move extends Shared {
   s?: readonly Muscle[];
   /** Isolation: 3 seconds down, a 1-second pause in the stretch. */
   iso?: true;
-  /** A heavy compound lift: 2 minutes' rest. Everything else gets 60 seconds. */
+  /** A heavy compound lift: it rests longer (restOf). */
   heavy?: true;
   /** Seconds of the negative, held at the contraction and in the stretch, where the program asks. */
   down?: number;
@@ -112,8 +113,22 @@ export function groupsOf(mv: string): string[] {
   return GROUPS.filter((g) => m.p.some((x) => g.muscles.includes(x))).map((g) => g.key);
 }
 
-/** Rest after a working set, in seconds. */
-export const restOf = (mv: string): number => (MOVES[mv]?.heavy ? 120 : 60);
+/** Hack squats, leg presses, lunges, the hip thrust machine: no barbell on the back, and as hard to come back from. */
+const bigLeg = (m: Move): boolean => !m.iso && m.k !== 'bw' && !!m.s?.length && (m.p[0] === 'quads' || m.p[0] === 'glutes');
+
+/**
+ * Rest after a working set, in seconds: 90, half a minute more on a heavy
+ * lift or a big one for the legs, and more again at eight reps or fewer, where
+ * resting is what lets the weight stay heavy: three minutes on those, two on
+ * anything else.
+ */
+export const restOf = ({ mv, hi }: Pick<Exercise, 'mv'> & Partial<Pick<Exercise, 'hi'>>): number => {
+  const m = MOVES[mv];
+  const low = (hi ?? 99) <= 8;
+  return m && (m.heavy || bigLeg(m)) ? (low ? 180 : 120) : low ? 120 : 90;
+};
+/** The same in words. */
+export const restText = (sec: number): string => `${sec % 60 ? `${sec} s` : `${sec / 60} min`} rest`;
 
 /** The tempo line for a card. */
 export function tempoOf(mv: string): string {

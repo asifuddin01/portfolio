@@ -791,7 +791,7 @@ test('the training log is behind the same gate as the archive', async () => {
 test('a session, a check-in and the lifts are saved and read back together', async () => {
   const u = new Date().toISOString();
   assert.equal((await putDoc('s:c1-w3-d2', { u, t: '2026-12-16', x: { 'A2-1': { kg: 120, r: [5, 5] } } })).status, 200);
-  assert.equal((await putDoc('b:2026-12-16', { u, bw: 72.4, wa: 81 })).status, 200);
+  assert.equal((await putDoc('b:2026-12-16', { u, bw: 72.4, wa: 81, ca: 30 })).status, 200);
   assert.equal((await putDoc('lifts', { u, bench: { e: 100, note: '80 kg × 8' } })).status, 200);
   const { docs } = await (await call('/artifacts/private/api/arete')).json();
   assert.deepEqual(docs['s:c1-w3-d2'].x['A2-1'], { kg: 120, r: [5, 5] });
@@ -906,6 +906,7 @@ test('only the log\'s own documents can be written', async () => {
   assert.equal((await putDoc('s:c1-w1-d1', { u, x: { 'Z9-1': { kg: 1, r: [] } } })).status, 400);
   assert.equal((await putDoc('s:c1-w1-d1', { u, x: { 'A1-1': { kg: 'heavy', r: [] } } })).status, 400);
   assert.equal((await putDoc('b:2026-12-16', { u, bw: -3 })).status, 400);
+  assert.equal((await putDoc('b:2026-12-16', { u, ca: 'an hour' })).status, 400);
   const big = await putDoc('s:c1-w1-d1', { u, n: 'x'.repeat(40 * 1024), x: {} });
   assert.equal(big.status, 413);
   const wrong = await call('/artifacts/private/api/arete/doc/lifts', { method: 'DELETE' });

@@ -89,6 +89,8 @@ export interface Day {
   note: string;
   /** Said after the day's last exercise. */
   end?: string;
+  /** Minutes of cardio after it. */
+  cardio?: number;
 }
 /** Six weeks of a cycle: what each of the five days is about, and its exercises. */
 export interface Half<X = Exercise> {
@@ -214,6 +216,8 @@ export interface Program {
   manual: string;
   lifts: Lift[];
   days: Day[];
+  /** Minutes of cardio on a rest day. */
+  restCardio?: number;
   phases: Record<Phase, { label: string; how: string }>;
   cycles?: Cycle<Stored>[];
   /** One Version A and B for every cycle: a program from before each had its own (December 2026). */

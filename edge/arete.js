@@ -7,7 +7,7 @@
  * One KV key per document, in the archive's namespace under `arete:`:
  *
  *   arete:s:c<cycle>-w<week>-d<day>   one session's sets
- *   arete:b:<YYYY-MM-DD>              one body check-in
+ *   arete:b:<YYYY-MM-DD>              one body check-in, and the day's cardio
  *   arete:lifts                       the numbers that set the start weights
  *   arete:week                        where the owner rests: the training day
  *                                         each of the two rest days follows
@@ -119,7 +119,7 @@ function invalid(key, doc) {
   } else if (key.startsWith('p:')) {
     return doc.list === null ? '' : badDay(key, doc.list);
   } else if (key.startsWith('b:')) {
-    if (!num(doc.bw) || !num(doc.wa)) return 'A check-in is a bodyweight and a waist, in numbers.';
+    if (!num(doc.bw) || !num(doc.wa) || !num(doc.ca)) return 'A check-in is a bodyweight, a waist and minutes of cardio, in numbers.';
   } else if (key === 'week') {
     const r = doc.rest;
     if (!Array.isArray(r) || r.length !== 2 || !r.every((d) => Number.isInteger(d) && d >= 1 && d <= 5)) {

@@ -17,12 +17,12 @@ import {
   DAYS, KINDS, LIFTS, PHASES, WEEKS, MAX_CYCLE, EX, CYCLES, cycleOf, phaseOf, programDay, dayList, idFor, sessionKey, blockStart, versionOf,
   loadProgram, applyEdits, editKey, exercise, type Exercise, type Kind, type Lifts, type Program,
 } from '../lib/arete/program.ts';
-import { MOVES, GROUPS, MUSCLE_NAMES, altsOf, restOf, tempoOf, groupsOf, type Muscle } from '../lib/arete/moves.ts';
+import { MOVES, GROUPS, MUSCLE_NAMES, altsOf, restOf, restText, tempoOf, groupsOf, type Muscle } from '../lib/arete/moves.ts';
 import { Player, timing, phase, muscleMap, type Timing } from '../lib/arete/figure.ts';
 import {
   targetFor, tgtText, lastLog, cell, fmt, rng, unitOf, got, history, metricOf, volume, plannedVolume,
   tonnage, daysDone, sessionSets, recoveryFlag, nextUp, dayInfo, e1rm, logText, logged, lighter, kgAt, afterSets, dropTo, warmUp,
-  weekOrder, weekWords,
+  weekOrder, weekWords, dayMinutes, MEASURES, bodyweightAt, readings, trend, cardioWeek, liftTrend, loggedMax, verdict,
   type Ctx, type Session, type Entry, type Check, type Docs, type Point,
 } from '../lib/arete/engine.ts';
 
@@ -166,16 +166,20 @@ async function pull(): Promise<void> {
     const body = await res.json().catch(() => ({}));
     if (!res.ok) return setMode('error', body.message ?? `The log server answered ${res.status}.`);
     const { program, ...server } = (body.docs ?? {}) as Docs;
+    // Coming back to the page reads the log again: with nothing new in it, the page is left as it stands.
+    let news = mode === 'loading';
     for (const [k, v] of Object.entries(server)) {
       if (stamp(docs[k]) > stamp(v)) dirty.add(k);
       else if (stamp(docs[k]) < stamp(v) || !(k in docs)) {
         docs[k] = v;
+        news = true;
         if (k.startsWith('p:')) libraryOf = '';
         dirty.delete(k);
       }
     }
     for (const k of Object.keys(docs)) if (!(k in server)) dirty.add(k);
     saveCache();
+    const was = applied;
     applyProgram(program as Program | undefined);
     try {
       localStorage.setItem('codex-owner', '1');
@@ -183,8 +187,9 @@ async function pull(): Promise<void> {
     } catch {
       /* the menu entry stays hidden, nothing else changes */
     }
+    readAt = Date.now();
     setMode('live');
-    render(true);
+    if (news || applied !== was) render(true);
     void flush();
   } catch (err) {
     setMode((err as { expired?: boolean }).expired ? 'expired' : 'offline');
@@ -224,8 +229,10 @@ async function flush(): Promise<void> {
     if (dirty.size && mode === 'live') flushTimer = window.setTimeout(() => void flush(), 700);
   }
 }
-/** Sends what waits here; after a lost connection, once the server's copy has been read. */
-const again = (): void => void (mode === 'offline' ? pull() : flush());
+/** When the server's copy was last read. */
+let readAt = 0;
+/** Sends what waits here; after a lost connection, or a while away, once the server's copy has been read: another device may have saved since. */
+const again = (): void => void (mode === 'offline' || (mode === 'live' && Date.now() - readAt > 300_000) ? pull() : flush());
 addEventListener('online', again);
 // A poor signal comes back with no event to say so: typing a set tries again, and so does returning to the page.
 document.addEventListener('visibilitychange', () => {
@@ -289,7 +296,12 @@ function applyProgram(p: Program | undefined, kept = false): void {
   // The owner's own text, written by the private side only: the API refuses
   // to take a `program` from the page.
   const manual = $<HTMLElement>('#pl-manual-text');
-  if (manual) manual.innerHTML = p.manual;
+  if (manual) {
+    manual.innerHTML = p.manual;
+    // Twenty screens long on a phone: its headings again at the top, to jump to.
+    const jump = (x: HTMLElement) => h('button', { type: 'button', onclick: () => x.scrollIntoView({ behavior: reduced.matches ? 'auto' : 'smooth' }) }, x.textContent);
+    manual.prepend(h('nav', { class: 'pl-chips', 'aria-label': 'In the manual' }, ...$$<HTMLElement>('#v-manual h3').map(jump)));
+  }
   // Read before the owner's own rest days are put in the table.
   const t = weekTable();
   programRest = t ? t.order.flatMap((d, i) => (d ? [] : [t.order.slice(0, i).filter(Boolean).pop() ?? 5])) : [];
@@ -335,10 +347,10 @@ function render(fromServer = false): void {
   applyEdits(docs);
   renderFigs();
   renderBar();
-  const typing = document.activeElement?.closest('#v-session') && document.activeElement?.matches('input, textarea');
-  if (ui.view === 'session' && !(fromServer && typing)) renderSession();
+  const typing = fromServer && !!document.activeElement?.matches('.pl-view :is(input, textarea)');
+  if (ui.view === 'session' && !typing) renderSession();
   if (ui.view === 'weeks') renderWeeks();
-  if (ui.view === 'progress') renderProgress();
+  if (ui.view === 'progress' && !typing) renderProgress();
   if (ui.view === 'exercises') buildLibrary();
   if (ui.view === 'manual') {
     fillLifts();
@@ -520,7 +532,7 @@ function renderSession(): void {
       {},
       h('p', { class: 'pl-kicker' }, `Cycle ${cycleName(c)} · Week ${w} · Day ${d}`),
       h('h2', { class: 'pl-h2' }, DAYS[d - 1].name),
-      h('p', { class: 'pl-note' }, [`Version ${info.v}`, info.focus, setsByGroup(list)].filter(Boolean).join(' · ')),
+      h('p', { class: 'pl-note' }, [`Version ${info.v}`, info.focus, setsByGroup(list), `about ${dayMinutes(list, w)} min${DAYS[d - 1].cardio ? `, then ${DAYS[d - 1].cardio} of cardio` : ''}`].filter(Boolean).join(' · ')),
     ),
     h(
       'div',
@@ -550,9 +562,10 @@ function renderSession(): void {
     goal && ph === 'intro' ? h('p', {}, h('b', {}, name), goal) : null,
     h('p', {}, h('b', {}, PHASES[ph].label), PHASES[ph].how),
     h('p', {}, h('b', {}, 'Today'), DAYS[d - 1].note),
+    weighIn(),
   );
   const flagBox = flag
-    ? h('div', { class: 'pl-flag', role: 'note' }, h('p', {}, h('strong', {}, 'Recovery check. '), `Your first lift, ${list[0].name.toLowerCase()}, went down two sessions in a row: skip today's finisher this week.`))
+    ? h('div', { class: 'pl-flag', role: 'note' }, h('p', {}, h('strong', {}, 'Recovery check. '), `Your first lift, ${list[0].name.toLowerCase()}, went down two sessions in a row: do one set less of everything after it this week, and eat enough to hold your weight.`))
     : null;
 
   // Supersets (3A + 3B) share a frame, as the program pairs them.
@@ -566,12 +579,12 @@ function renderSession(): void {
           'li',
           { class: 'pl-group' },
           h('p', { class: 'pl-note' }, `Superset ${x.n} + ${pair.n}: ${x.name.toLowerCase()}, then ${pair.name.toLowerCase()} with no rest. Rest after the pair.`),
-          card(x, flag, 'A'),
-          card(pair, flag, 'B'),
+          card(x, 'A'),
+          card(pair, 'B'),
         ),
       );
       i++;
-    } else items.push(h('li', {}, card(x, flag)));
+    } else items.push(h('li', {}, card(x)));
   }
 
   const end = h('div', { class: 'pl-end' });
@@ -579,6 +592,16 @@ function renderSession(): void {
   root.replaceChildren(head, notes, flagBox ?? '', h('ol', { class: 'pl-cards', style: 'margin-top:1.2rem' }, ...items), end);
   renderEnd(end);
   attachFigures(root);
+}
+
+/** On the session that is up next: a word when the last weigh-in is days old, as the goals under Progress live on them. */
+function weighIn(): HTMLElement | null {
+  const nx = nextUp(ctx());
+  if (nx.c !== ui.c || nx.w !== ui.w || nx.d !== ui.d) return null;
+  const last = readings(ctx(), 'bw').at(-1)?.[0];
+  const ago = last ? Math.round((Date.parse(today()) - Date.parse(last)) / 864e5) : 99;
+  if (ago < 5) return null;
+  return h('p', {}, h('b', {}, 'Check in'), last ? `Your last weigh-in was ${ago} days ago. ` : 'No weigh-in yet. ', h('a', { class: 'pl-link', href: '#progress' }, 'Add one'));
 }
 
 /** A day's sets per muscle group: "Sets: 4 of one group, 3 of another". */
@@ -594,16 +617,15 @@ const typedNum = (v: string, whole = false): number | null => {
 };
 
 /** One exercise: what to do, what you did last time, and the fields to log it. */
-function card(x: Exercise, flag: boolean, superset?: 'A' | 'B'): HTMLElement {
+function card(x: Exercise, superset?: 'A' | 'B'): HTMLElement {
   const { c, w, d } = ui;
   const k = KINDS[x.k];
   const t = targetFor(ctx(), x, c, w);
   const ph = phaseOf(w);
   const planned = t.n ?? x.s;
   const L = sessOf(c, w, d).x?.[x.id];
-  const finisher = /finisher/i.test(x.t);
   const tempo = tempoOf(x.mv);
-  const rest = superset === 'A' ? 'no rest, straight into B' : superset === 'B' ? '60 s rest after the pair' : restOf(x.mv) === 120 ? '2 min rest' : '45–60 s rest';
+  const rest = superset === 'A' ? 'no rest, straight into B' : `${restText(restOf(x))}${superset ? ' after the pair' : ''}`;
   const last = lastLog(ctx(), x, c, w);
   const lift = x.ref ? LIFTS.find((l) => l.key === x.ref) : null;
   const ref = x.ref ? ctx().lifts[x.ref] : null;
@@ -640,7 +662,6 @@ function card(x: Exercise, flag: boolean, superset?: 'A' | 'B'): HTMLElement {
       h('p', { class: 'pl-why' }, [tempo, rest].filter(Boolean).join(' · ')),
       x.hint ? h('p', { class: 'pl-why' }, x.hint) : null,
       lift && ref?.note ? h('p', { class: 'pl-why' }, `A rough guide: your ${lift.name.toLowerCase()}, ${ref.note}.`) : null,
-      finisher && flag ? h('p', { class: 'pl-tech' }, 'Skip this finisher this week: the recovery check.') : null,
     ),
   );
 
@@ -687,7 +708,7 @@ function card(x: Exercise, flag: boolean, superset?: 'A' | 'B'): HTMLElement {
       oninput: () => edited(r),
       onchange: () => {
         if (r.value.trim() === '' || superset === 'A') return; // A goes straight into B
-        startRest(superset === 'B' ? 60 : restOf(x.mv), `${x.name} · ${name.toLowerCase()} done`);
+        startRest(restOf(x), `${x.name} · ${name.toLowerCase()} done`);
       },
       // Tab goes from set to set, over the weights: the arrows reach those.
       onkeydown: (e: Event) => {
@@ -780,8 +801,9 @@ function card(x: Exercise, flag: boolean, superset?: 'A' | 'B'): HTMLElement {
       grey(q.kg, to);
       from = typedNum(q.kg.value) ?? to;
     }
-    warm.hidden = !kg || !/^2 warm-up/.test(x.w ?? '');
-    if (kg) warm.replaceChildren(h('b', {}, 'Warm-up'), warmUp(x, kg));
+    const ramp = kg ? warmUp(x, kg) : '';
+    warm.hidden = !ramp;
+    warm.replaceChildren(h('b', {}, 'Warm-up'), ramp);
   };
   /** Weights the page wrote in, not the owner. */
   const wrote = new Set<HTMLInputElement>();
@@ -975,10 +997,8 @@ function renderEnd(end: HTMLElement): void {
   const tons = tonnage(k, c, w, d);
   const mins = sx.a && sx.b ? Math.round((sx.b - sx.a) / 60000) : 0;
   const recs = records().filter((p) => p.c === c && p.w === w && p.day === d).length;
-  const prev = end.querySelector('textarea');
-  const focused = prev && document.activeElement === prev;
-  if (focused) {
-    // Keep the note being typed; only the totals move.
+  if (end.contains(document.activeElement) && document.activeElement?.matches('input, textarea')) {
+    // Keep what is being typed; only the totals move.
     end.querySelector('.pl-summary')?.replaceWith(summary());
     return;
   }
@@ -992,11 +1012,22 @@ function renderEnd(end: HTMLElement): void {
       h('div', {}, h('strong', {}, recs || '—'), recs === 1 ? 'new best' : 'new bests'),
     );
   }
-  const endNote = (DAYS[d - 1] as { end?: string }).end;
+  const endNote = DAYS[d - 1].end;
+  // Cardio belongs to the day, not the session: a walk on a rest day is logged in the same place, under Progress.
+  const cardio = `b:${sx.t ?? today()}`;
   const rests = restAfter().filter((r) => r === d).length;
   const restFirst = rests ? `${rests === 1 ? 'rest day' : `${rests} rest days`}, then ` : '';
   end.replaceChildren(
     endNote ? h('p', { class: 'pl-lines' }, h('span', {}, h('b', {}, 'To finish'), endNote)) : '',
+    h(
+      'label',
+      { class: 'pl-field' },
+      h('span', {}, 'Cardio, minutes'),
+      h('input', {
+        type: 'text', inputmode: 'numeric', autocomplete: 'off', value: fmt((docs[cardio] as Check | undefined)?.ca), placeholder: DAYS[d - 1].cardio ?? '',
+        onchange: (e: Event) => save(cardio, { ...(docs[cardio] as Check | undefined), ca: typedNum((e.target as HTMLInputElement).value, true) }),
+      }),
+    ),
     summary(),
     h(
       'label',
@@ -1693,50 +1724,37 @@ function renderProgress(): void {
   const tons = Array.from({ length: WEEKS }, (_, i) => ({ x: `W${i + 1}`, y: tonnage(k, ui.c, i + 1), tip: `Week ${i + 1}, cycle ${ui.c}` }));
   const tonPanel = h('section', { class: 'pl-panel' }, h('h2', {}, `Weight lifted, cycle ${ui.c}`), h('p', { class: 'pl-note' }, 'Weight × reps over every working set of the week. The deloads should dip.'), tons.some((t) => t.y) ? chart(tons, { unit: 'kg', label: 'Weight lifted', bars: true }) : h('p', { class: 'pl-empty' }, 'Nothing logged in this cycle yet.'));
 
-  // The body: bodyweight and waist, each on its own scale.
-  const checks = Object.entries(docs)
-    .filter(([key]) => key.startsWith('b:'))
-    .map(([key, v]) => ({ t: key.slice(2), ...(v as Check) }))
-    .sort((a, b) => a.t.localeCompare(b.t));
-  const bwPts = checks.filter((c2) => c2.bw).map((c2) => ({ x: nice(c2.t), y: c2.bw!, tip: nice(c2.t) }));
-  const waPts = checks.filter((c2) => c2.wa).map((c2) => ({ x: nice(c2.t), y: c2.wa!, tip: nice(c2.t) }));
+  // The body: what was checked in, each measure on its own scale.
+  const points = (key: 'bw' | 'wa'): Pt[] => readings(k, key).map(([t, y]) => ({ x: nice(t), y, tip: nice(t) }));
   const dateIn = h('input', { type: 'date', value: today(), max: today(), 'aria-label': 'Date' });
-  const bwIn = h('input', { type: 'text', inputmode: 'decimal', placeholder: 'kg', 'aria-label': 'Bodyweight, kg', style: 'width:5.5rem' });
-  const waIn = h('input', { type: 'text', inputmode: 'decimal', placeholder: 'cm', 'aria-label': 'Waist, cm', style: 'width:5.5rem' });
-  const fillCheck = () => {
-    const c2 = docs[`b:${dateIn.value}`] as Check | undefined;
-    bwIn.value = c2?.bw != null ? fmt(c2.bw) : '';
-    waIn.value = c2?.wa != null ? fmt(c2.wa) : '';
-  };
+  const boxes = MEASURES.map(([key, name, unit]) => ({ key, name, inp: h('input', { type: 'text', inputmode: 'decimal', placeholder: unit, 'aria-label': `${name}, ${unit}` }) }));
+  const checkOf = () => docs[`b:${dateIn.value}`] as Check | undefined;
+  const fillCheck = () => boxes.forEach(({ key, inp }) => (inp.value = fmt(checkOf()?.[key])));
   dateIn.addEventListener('change', fillCheck);
   fillCheck();
-  const num = (v: string) => {
-    const n = parseFloat(v.replace(',', '.'));
-    return Number.isFinite(n) && n > 0 && n < 1000 ? n : null;
-  };
   const body = h(
     'section',
     { class: 'pl-panel' },
-    h('h2', {}, 'Body'),
-    h('p', { class: 'pl-note' }, 'On a recomp, lifts going up while your waist goes down means it is working. Weigh in the morning, waist at the navel, once or twice a week.'),
+    h('h2', {}, 'Check in'),
+    h('p', { class: 'pl-note' }, 'Weigh in the morning before eating, two or three times a week. Waist at the navel, once a week. Cardio on the days you do it: a walk on a rest day counts.'),
     h(
       'form',
       {
         class: 'pl-check',
         onsubmit: (e: Event) => {
           e.preventDefault();
-          if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIn.value)) return;
-          save(`b:${dateIn.value}`, { bw: num(bwIn.value), wa: num(waIn.value) });
+          const read = boxes.map(({ key, inp }) => [key, typedNum(inp.value) || null] as const);
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIn.value) || (!checkOf() && read.every(([, v]) => v == null))) return;
+          save(`b:${dateIn.value}`, Object.fromEntries(read));
           renderProgress();
           toast('Check-in saved');
         },
       },
       h('label', { class: 'pl-field' }, h('span', {}, 'Date'), dateIn),
-      h('label', { class: 'pl-field' }, h('span', {}, 'Bodyweight'), bwIn),
-      h('label', { class: 'pl-field' }, h('span', {}, 'Waist'), waIn),
-      h('button', { type: 'submit', class: 'pl-btn' }, 'Save check-in'),
+      ...boxes.map(({ name, inp }) => h('label', { class: 'pl-field' }, h('span', {}, name), inp)),
+      h('button', { type: 'submit', class: 'pl-btn' }, 'Save'),
     ),
-    h('div', { class: 'pl-grid2', style: 'margin-top:0.6rem' }, h('div', {}, h('h3', {}, 'Bodyweight'), chart(bwPts, { unit: 'kg', label: 'Bodyweight' })), h('div', {}, h('h3', {}, 'Waist'), chart(waPts, { unit: 'cm', label: 'Waist' }))),
+    h('div', { class: 'pl-grid2', style: 'margin-top:1.4rem' }, h('div', {}, h('h3', {}, 'Bodyweight'), chart(points('bw'), { unit: 'kg', label: 'Bodyweight' })), h('div', {}, h('h3', {}, 'Waist'), chart(points('wa'), { unit: 'cm', label: 'Waist' }))),
   );
 
   const recPanel = h(
@@ -1752,12 +1770,44 @@ function renderProgress(): void {
       : h('p', { class: 'pl-empty' }, 'Your bests appear here as you log.'),
   );
 
-  root.replaceChildren(lift, keyLifts, vol, tonPanel, body, recPanel);
+  root.replaceChildren(goals(k), body, lift, keyLifts, vol, tonPanel, recPanel);
 }
 
-/** A region of the body map: a muscle group, or the forearms, which only ever help and have no group. */
-const region = (g: string): { name: string; muscles: readonly Muscle[] } =>
-  GROUPS.find((x) => x.key === g) ?? { name: MUSCLE_NAMES[g as Muscle], muscles: [g as Muscle] };
+/** The goals: what shows each of them, what the numbers say together, and what to do about it. */
+function goals(k: Ctx): HTMLElement {
+  const now = today();
+  const bw = bodyweightAt(k, now);
+  const [strong, grown] = [liftTrend(k, true), liftTrend(k, false)];
+  const [kg, cm] = [trend(k, 'bw', now), trend(k, 'wa', now)];
+  const share = kg != null && bw ? (kg / bw) * 100 : null;
+  const signed = (n: number) => `${+n.toFixed(1) < 0 ? '−' : +n.toFixed(1) > 0 ? '+' : ''}${fmt(Math.abs(+n.toFixed(1)))}`;
+  const tile = (name: string, main: string | null, small: string) => h('div', {}, h('dt', {}, name), h('dd', {}, main ?? '—', h('small', {}, small)));
+  const lifts = (t: ReturnType<typeof liftTrend>, what: string) => (t ? `on ${t.lifts} ${what}, cycle ${t.c}${t.v}` : 'shows from week 3 of a version');
+  const { head, say } = verdict(share, cm, strong?.pct ?? null);
+  const plan = DAYS.reduce((n, d) => n + (d.cardio ?? 0), 0) + restAfter().length * (applied?.restCardio ?? 0);
+  const five = (n: number) => Math.round(n / 5) * 5;
+  return h(
+    'section',
+    { class: 'pl-panel' },
+    h('h2', {}, 'Your four goals'),
+    h(
+      'dl',
+      { class: 'pl-figs' },
+      tile('Strength', strong && `${signed(strong.pct)}%`, lifts(strong, 'heavy lifts')),
+      tile('Muscle', grown && `${signed(grown.pct)}%`, lifts(grown, 'other lifts')),
+      tile('Fat loss', kg != null ? `${signed(kg)} kg` : null, share != null ? `a week, ${fmt(Math.abs(+share.toFixed(1)))}% of your weight` : 'needs three weigh-ins over two weeks'),
+      tile('Definition', cm != null ? `${signed(cm * 4)} cm` : null, cm != null ? 'at the waist, in four weeks' : 'needs three waist readings over two weeks'),
+    ),
+    h('p', { class: 'pl-say' }, h('b', {}, `${head}. `), say),
+    h('p', { class: 'pl-note' }, [
+      `Cardio in the last seven days: ${cardioWeek(k, now)}${plan ? ` of ${plan}` : ''} min.`,
+      bw && `Protein at ${fmt(bw)} kg: ${five(bw * 1.6)}–${five(bw * 2.2)} g a day, and up to ${five(bw * 2.4)} while you lose weight.`,
+    ].filter(Boolean).join(' ')),
+  );
+}
+
+/** The muscle group a region of the body map stands for. */
+const region = (g: string) => GROUPS.find((x) => x.key === g)!;
 
 /** The body from the front or behind, each muscle group shaded by `level`, 0–1, or plain for null. */
 function mapSvg(view: 'front' | 'back', level: (g: string) => number | null, title: (g: string) => string): SVGSVGElement {
@@ -1946,7 +1996,7 @@ function openMove(mv: string, from?: Exercise): void {
   };
   set('#pl-move-h', m.name);
   set('#pl-move-gear', m.gear);
-  set('#pl-move-tempo', [tempoOf(mv), restOf(mv) === 120 ? '2 min rest' : '45–60 s rest'].filter(Boolean).join(' · '));
+  set('#pl-move-tempo', [tempoOf(mv), restText(restOf({ mv, hi: from?.hi }))].filter(Boolean).join(' · '));
 
   const part = (title: string, ...kids: Kid[]) => (kids.some(Boolean) ? h('section', {}, h('h3', { class: 'pl-h4' }, title), ...kids) : '');
   const list = (muscles?: readonly Muscle[]) => muscles?.map((x, i) => (i ? MUSCLE_NAMES[x].toLowerCase() : MUSCLE_NAMES[x])).join(', ');
@@ -2120,6 +2170,7 @@ function buildLifts(): void {
         h('label', { for: `lift-${l.key}` }, l.name, l.per ? h('small', {}, ` · ${l.per}`) : null),
         h('input', { id: `lift-${l.key}`, name: `${l.key}.e`, type: 'number', inputmode: 'decimal', step: '0.5', min: '0', max: '1000', placeholder: 'max, kg' }),
         h('input', { name: `${l.key}.note`, type: 'text', maxlength: '80', 'aria-label': `${l.name}: where the number came from`, placeholder: 'from, e.g. 100 kg × 5' }),
+        h('small', { 'data-log': l.key, hidden: true }),
       ),
     ),
   );
@@ -2135,6 +2186,12 @@ function fillLifts(): void {
     const n = form.elements.namedItem(`${l.key}.note`) as HTMLInputElement | null;
     if (e) e.value = lifts[l.key]?.e != null ? fmt(lifts[l.key]!.e) : '';
     if (n) n.value = lifts[l.key]?.note ?? '';
+    const log = $<HTMLElement>(`[data-log="${l.key}"]`, form);
+    const best = loggedMax(ctx(), l.key);
+    if (log) {
+      log.hidden = !best;
+      log.textContent = `Your log says ${fmt(best)} kg, so that is used.`;
+    }
   }
 }
 function initLifts(): void {
