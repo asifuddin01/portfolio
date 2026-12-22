@@ -859,6 +859,8 @@ test('the owner can change a day of the program from a week on, within limits', 
   const x = { id: 'A1-12', n: '5', name: 'Cable fly', s: 3, lo: 12, hi: 15, k: 'mc', t: '0 RIR', mv: 'cable-fly' };
   assert.equal((await putDoc('p:A1-c2-w3', { u, list: [x, { ...x, id: 'A1-2', lo: null, hi: null, k: 'bw' }] })).status, 200);
   assert.equal((await putDoc('p:B5-c1-w7', { u, list: null })).status, 200, 'null puts the program back');
+  // One the owner added, and one that stands in for the program's, with its own rest.
+  assert.equal((await putDoc('p:A1-c2-w4', { u, list: [{ ...x, id: 'A1-999', n: '12B', of: '' }, { ...x, of: 'A1-3', rest: 240 }] })).status, 200);
   const { docs } = await (await call('/artifacts/private/api/arete')).json();
   assert.equal(docs['p:A1-c2-w3'].list[0].name, 'Cable fly');
   for (const [key, list, why] of [
@@ -869,6 +871,11 @@ test('the owner can change a day of the program from a week on, within limits', 
     ['p:A1-c1-w3', [{ ...x, lo: 12, hi: null }], 'half a rep range'],
     ['p:A1-c1-w3', [{ ...x, k: 'zz' }], 'no such kind'],
     ['p:A1-c1-w3', [{ ...x, mv: '../program' }], 'not a movement id'],
+    ['p:A1-c1-w3', [{ ...x, id: ['A1-1'] }], 'an id that is no text'],
+    ['p:A1-c1-w3', [{ ...x, id: 'A1-1000' }], 'an id too long'],
+    ['p:A1-c1-w3', [{ ...x, rest: 'long' }], 'a rest that is no number'],
+    ['p:A1-c1-w3', [{ ...x, of: 'the bench press' }], 'in place of no id'],
+    ['p:A1-c1-w3', Array.from({ length: 21 }, (_, i) => ({ ...x, id: `A1-${i + 1}` })), '21 exercises'],
     ['p:A1-c1-w3', 'chest day', 'not a list'],
   ]) assert.equal((await putDoc(key, { u, list })).status, 400, why);
   assert.equal((await putDoc('p:A6-c1-w1', { u, list: null })).status, 404, 'no day 6');
@@ -881,6 +888,8 @@ test('a set can have a weight of its own, and a drop its weight and reps', async
   assert.equal((await put(mine)).status, 200);
   const { docs } = await (await call('/artifacts/private/api/arete')).json();
   assert.deepEqual(docs['s:c1-w2-d2'].x['A2-2'], { kg: 10, r: [8, 8, 12], ...mine });
+  assert.equal((await put({ r: [8] })).status, 200, 'fewer sets than the plan');
+  assert.equal((await putDoc('s:c1-w2-d2', { u, x: { 'A2-999': { kg: 10, r: [8] } } })).status, 200, 'an exercise the owner added');
   for (const bad of [{ k: 10 }, { k: ['heavy'] }, { k: Array(9).fill(1) }, { dr: { kg: 1, r: 1 } }, { dr: [null] }, { dr: [9] }, { dr: [{ kg: -5, r: 9 }] }, { dr: [{ kg: 5, r: '9' }] }]) {
     assert.equal((await put(bad)).status, 400, JSON.stringify(bad));
   }

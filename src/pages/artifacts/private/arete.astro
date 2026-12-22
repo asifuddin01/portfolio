@@ -94,9 +94,9 @@ const VIEWS = [
       <p class="pl-note">
         The intro weeks start from these: an estimated one-rep max for each lift, from a set you
         have done. Each starting weight is that max worked back to the bottom of the exercise's
-        rep range with two reps in hand, rounded down to a plate. Once your log shows more than a
-        number here, the log's is used, so new exercises keep up with your strength. They are
-        stored behind your sign-in, never in the public code.
+        rep range with a rep in hand, or more where its card asks for more, rounded down to a
+        plate. Once your log shows more than a number here, the log's is used, so new exercises keep
+        up with your strength. They are stored behind your sign-in, never in the public code.
       </p>
       <form class="pl-lifts" id="pl-lifts">
         <div class="pl-lift-rows" id="pl-lift-rows"></div>
@@ -113,6 +113,22 @@ const VIEWS = [
         weight box, a drop and a rest-pause all count in the weight lifted, and none of them in
         your records or next week's target: one lighter set is left out and the others decide,
         and with more than one the weight holds until every set is done at it.
+      </p>
+      <p class="pl-note">
+        A plus after the last number, 8+, means at least 8: keep going until you cannot do another
+        clean rep. When a set goes past the top of its range, the weight is too light, and the card
+        works out a heavier one for the sets after it. − Set takes a set off for that day, and the
+        sets you keep decide next week's target. To do fewer every week, change Sets in Edit day.
+      </p>
+
+      <h3 class="pl-h3">Changing a day</h3>
+      <p class="pl-note">
+        Add exercise below, on every card, and Add an exercise, under the last, open the whole
+        library: choose where it goes, first, last or after any other, then tap Add. Delete takes an
+        exercise out, Do this instead swaps it, and Edit day moves exercises and changes their sets,
+        reps and names. Each change asks how long it is for: the rest of the six weeks, or this week
+        only, after which the day is as it was. An exercise with sets logged stays until you clear
+        them.
       </p>
 
       <h3 class="pl-h3">How this page keeps your log</h3>
@@ -227,6 +243,7 @@ const VIEWS = [
     background: var(--pl-card); color: var(--ink); cursor: pointer; font-family: var(--font-mono); font-size: var(--t-xs);
   }
   .pl-wk[data-phase='intro'] { border-style: dashed; }
+  .pl-wk[data-phase='limit'] { color: var(--oxblood-text); border-color: var(--oxblood); }
   .pl-wk[data-phase='deload'] { color: var(--ink-soft); background: transparent; }
   .pl-wk[aria-pressed='true'], .pl-day[aria-pressed='true'] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
   .pl-wk i { position: absolute; left: 50%; bottom: 3px; translate: -50% 0; display: flex; gap: 1.5px; }
@@ -291,6 +308,7 @@ const VIEWS = [
   @media (min-width: 40rem) { .pl-ph { white-space: nowrap; } }
   .pl-ph[data-phase='intro'] { color: var(--brass-text); }
   .pl-ph[data-phase='beast'] { color: var(--oxblood-text); }
+  .pl-ph[data-phase='limit'] { color: var(--paper); background: var(--oxblood-text); border-color: var(--oxblood-text); }
   .pl-ph[data-phase='deload'] { color: var(--verdigris); }
   .pl-flag { border-left: 3px solid var(--oxblood); background: color-mix(in srgb, var(--oxblood) 9%, transparent); padding: 0.7rem 1rem; border-radius: 0 6px 6px 0; margin: 0 0 1rem; }
   .pl-flag p { margin: 0; }
@@ -301,6 +319,7 @@ const VIEWS = [
     display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0.4rem 1.1rem; padding: 1rem 1.1rem;
     background: var(--pl-card); border-radius: 10px; border: var(--rule) solid var(--pl-line);
   }
+  .pl-card, .pl-erow { scroll-margin-block: 5rem; } /* clear of the bar above and the rest timer below */
   .pl-group .pl-card { border-color: transparent; }
   .pl-card[data-done='true'] { box-shadow: inset 3px 0 0 var(--pl-done); }
   .pl-card-fig { grid-row: span 2; display: flex; flex-direction: column; gap: 0.3rem; align-items: center; border: 0; padding: 0; background: none; cursor: zoom-in; color: inherit; }
@@ -317,6 +336,11 @@ const VIEWS = [
   .pl-why { color: var(--ink-soft); }
   .pl-log { grid-column: 2; display: flex; flex-wrap: wrap; align-items: start; gap: 0.55rem; margin-top: 0.3rem; }
   .pl-acts { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; margin-top: 0.3rem; }
+  .pl :is(.pl-acts, .pl-eacts, .pl-ask) .pl-link { min-height: 2.6rem; margin-right: 0.5rem; }
+  .pl .pl-del { color: var(--oxblood-text); }
+  .pl-more { margin-top: 0.9rem; }
+  /* How long a change is for, asked in the place of the button pressed. */
+  .pl-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
   .pl-field { display: grid; gap: 0.15rem; }
   .pl-field > span { font-family: var(--font-mono); font-size: 0.65rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-soft); }
   .pl-field input { width: 4.6rem; height: 2.6rem; font-family: var(--font-mono); font-size: var(--t-md); text-align: center; padding: 0.2rem; }
@@ -348,12 +372,15 @@ const VIEWS = [
   .pl-field.pl-ename input { width: 100%; text-align: left; font-family: var(--font-display); font-size: var(--t-md); }
   .pl-field.pl-enote { flex: 1 1 12rem; }
   .pl-field.pl-enote input { width: 100%; text-align: left; font-size: var(--t-sm); }
-  .pl-eacts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.2rem; margin-top: 0.7rem; }
-  .pl-eacts select, .pl-eadd select { max-width: 100%; }
-  .pl-eadd { justify-self: start; max-width: 100%; grid-template-columns: minmax(0, 1fr); }
+  .pl-eacts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; margin-top: 0.7rem; }
+  .pl-eacts select { width: 8.5rem; height: 2.6rem; }
+  .pl-eacts .pl-btn { min-width: 2.6rem; height: 2.6rem; justify-content: center; }
+  .pl-edit > .pl-more { justify-self: start; margin: 0; }
   .pl-pr { grid-column: 2; margin: 0.2rem 0 0; font-size: var(--t-sm); color: var(--pl-done); }
   .pl-pr::before { content: '▲ '; }
   .pl-next { grid-column: 2; margin: 0.2rem 0 0; font-size: var(--t-sm); line-height: 1.5; }
+  .pl-up:empty { display: none; }
+  .pl-up .pl-btn { margin: 0.15rem 0; }
   .pl-cnote { grid-column: 2; }
   .pl-cnote textarea { width: 100%; min-height: 2.6rem; font-size: var(--t-sm); }
   /* What can stand in for an exercise: folded under its card, and in its guide. */
@@ -612,6 +639,18 @@ const VIEWS = [
     .pl-facts { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; }
     .pl-facts dd { margin-bottom: 0.6rem; }
   }
+
+  /* ---- Adding an exercise ---- */
+  .pl-add { overflow-y: auto; }
+  .pl-add-in { padding: 1.4rem 1.5rem 2rem; }
+  .pl-add-in > :is(.pl-field, .pl-search, .pl-chips) { margin-top: 0.9rem; }
+  .pl-add select { width: 100%; height: 2.6rem; }
+  .pl-add .pl-x { position: sticky; float: right; right: auto; } /* the way out stays in sight */
+  .pl .pl-add .pl-altcs { grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); }
+  .pl-add .pl-altc { grid-template-columns: minmax(0, 1fr) auto; align-content: center; align-items: center; gap: 0.6rem; }
+  .pl-add .pl-altc > .pl-note { max-width: 5.5rem; }
+  .pl-add .pl-ask { grid-column: 1 / -1; }
+  @media (max-width: 40rem) { .pl-add-in { padding: 1.1rem 1rem 1.6rem; } }
 
   /* ---- Manual ---- */
   .pl-manual { max-width: 52rem; font-size: var(--body-size); line-height: var(--body-leading); }

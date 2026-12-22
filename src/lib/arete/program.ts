@@ -2,7 +2,8 @@
  * The shape of the training program behind /artifacts/private/arete, and
  * the rules that hold whatever is in it: cycles of twelve weeks, each with
  * a plan of its own, Version A in weeks 1–6 and Version B in 7–12, each an
- * intro week, four full weeks and a deload; five days a week.
+ * intro week, four full weeks, the last of them the hardest, and a deload;
+ * five days a week.
  *
  * The program itself is not in this repository. It is kept in KV as
  * arete:program, behind Cloudflare Access, and loadProgram() fills the
@@ -80,6 +81,10 @@ export interface Exercise {
   /** A lift of the owner's that is only a rough guide to this one's weight. */
   ref?: LiftKey;
   each?: string;
+  /** Seconds of rest after a set, where the program asks for its own (restOf). */
+  rest?: number;
+  /** In a day the owner changed: the program's exercise this one stands in for, by id; '' for one they added. */
+  of?: string;
   v: 'A' | 'B';
   day: number;
 }
@@ -121,14 +126,16 @@ export const MAX_CYCLE = 99;
 /** Version A in weeks 1–6, Version B in 7–12. */
 export const versionOf = (week: number): 'A' | 'B' => (week <= 6 ? 'A' : 'B');
 export const blockStart = (week: number): number => (week <= 6 ? 1 : 7);
-export type Phase = 'intro' | 'beast' | 'deload';
+export type Phase = 'intro' | 'beast' | 'limit' | 'deload';
+/** The last hard week before the deload is the limit, in a program that has one. */
 export const phaseOf = (week: number): Phase => {
   const i = week - blockStart(week);
-  return i === 0 ? 'intro' : i === 5 ? 'deload' : 'beast';
+  return i === 0 ? 'intro' : i === 5 ? 'deload' : i === 4 && PHASES.limit.label ? 'limit' : 'beast';
 };
 export const PHASES: Record<Phase, { label: string; how: string }> = {
   intro: { label: '', how: '' },
   beast: { label: '', how: '' },
+  limit: { label: '', how: '' },
   deload: { label: '', how: '' },
 };
 
@@ -154,6 +161,59 @@ export function dayList(week: number, day: number, cycle: number): readonly Exer
   let list: Exercise[] | null = null;
   for (const e of EDITS[`${versionOf(week)}${day}`] ?? []) if (e.c === cycle && e.w <= week) list = e.list;
   return list ?? programDay(week, day, cycle);
+}
+
+/** A day's exercises as they are done: those of a superset (3A, 3B) together, any other alone. */
+export function grouped(list: readonly Exercise[]): Exercise[][] {
+  const out: Exercise[][] = [];
+  for (const x of list) {
+    const was = out.at(-1)?.at(-1)?.n ?? '';
+    if (/[A-Z]$/.test(x.n) && was < x.n && was.slice(0, -1) === x.n.slice(0, -1)) out.at(-1)!.push(x);
+    else out.push([x]);
+  }
+  return out;
+}
+
+/** The same exercises numbered by where they stand: 1, 2, 3A and 3B. What is left of a superset counts on its own. */
+export const numbered = (list: readonly Exercise[]): Exercise[] =>
+  grouped(list).flatMap((g, i) => g.map((x, j) => ({ ...x, n: `${i + 1}${g.length > 1 ? 'ABCDEFGH'[j] : ''}` })));
+
+/** A list with one more exercise in it, straight after the one with this id: first where there is none, last where it is not there. */
+export function insertAfter(list: readonly Exercise[], x: Exercise, id: string): Exercise[] {
+  const i = id ? list.findIndex((y) => y.id === id) + 1 || list.length : 0;
+  return [...list.slice(0, i), x, ...list.slice(i)];
+}
+
+/** An exercise as a changed day stores it. */
+function plain(x: Exercise): Partial<Exercise> {
+  const y: Partial<Exercise> = { ...x };
+  delete y.v;
+  delete y.day;
+  // One end of a range alone is both ends; a reversed range is turned round.
+  if (y.lo == null || y.hi == null) y.lo = y.hi = y.lo ?? y.hi ?? null;
+  else if (y.lo > y.hi) [y.lo, y.hi] = [y.hi, y.lo];
+  return y;
+}
+
+/**
+ * The documents that change a day: from a week until its version ends, or in
+ * that week alone, after which the day is as it was. What lasts is done to the
+ * owner's later changes of the same weeks as well, so that none of them undoes
+ * it. A list that comes out as the program's own is stored as null.
+ */
+export function changeDay(week: number, day: number, cycle: number, op: (list: Exercise[]) => Exercise[], once = false): [key: string, doc: { list: Partial<Exercise>[] | null }][] {
+  const v = versionOf(week);
+  const own = programDay(week, day, cycle);
+  const now = dayList(week, day, cycle);
+  const later = (EDITS[`${v}${day}`] ?? []).filter((e) => e.c === cycle && e.w > week);
+  const doc = (w: number, list: readonly Exercise[]): [string, { list: Partial<Exercise>[] | null }] => {
+    const mine = list.map(plain);
+    return [editKey(v, day, cycle, w), { list: JSON.stringify(mine) === JSON.stringify(own.map(plain)) ? null : mine }];
+  };
+  const done = (list: readonly Exercise[]) => numbered(op(list.map((x) => ({ ...x }))));
+  if (!once) return [doc(week, done(now)), ...later.map((e) => doc(e.w, done(e.list ?? own)))];
+  const alone = week === blockStart(week) + 5 || later.some((e) => e.w === week + 1);
+  return [doc(week, done(now)), ...(alone ? [] : [doc(week + 1, now)])];
 }
 
 /** Reads the owner's changes from the log's documents into EDITS and EX. */
@@ -182,7 +242,7 @@ export function applyEdits(docs: Record<string, unknown>): void {
 /**
  * The id a movement takes on a day the owner is changing: the one it has had
  * there before, in any cycle, so its log carries on, or one never used. Those
- * are counted down from 99: the program counts its own up, and must never come
+ * are counted down from 999: the program counts its own up, and must never come
  * to one with sets already under it.
  */
 export function idFor(week: number, day: number, mv: string, list: readonly Exercise[], docs: Record<string, unknown>): string | null {
@@ -193,7 +253,7 @@ export function idFor(week: number, day: number, mv: string, list: readonly Exer
   for (const id of Object.keys(EX)) taken.add(id);
   // An exercise taken out again leaves its sets behind, under its id.
   for (const doc of Object.values(docs)) for (const id of Object.keys((doc as { x?: object } | null)?.x ?? {})) taken.add(id);
-  for (let n = 99; n > 0; n--) if (!taken.has(pre + n)) return pre + n;
+  for (let n = 999; n > 0; n--) if (!taken.has(pre + n)) return pre + n;
   return null;
 }
 
@@ -218,7 +278,7 @@ export interface Program {
   days: Day[];
   /** Minutes of cardio on a rest day. */
   restCardio?: number;
-  phases: Record<Phase, { label: string; how: string }>;
+  phases: Partial<typeof PHASES>;
   cycles?: Cycle<Stored>[];
   /** One Version A and B for every cycle: a program from before each had its own (December 2026). */
   versions?: Record<'A' | 'B', Half<Stored>>;
@@ -229,7 +289,7 @@ export interface Program {
 export function loadProgram(p: Program): void {
   LIFTS.splice(0, LIFTS.length, ...p.lifts);
   DAYS.splice(0, DAYS.length, ...p.days);
-  Object.assign(PHASES, p.phases);
+  Object.assign(PHASES, { limit: { label: '', how: '' } }, p.phases);
   for (const k of Object.keys(MOVES)) delete MOVES[k];
   Object.assign(MOVES, p.moves);
   const half = ({ focus, days }: Half<Stored>): Half => ({ focus, days: days.map((d) => d.map(exercise)) });

@@ -12,11 +12,13 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { EX, CYCLES, KINDS, sessionKey, loadProgram, applyEdits, cycleOf, dayList, editKey, idFor } from '../src/lib/arete/program.ts';
+import {
+  EX, CYCLES, KINDS, sessionKey, loadProgram, applyEdits, cycleOf, dayList, editKey, idFor, phaseOf, exercise, grouped, numbered, insertAfter, changeDay,
+} from '../src/lib/arete/program.ts';
 import { MOVES, altsOf, groupsOf, restOf, restText } from '../src/lib/arete/moves.ts';
 import {
   plan, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, metricOf, e1rm, bestBefore, sessionSets, daysDone, logged, cell,
-  logText, lastLog, tonnage, afterSets, dropTo, warmUp, dayMinutes, weekOrder, weekWords, trend, cardioWeek, liftTrend, verdict,
+  logText, lastLog, tonnage, afterSets, dropTo, warmUp, dayMinutes, weekOrder, weekWords, trend, cardioWeek, liftTrend, verdict, heavier, stranded,
 } from '../src/lib/arete/engine.ts';
 
 let passed = 0;
@@ -97,13 +99,14 @@ function ctxOf(entries, c = 1, extra = {}) {
   return { docs, lifts: LIFTS };
 }
 
-check('start weights: the estimated max over the bottom of the range, 2 reps in hand, rounded down', () => {
-  // 80% of a 100 kg bench = 80, for 6 reps at 1 RIR → 80 / (1 + 8/30) = 63.2 → 62.5
+check("start weights: the estimated max over the bottom of the range with the lift's own reps in hand, rounded down", () => {
+  // 80% of a 100 kg bench = 80, for 6 reps at 1 RIR → 80 / (1 + 7/30) = 64.9 → 62.5
   assert.equal(targetFor(ctxOf({}), EX['A1-1'], 1, 1).kg, 62.5);
-  // Deadlift at 2 RIR: 200 / (1 + 7/30) = 162.2 → 160
-  assert.equal(targetFor(ctxOf({}), EX['A2-1'], 1, 1).kg, 160);
-  // A light hinge at 3 RIR, 10 reps: 140 / (1 + 14/30) = 95.45 → 95
-  assert.equal(targetFor(ctxOf({}), EX['B4-6'], 1, 7).kg, 95);
+  assert.match(targetFor(ctxOf({}), EX['A1-1'], 1, 1).why, /, 1 rep short of failure$/);
+  // Deadlift at 2 RIR: 200 / (1 + 6/30) = 166.7 → 165
+  assert.equal(targetFor(ctxOf({}), EX['A2-1'], 1, 1).kg, 165);
+  // A light hinge at 3 RIR, 10 reps: 140 / (1 + 13/30) = 97.7 → 97.5
+  assert.equal(targetFor(ctxOf({}), EX['B4-6'], 1, 7).kg, 97.5);
   // Machines have no number to start from.
   assert.equal(targetFor(ctxOf({}), EX['A1-3'], 1, 1).kg, null);
 });
@@ -121,13 +124,13 @@ check('the rule of progression: 8·7·6, then 8·8·7, then 8·8·8, then add 2.
 check('every set past the top, as after the range came down: a weight worked out again, not one step', () => {
   const x = EX['A3-1']; // 3 × 6–8, a barbell
   const after = (reps) => targetFor(ctxOf({ 'A3-1': { 1: [60, reps] } }), x, 1, 2);
-  // 60 kg for 12 is a max of 84: for 6 reps with 2 in hand, 66.3.
-  assert.deepEqual([after([12, 12, 11]).kg, after([12, 12, 11]).r], [65, [6, 6, 6]]);
+  // 60 kg for 12 is a max of 84: for 6 reps with 1 in hand, 68.1.
+  assert.deepEqual([after([12, 12, 11]).kg, after([12, 12, 11]).r], [67.5, [6, 6, 6]]);
   assert.match(after([12, 12, 11]).why, /went past 8/);
   assert.equal(after([12, 10, 8]).kg, 62.5, 'one set only just there: one step');
   // Added weight counts the body in, and is one step where nobody knows what that weighs.
   const chins = (extra) => targetFor(ctxOf({ 'A2-2': { 1: [0, [15, 14, 13]] } }, 1, extra), EX['A2-2'], 1, 2).kg;
-  assert.equal(chins({ 'b:2026-01-01': { bw: 80 } }), 12.5); // 120 / (1 + 8/30) = 94.7
+  assert.equal(chins({ 'b:2026-01-01': { bw: 80 } }), 15); // 120 / (1 + 7/30) = 97.3
   assert.equal(chins({}), KINDS.bx.inc);
 });
 
@@ -234,6 +237,45 @@ check('sets added to an exercise count as work done, never against its target', 
   assert.equal(logged({ kg: null, r: [null, null, null, 4] }), true);
 });
 
+check('sets taken off an exercise are not asked for, and the others decide', () => {
+  const x = EX['A3-1']; // 3 × 6–8
+  const two = ctxOf({ 'A3-1': { 2: [60, [8, 8]] } });
+  assert.deepEqual(sessionSets(two, 1, 2, 3), { done: 2, planned: 2, extra: 0 });
+  assert.deepEqual([targetFor(two, x, 1, 3).kg, targetFor(two, x, 1, 3).r], [62.5, [6, 6, 6]], 'both reached the top; next week asks for all three again');
+  assert.equal(targetFor(ctxOf({ 'A3-1': { 2: [60, [8, 8, null]] } }), x, 1, 3).kg, 60, 'a set asked for and left out still counts against it');
+  assert.deepEqual(sessionSets(ctxOf({ 'A3-1': { 2: [null, [null, null]] } }), 1, 2, 3), { done: 0, planned: 2, extra: 0 }, 'before any is done');
+  assert.deepEqual(sessionSets(ctxOf({ 'A3-1': { 2: { kg: null, r: [null, null], d: true } } }), 1, 2, 3), { done: 2, planned: 2, extra: 0 });
+  assert.equal(logged({ kg: null, r: [null] }), false, 'and that alone is nothing logged');
+  assert.equal(volume(two, 1, 2)['front-delt'], 2);
+  assert.equal(cell(x, { kg: 60, r: [8, 8] }), '60 × 8/8');
+  assert.deepEqual(sessionSets(ctxOf({ 'A4-6': { 6: [40, [10]] } }), 1, 6, 4), { done: 1, planned: 1, extra: 0 }, 'one of the two of a deload');
+});
+
+check('a set past the top of its range asks for more weight at once', () => {
+  const x = EX['A3-1']; // 3 × 6–8, a barbell
+  const to = (e, y = x, extra = {}) => heavier(ctxOf({}, 1, extra), y, e);
+  assert.equal(to({ kg: 60, r: [12, null, null] }), 67.5, 'a max of 84, for 6 reps with 1 in hand');
+  assert.equal(to({ kg: 60, r: [8, null, null] }), null, 'the top itself is what was asked');
+  assert.equal(to({ kg: null, r: [12, null, null] }), null, 'at no weight nobody can say');
+  assert.equal(to({ kg: 67.5, r: [12, 7, null], k: [60, null, null] }), null, 'the last set done decides');
+  assert.equal(to({ kg: 0, r: [15, null, null] }, EX['A2-2'], { 'b:2026-01-01': { bw: 80 } }), 15, 'the body counts in');
+  assert.equal(to({ kg: 0, r: [15, null, null] }, EX['A2-2']), null);
+  assert.equal(to({ kg: null, r: [40, null, null] }, EX['A5-10']), null, 'a hold has no weight');
+  // Taken up: the first set was lighter then, so the others set next week's target.
+  const t = targetFor(ctxOf({ 'A3-1': { 2: { kg: 67.5, r: [12, 7, 6], k: [60, null, null] } } }), x, 1, 3);
+  assert.deepEqual([t.kg, t.r], [67.5, [8, 8, 7]]);
+});
+
+check('the last set goes on past its number where the card says so, and never in a deload', () => {
+  const said = (t, w = 2) => {
+    const x = { ...EX['A4-6'], t };
+    return [tgtText(x, targetFor(ctxOf({ 'A4-6': { 1: [40, [10, 10, 10, 10]] } }), x, 1, w)), cell(x, targetFor(ctxOf({}), x, 1, w), true)];
+  };
+  assert.deepEqual(said('Hold back; last set to failure'), ['40 kg × 11 · 11 · 11 · 11+', '? × 11/11/11/11+']);
+  assert.deepEqual(said('Hold back'), ['40 kg × 11 · 11 · 11 · 11', '? × 11/11/11/11']);
+  assert.equal(said('Last set: drop set', 6)[0], '42.5 kg × 10 · 10');
+});
+
 check('a set at its own weight: a lighter one sets no target, a heavier one counts', () => {
   const after = (id, e) => targetFor(ctxOf({ [id]: { 2: e } }), EX[id], 1, 3);
   // Pull-ups that end on bodyweight: the two sets with weight on reached 10, so add weight.
@@ -320,12 +362,16 @@ check('the technique says what follows the last set, and the weights are worked 
   MOVES[light].each = 'each arm';
   assert.equal(restOf({ mv: light, hi: 12 }), 60, 'one side rests while the other works');
   delete MOVES[light].each;
-  assert.deepEqual([restText(180), restText(90)], ['3 min rest', '90 s rest']);
+  assert.equal(restOf({ mv: light, hi: 12, rest: 45 }), 45, 'or what the program asks for');
+  assert.deepEqual([180, 90, 150, 100].map(restText), ['3 min rest', '90 s rest', '2½ min rest', '100 s rest']);
   // Three sets of six at 3.5 s a rep, three rests of three minutes, two warm-ups and the setting up.
   const day = [{ ...EX['A1-1'], s: 3, hi: 6, w: '2 warm-up' }];
   assert.equal(dayMinutes(day, 2), 15);
   assert.ok(dayMinutes(day, 6) < 15, 'a deload is shorter');
   assert.ok(dayMinutes([{ ...day[0], s: 9, hi: 12, each: 'each arm' }], 2) > dayMinutes([{ ...day[0], s: 9, hi: 12 }], 2), 'and each side has its turn');
+  const three = (ns, t = '') => dayMinutes(ns.map((n) => ({ ...day[0], n, t })), 2);
+  assert.deepEqual([three(['1', '2', '3']) - three(['1', '2A', '2B']), three(['1', '2', '3']) - three(['1A', '1B', '1C'])], [10, 15], 'nine minutes of rest less for each that goes straight into the next, in steps of five');
+  assert.ok(three(['1', '2', '3'], 'run the rack') > three(['1', '2', '3']), 'the drops take their time');
 });
 
 check('the goals: how fast the body changes, and whether the heavy lifts go up', () => {
@@ -384,7 +430,9 @@ check("the owner's change to a day holds from its week on, and the sessions befo
   assert.equal(dayList(3, 1, 1).length, 4);
 });
 
-/* ---- another, whose cycles each have their own exercises ---- */
+check('a program without a limit week has none', () => assert.deepEqual([4, 5, 6].map(phaseOf), ['beast', 'beast', 'deload']));
+
+/* ---- another, whose cycles each have their own exercises, and a limit week ---- */
 
 const at = (id, s, lo, hi, mv, more = {}) => ({ id, n: id.split('-')[1], s, lo, hi, t: '', mv, ...more });
 const half = (...first) => ({ focus: ['', '', '', '', ''], days: [first, [], [], [], []] });
@@ -393,7 +441,7 @@ loadProgram({
   manual: '',
   lifts: [{ key: 'bench', name: 'Bench' }],
   days: [1, 2, 3, 4, 5].map((d) => ({ name: `Day ${d}`, note: '' })),
-  phases: { intro: { label: '', how: '' }, beast: { label: '', how: '' }, deload: { label: '', how: '' } },
+  phases: { intro: { label: '', how: '' }, beast: { label: '', how: '' }, limit: { label: 'Limit', how: '' }, deload: { label: '', how: '' } },
   cycles: [
     {
       name: 'One', goal: 'First.',
@@ -425,16 +473,90 @@ check('each cycle has its own exercises, and after the last they come round agai
   assert.deepEqual(altsOf('press'), ['fly', 'dip']);
 });
 
+check('the last hard week is the limit, and what a card keeps for it is asked for only then', () => {
+  assert.deepEqual([1, 2, 4, 5, 6, 7, 10, 11, 12].map(phaseOf), ['intro', 'beast', 'beast', 'limit', 'deload', 'intro', 'beast', 'limit', 'deload']);
+  const up = (t) => [1, 4, 5, 6].filter((w) => targetFor({ docs: {}, lifts: LIFTS }, { ...dayList(1, 1, 1)[0], t }, 1, w).up);
+  assert.deepEqual(up('1 RIR. Limit week, last set: every clean rep there is'), [5]);
+  assert.deepEqual(up('Stop short, but the last set all the way'), [1, 4, 5]);
+  // It is a full week: the recovery check and the trends read it.
+  const on = (...kgs) => ({ lifts: LIFTS, docs: Object.fromEntries(kgs.map((kg, i) => [`s:c1-w${i + 3}-d1`, { x: { 'A1-1': { kg, r: [8, 8, 8] } } }])) });
+  assert.deepEqual([recoveryFlag(on(70, 65, 60), 1, 6, 1), recoveryFlag(on(70, 65, 70), 1, 6, 1)], [true, false]);
+});
+
+check('exercises are numbered by where they stand, a superset together', () => {
+  const list = (...ns) => ns.map((n) => ({ n }));
+  const by = (xs) => numbered(xs).map((x) => x.n).join(' ');
+  assert.deepEqual(grouped(list('1', '2A', '2B', '3', '4A', '4B', '4C')).map((g) => g.length), [1, 2, 1, 3]);
+  assert.equal(by(list('1', '2A', '2B', '3')), '1 2A 2B 3');
+  assert.equal(by(list('', '1', '2A', '2B', '', '3')), '1 2 3A 3B 4 5', 'two put in');
+  assert.equal(by(list('1', '2B', '3')), '1 2 3', 'half a superset is an exercise');
+  assert.equal(by(list('1A', '1C', '2')), '1A 1B 2', 'two of three are still one');
+  assert.equal(by(list('9', '10A', '10B', '13')), '1 2A 2B 3');
+  const three = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  const into = (id) => insertAfter(three, { id: 'x' }, id).map((x) => x.id).join('');
+  assert.deepEqual([into(''), into('a'), into('c'), into('gone')], ['xabc', 'axbc', 'abcx', 'abcx']);
+});
+
+check('a day is changed for the rest of its six weeks, or for one of them', () => {
+  const dip = exercise(at('A1-999', 3, 8, 12, 'dip'));
+  const add = (id) => (list) => insertAfter(list, dip, id);
+  const drop = (id) => (list) => list.filter((x) => x.id !== id);
+  let docs = {};
+  const change = (w, op, once) => {
+    applyEdits(docs);
+    const made = changeDay(w, 1, 1, op, once);
+    docs = { ...docs, ...Object.fromEntries(made) };
+    applyEdits(docs);
+    return made.map(([key]) => key);
+  };
+  const day = (w) => dayList(w, 1, 1).map((x) => `${x.n} ${x.name}`).join(', ');
+  const own = '1 Press, 2 Row';
+  // One week alone: the day is as it was the week after.
+  assert.deepEqual(change(2, add(''), true), ['p:A1-c1-w2', 'p:A1-c1-w3']);
+  assert.deepEqual([day(1), day(2), day(3), day(6)], [own, '1 Dip, 2 Press, 3 Row', own, own]);
+  assert.equal(docs['p:A1-c1-w3'].list, null, 'the program again, whatever that is by then');
+  // For good: the week after must not bring it back.
+  change(2, drop('A1-2'));
+  assert.deepEqual([day(1), day(2), day(3), day(6)], [own, '1 Dip, 2 Press', '1 Press', '1 Press']);
+  assert.equal(dayList(7, 1, 1).length + dayList(1, 1, 2).length, 3, 'Version B and the next cycle keep theirs');
+  // Put in again where it was, it is the program's day.
+  const row = cycleOf(1).A.days[0][1];
+  change(3, (list) => insertAfter(list, { ...row, n: '' }, 'A1-1'));
+  assert.equal(docs['p:A1-c1-w3'].list, null);
+  // One week in the middle of a change that lasts, and one with nothing after it.
+  change(4, add('A1-1'));
+  change(5, drop('A1-1'), true);
+  assert.deepEqual([day(4), day(5), day(6)], ['1 Press, 2 Dip, 3 Row', '1 Dip, 2 Row', '1 Press, 2 Dip, 3 Row']);
+  assert.deepEqual(change(6, drop('A1-2'), true), ['p:A1-c1-w6'], 'Version B begins the week after');
+  assert.equal(day(6), '1 Press, 2 Dip');
+  assert.ok(docs['p:A1-c1-w4'].list.every((x) => !('v' in x) && !('day' in x)), 'the id says those');
+  applyEdits({});
+});
+
+check('no exercise with sets logged leaves its day', () => {
+  const ctx = { lifts: LIFTS, docs: { 's:c1-w3-d1': { x: { 'A1-2': { kg: 40, r: [10] } } } } };
+  const without = (id, w, once) => {
+    const lost = stranded(ctx, 1, w, 1, Object.fromEntries(changeDay(w, 1, 1, (l) => l.filter((x) => x.id !== id), once)));
+    return lost && [lost.x.name, lost.w];
+  };
+  assert.deepEqual(without('A1-2', 3, true), ['Row', 3]);
+  assert.deepEqual(without('A1-2', 1), ['Row', 3], 'nor in a week after');
+  assert.equal(without('A1-2', 1, true), null, 'the week before it is free to');
+  assert.equal(without('A1-2', 4), null, 'and so are those after');
+  assert.equal(without('A1-1', 1), null, 'nothing logged for that one');
+  assert.equal(dayList(1, 1, 1).length, 2, 'asking changes nothing');
+});
+
 check('an exercise added on the page never takes the id of another with sets under it', () => {
   const list = dayList(1, 1, 1);
   assert.equal(idFor(1, 1, 'fly', list, {}), 'A1-21', 'the one it has on this day in another cycle');
-  assert.equal(idFor(1, 1, 'dip', list, {}), 'A1-99', 'a new one, far from where the program counts');
-  // It was A1-99 once, and was taken out again with sets logged.
-  const docs = { 's:c1-w2-d1': { x: { 'A1-99': { kg: 10, r: [8] } } }, lifts: { bench: { e: 100 } }, week: null };
-  assert.equal(idFor(1, 1, 'walk', list, docs), 'A1-98');
-  applyEdits({ [editKey('A', 1, 1, 3)]: { list: [{ ...list[0], id: 'A1-99', mv: 'dip' }] } });
-  assert.equal(idFor(1, 1, 'dip', list, docs), 'A1-99', 'and the same movement comes back to its own');
-  assert.equal(idFor(1, 1, 'walk', list, {}), 'A1-98');
+  assert.equal(idFor(1, 1, 'dip', list, {}), 'A1-999', 'a new one, far from where the program counts');
+  // It was A1-999 once, and was taken out again with sets logged.
+  const docs = { 's:c1-w2-d1': { x: { 'A1-999': { kg: 10, r: [8] } } }, lifts: { bench: { e: 100 } }, week: null };
+  assert.equal(idFor(1, 1, 'walk', list, docs), 'A1-998');
+  applyEdits({ [editKey('A', 1, 1, 3)]: { list: [{ ...list[0], id: 'A1-999', mv: 'dip' }] } });
+  assert.equal(idFor(1, 1, 'dip', list, docs), 'A1-999', 'and the same movement comes back to its own');
+  assert.equal(idFor(1, 1, 'walk', list, {}), 'A1-998');
   applyEdits({});
 });
 
@@ -442,8 +564,8 @@ check('an exercise starts from the last time its movement was trained, on any da
   const on = (c, w, i = 0) => dayList(w, 1, c)[i];
   const log = (entries) => ({ lifts: LIFTS, docs: Object.fromEntries(Object.entries(entries).map(([key, x]) => [key, { x }])) });
   // Nothing logged: the first press starts from the bench, and so does the next cycle's.
-  assert.equal(targetFor(log({}), on(2, 7), 2, 7).kg, 67.5); // 100 / (1 + 14/30) = 68.2
-  // 70 kg for 8, 8, 8 at 6–8: in another rep range its estimated max, 88.7, gives 12 reps with 2 in hand.
+  assert.equal(targetFor(log({}), on(2, 7), 2, 7).kg, 67.5); // 100 / (1 + 13/30) = 69.8
+  // 70 kg for 8, 8, 8 at 6–8: in another rep range its estimated max, 88.7, gives 12 reps with 1 in hand.
   const pressed = log({ 's:c1-w5-d1': { 'A1-1': { kg: 70, r: [8, 8, 8] } }, 's:c1-w6-d1': { 'A1-1': { kg: 50, r: [6, 6] } } });
   const press = targetFor(pressed, on(2, 7), 2, 7);
   assert.deepEqual([press.kg, press.r], [60, [12, 12, 12]]);
@@ -463,7 +585,7 @@ check('an exercise starts from the last time its movement was trained, on any da
 check('an exercise never trained starts from the strength in the log, where that is over the number typed', () => {
   const fly = dayList(1, 1, 2)[0]; // half the bench, 8–12 at 1 RIR
   const from = (docs, u) => targetFor({ docs, lifts: { bench: { e: 100 }, u } }, fly, 2, 1);
-  assert.equal(from({}).kg, 37.5); // 50 / (1 + 10/30)
+  assert.equal(from({}).kg, 37.5); // 50 / (1 + 9/30)
   // The bench's own movement, 100 kg × 6, is a max of 120.
   const docs = { 's:c1-w5-d1': { t: '2026-02-01', x: { 'A1-1': { kg: 100, r: [6, 6, 6] } } } };
   assert.equal(from(docs, '2026-01-01T09:00:00Z').kg, 45);
@@ -471,7 +593,7 @@ check('an exercise never trained starts from the strength in the log, where that
   assert.equal(from(docs, '2026-03-01T09:00:00Z').kg, 37.5, 'a number saved since then is the newer word');
   assert.equal(from({ 's:c1-w5-d1': { t: '2026-02-01', x: { 'A1-1': { kg: 60, r: [6] } } } }).kg, 37.5, 'a lighter day takes nothing off');
   const own = { docs: { 's:c1-w1-d1': { t: '2026-02-01', x: { 'A1-1': { kg: 100, r: [6, 6, 6] } } } }, lifts: { bench: { e: 100 } } };
-  assert.equal(targetFor(own, dayList(1, 1, 1)[0], 1, 1).kg, 77.5, 'a session does not move its own target');
+  assert.equal(targetFor(own, dayList(1, 1, 1)[0], 1, 1).kg, 80, 'a session does not move its own target');
 });
 
 check('added weight and steps in another rep range', () => {
@@ -479,8 +601,8 @@ check('added weight and steps in another rep range', () => {
   const dips = { 'A3-1': { kg: 10, r: [10, 10, 10] } };
   const dip = dayList(1, 3, 2)[0]; // 5–6 where it was 6–10
   assert.equal(targetFor(log(dips), dip, 2, 1).kg, 10, 'with no bodyweight on record, the same weight');
-  // 80 + 10 for 10 is a max of 120; for 5 with 2 in hand 97.3, of which 80 is the body.
-  assert.equal(targetFor(log(dips, { 'b:2026-01-01': { bw: 80 } }), dip, 2, 1).kg, 15);
+  // 80 + 10 for 10 is a max of 120; for 5 with 1 in hand 100, of which 80 is the body.
+  assert.equal(targetFor(log(dips, { 'b:2026-01-01': { bw: 80 } }), dip, 2, 1).kg, 20);
   assert.equal(targetFor(log({ 'A5-1': { kg: 12.5, r: [20, 20, 20] } }), dayList(1, 5, 2)[0], 2, 1).kg, 12.5, 'more steps, the same dumbbells');
 });
 

@@ -15,14 +15,14 @@
  */
 import {
   DAYS, KINDS, LIFTS, PHASES, WEEKS, MAX_CYCLE, EX, CYCLES, cycleOf, phaseOf, programDay, dayList, idFor, sessionKey, blockStart, versionOf,
-  loadProgram, applyEdits, editKey, exercise, type Exercise, type Kind, type Lifts, type Program,
+  loadProgram, applyEdits, exercise, grouped, numbered, insertAfter, changeDay, type Exercise, type Kind, type Lifts, type Program,
 } from '../lib/arete/program.ts';
 import { MOVES, GROUPS, MUSCLE_NAMES, altsOf, restOf, restText, tempoOf, groupsOf, type Muscle } from '../lib/arete/moves.ts';
 import { Player, timing, phase, muscleMap, type Timing } from '../lib/arete/figure.ts';
 import {
   targetFor, tgtText, lastLog, cell, fmt, rng, unitOf, got, history, metricOf, volume, plannedVolume,
   tonnage, daysDone, sessionSets, recoveryFlag, nextUp, dayInfo, e1rm, logText, logged, lighter, kgAt, afterSets, dropTo, warmUp,
-  weekOrder, weekWords, dayMinutes, MEASURES, bodyweightAt, readings, trend, cardioWeek, liftTrend, loggedMax, verdict,
+  weekOrder, weekWords, dayMinutes, MEASURES, bodyweightAt, readings, trend, cardioWeek, liftTrend, loggedMax, verdict, heavier, stranded,
   type Ctx, type Session, type Entry, type Check, type Docs, type Point,
 } from '../lib/arete/engine.ts';
 
@@ -31,8 +31,9 @@ const MEDIA = `${API}/media/`;
 const CACHE = 'arete-cache-v1';
 /** The program's copy on this device, apart from the log: it is many times the size, and the log is written at every set. */
 const PROGRAM = 'arete-program';
-/** Sets an exercise can hold in one session; the Worker refuses more. */
+/** Sets an exercise can hold in one session, and exercises a day; the Worker refuses more. */
 const MAX_SETS = 8;
+const MAX_DAY = 20;
 const UI_KEY = 'arete-ui';
 const REST_KEY = 'arete-rest';
 
@@ -539,7 +540,10 @@ function renderSession(): void {
       // The dot stays with the word before it, so no line starts on one.
       h('p', { class: 'pl-kicker' }, `Cycle ${cycleName(c)} · Week ${w} · Day ${d}`.replaceAll(' ·', '\u00a0·')),
       h('h2', { class: 'pl-h2' }, DAYS[d - 1].name),
-      h('p', { class: 'pl-note' }, [`Version ${info.v}`, info.focus, setsByGroup(list), `about ${dayMinutes(list, w)} min${DAYS[d - 1].cardio ? `, then ${DAYS[d - 1].cardio} of cardio` : ''}`].filter(Boolean).join(' · ')),
+      h('p', { class: 'pl-note' }, [
+        `Version ${info.v}`, info.focus, list.length ? setsByGroup(list) : 'No exercises: add one below',
+        `about ${dayMinutes(list, w)} min${DAYS[d - 1].cardio ? `, then ${DAYS[d - 1].cardio} of cardio` : ''}`,
+      ].filter(Boolean).join(' · ')),
     ),
     h(
       'div',
@@ -569,34 +573,33 @@ function renderSession(): void {
     goal && ph === 'intro' ? h('p', {}, h('b', {}, name), goal) : null,
     h('p', {}, h('b', {}, PHASES[ph].label), PHASES[ph].how),
     h('p', {}, h('b', {}, 'Today'), DAYS[d - 1].note),
+    list.some((x) => targetFor(k, x, c, w).up) ? h('p', {}, h('b', {}, '8+'), 'At least 8, then keep going until no clean rep is left.') : null,
     weighIn(),
   );
-  const flagBox = flag
+  const flagBox = flag && list.length
     ? h('div', { class: 'pl-flag', role: 'note' }, h('p', {}, h('strong', {}, 'Recovery check. '), `Your first lift, ${list[0].name.toLowerCase()}, went down two sessions in a row: do one set less of everything after it this week, and eat enough to hold your weight.`))
     : null;
 
-  // Supersets (3A + 3B) share a frame, as the program pairs them.
-  const items: HTMLElement[] = [];
-  for (let i = 0; i < list.length; i++) {
-    const x = list[i];
-    const pair = /A$/.test(x.n) && list[i + 1] && list[i + 1].n === x.n.replace('A', 'B') ? list[i + 1] : null;
-    if (pair && ph !== 'deload') {
-      items.push(
-        h(
-          'li',
-          { class: 'pl-group' },
-          h('p', { class: 'pl-note' }, `Superset ${x.n} + ${pair.n}: ${x.name.toLowerCase()}, then ${pair.name.toLowerCase()} with no rest. Rest after the pair.`),
-          card(x, 'A'),
-          card(pair, 'B'),
-        ),
-      );
-      i++;
-    } else items.push(h('li', {}, card(x)));
-  }
+  // A superset (3A + 3B) shares a frame, as the program pairs them. A deload has none.
+  const items = grouped(list).flatMap((g) =>
+    g.length === 1 || ph === 'deload'
+      ? g.map((x) => h('li', {}, card(x)))
+      : [
+          h(
+            'li',
+            { class: 'pl-group' },
+            h('p', { class: 'pl-note' }, `${['Superset', 'Tri-set'][g.length - 2] ?? 'Giant set'} ${g.map((x) => x.n).join(' + ')}: ${g.map((x) => x.name.toLowerCase()).join(', then ')} with no rest between. Rest after the last.`),
+            ...g.map((x, i) => card(x, g[i + 1]?.n ?? '')),
+          ),
+        ],
+  );
 
   const end = h('div', { class: 'pl-end' });
   detachFigures(root);
-  root.replaceChildren(head, notes, flagBox ?? '', h('ol', { class: 'pl-cards', style: 'margin-top:1.2rem' }, ...items), end);
+  root.replaceChildren(
+    head, notes, flagBox ?? '', h('ol', { class: 'pl-cards', style: 'margin-top:1.2rem' }, ...items),
+    h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-more', onclick: () => openAdd() }, '+ Add an exercise'), end,
+  );
   renderEnd(end);
   attachFigures(root);
 }
@@ -623,8 +626,12 @@ const typedNum = (v: string, whole = false): number | null => {
   return Number.isFinite(n) && n >= 0 && n < 10000 ? n : null;
 };
 
-/** One exercise: what to do, what you did last time, and the fields to log it. */
-function card(x: Exercise, superset?: 'A' | 'B'): HTMLElement {
+/**
+ * One exercise: what to do, what you did last time, and the fields to log it.
+ * In a superset `into` is the number of the one that follows with no rest, ''
+ * for the last of them.
+ */
+function card(x: Exercise, into?: string): HTMLElement {
   const { c, w, d } = ui;
   const k = KINDS[x.k];
   const t = targetFor(ctx(), x, c, w);
@@ -632,7 +639,7 @@ function card(x: Exercise, superset?: 'A' | 'B'): HTMLElement {
   const planned = t.n ?? x.s;
   const L = sessOf(c, w, d).x?.[x.id];
   const tempo = tempoOf(x.mv);
-  const rest = superset === 'A' ? 'no rest, straight into B' : `${restText(restOf(x))}${superset ? ' after the pair' : ''}`;
+  const rest = into ? `no rest, straight into ${into}` : `${restText(restOf(x))}${into === '' ? ' after the superset' : ''}`;
   const last = lastLog(ctx(), x, c, w);
   const lift = x.ref ? LIFTS.find((l) => l.key === x.ref) : null;
   const ref = x.ref ? ctx().lifts[x.ref] : null;
@@ -692,14 +699,11 @@ function card(x: Exercise, superset?: 'A' | 'B'): HTMLElement {
         },
       });
   if (kgIn) log.append(h('label', { class: 'pl-field kg' }, h('span', {}, x.k === 'bx' ? 'Added kg' : x.k === 'st' || x.hint?.includes('per dumbbell') ? 'kg each' : 'kg'), kgIn));
+  /** The weight the sets are at: the one typed, else the one asked for. */
+  const working = () => (kgIn ? (typedNum(kgIn.value) ?? t.kg) : null);
   // A target with no number (max reps) is done as planned without one: the sets are ticked, a count is optional.
   const numeric = t.r.slice(0, planned).some((v) => v != null) || t.kg != null;
   let ticked = !!L?.d;
-  // A set added past the plan is asked for what the last planned one was.
-  const hold = (i: number) => {
-    const want = t.r[Math.min(i, planned - 1)];
-    return want != null ? String(want) : ticked && i < planned ? '✓' : k.bw ? 'max' : '';
-  };
 
   /** A set, or what follows the last: its reps, and under them its weight, in grey until it has one of its own. */
   interface Col {
@@ -709,12 +713,28 @@ function card(x: Exercise, superset?: 'A' | 'B'): HTMLElement {
   }
   const sets: Col[] = [];
   const drops: Col[] = [];
-  const column = (name: string, reps: number | null | undefined, kg: number | null | undefined, weighted: boolean, hint: string): Col => {
+  /** The sets asked for today: the planned ones, less any taken off. */
+  const asked = () => Math.min(planned, sets.length);
+  /**
+   * The reps asked of a set. One added past the plan is asked for what the last
+   * planned one was. At a heavier weight than the target's, or than the sets
+   * before it where the target has none, they start from the bottom of the range.
+   */
+  const want = (i: number) => {
+    const kg = working();
+    const was = t.kg ?? sets.map((q) => typedNum(q.kg?.value ?? '')).find((v) => v != null);
+    return was != null && kg != null && kg > was ? x.lo : t.r[Math.min(i, planned - 1)];
+  };
+  const hold = (i: number) => {
+    const n = want(i);
+    return n != null ? `${n}${t.up && i >= asked() - 1 ? '+' : ''}` : ticked && i < planned ? '✓' : k.bw ? 'max' : '';
+  };
+  const column = (name: string, reps: number | null | undefined, kg: number | null | undefined, weighted: boolean, hint = ''): Col => {
     const r = box(`${name.toLowerCase()}, ${k.sec ? 'seconds' : x.k === 'st' ? 'steps' : 'reps'}`, reps, {
       placeholder: hint,
       oninput: () => edited(r),
       onchange: () => {
-        if (r.value.trim() === '' || superset === 'A') return; // A goes straight into B
+        if (r.value.trim() === '' || into) return; // straight into the next of the superset
         startRest(restOf(x), `${x.name} · ${name.toLowerCase()} done`);
       },
       // Tab goes from set to set, over the weights: the arrows reach those.
@@ -747,14 +767,16 @@ function card(x: Exercise, superset?: 'A' | 'B'): HTMLElement {
         });
     return { el: h('div', { class: 'pl-set' }, h('label', { class: 'pl-field' }, h('span', {}, name + unitOf(x)), r), own), r, kg: own };
   };
+  /** Sets taken off, kept as they were typed: "+ Set" brings them back. */
+  const off: Col[] = [];
   const addSet = () => {
     const i = sets.length;
-    const s2 = column(`Set ${i + 1}`, L?.r?.[i], L?.k?.[i], !!kgIn, hold(i));
+    const s2 = off.pop() ?? column(`Set ${i + 1}`, L?.r?.[i], L?.k?.[i], !!kgIn);
     sets.push(s2);
     log.insertBefore(s2.el, drops[0]?.el ?? null);
   };
-  // The planned sets, and any added: those are kept in the log's `r`, done or not.
-  for (let n = Math.max(planned, L?.r?.length ?? 0); n > 0; n--) addSet();
+  // The planned sets, or as many as the log's `r` holds: those added or taken off are kept there, done or not.
+  for (let n = L?.r?.length || planned; n > 0; n--) addSet();
   // Then what the technique puts straight after the last one. A deload has none.
   const then = ph === 'deload' ? null : afterSets(x);
   for (let i = 0; i < Math.max(then?.n ?? 0, L?.dr?.length ?? 0); i++) {
@@ -767,31 +789,40 @@ function card(x: Exercise, superset?: 'A' | 'B'): HTMLElement {
 
   const acts = h('div', { class: 'pl-acts' });
   const more = h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-fill', 'aria-label': `Add a set to ${x.name}`, title: 'Add a set', onclick: () => resize(1) }, '+ Set');
-  const less = h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-fill', 'aria-label': `Take the added set off ${x.name}`, title: 'Take the added set off', onclick: () => resize(-1) }, '− Set');
+  const less = h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-fill', 'aria-label': `Take a set off ${x.name}`, title: 'Take a set off, today only', onclick: () => resize(-1) }, '− Set');
   const resize = (by: 1 | -1) => {
     if (by > 0) addSet();
-    else sets.pop()!.el.remove();
+    else {
+      off.push(sets.pop()!);
+      off.at(-1)!.el.remove();
+    }
     count();
-    if (less.hidden) more.focus();
+    if (less.disabled) more.focus();
     else if (more.disabled) less.focus();
     commit();
   };
   const count = () => {
     more.disabled = sets.length >= MAX_SETS;
-    less.hidden = sets.length <= planned;
+    less.disabled = sets.length <= 1;
   };
   count();
   const fillBtn = h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-fill', 'aria-pressed': numeric ? null : String(ticked) });
   const noteBtn = h('button', { type: 'button', class: 'pl-link' }, L?.n ? 'Note' : 'Add a note');
-  acts.append(more, less, fillBtn, noteBtn);
+  // Another exercise goes after this one, and never between the two of a superset.
+  const below = () => openAdd(grouped(dayList(w, d, c)).find((g) => g.some((y) => y.id === x.id))?.at(-1)!.id);
+  acts.append(
+    more, less, fillBtn, noteBtn,
+    h('button', { type: 'button', class: 'pl-link', 'aria-label': `Add an exercise below ${x.name}`, onclick: below }, 'Add exercise below'),
+    h('button', { type: 'button', class: 'pl-link pl-del', 'aria-label': `Delete ${x.name}`, onclick: (e: Event) => remove(x, e.currentTarget as HTMLElement) }, 'Delete'),
+  );
   const note = h('div', { class: 'pl-cnote', hidden: !L?.n }, h('textarea', { 'aria-label': `${x.name}: note`, rows: 2, placeholder: 'Seat on 4, grip a little wider…' }, L?.n ?? ''));
   const pr = h('p', { class: 'pl-pr', hidden: true });
   const ahead = h('p', { class: 'pl-next', hidden: true });
+  const up = h('p', { class: 'pl-next pl-up', role: 'status' });
 
-  /** The weight the sets are at: the one typed, else the one asked for. */
-  const working = () => (kgIn ? (typedNum(kgIn.value) ?? t.kg) : null);
-  /** The weights in grey: each set's is the working weight, each drop's is worked out from the weight before it. */
+  /** What is in grey: the reps asked of each set, its weight, which is the working weight, and each drop's, worked out from the weight before it. */
   const hints = () => {
+    sets.forEach((q, i) => (q.r.placeholder = hold(i)));
     const kg = working();
     const grey = (inp: HTMLInputElement, v: number | null) => {
       inp.placeholder = v != null ? `${fmt(v)} kg` : 'kg';
@@ -845,7 +876,7 @@ function card(x: Exercise, superset?: 'A' | 'B'): HTMLElement {
     while (dr.length && dr.at(-1)!.kg == null && dr.at(-1)!.r == null) dr.pop();
     const kg = kgIn ? typedNum(kgIn.value) : null;
     const n = $<HTMLTextAreaElement>('textarea', note)?.value.trim() ?? '';
-    const blank = [kg, ...r, ...own].every((v) => v == null) && !dr.length && !n && !ticked && r.length <= planned;
+    const blank = [kg, ...r, ...own].every((v) => v == null) && !dr.length && !n && !ticked && r.length === planned;
     if (blank) return null;
     return { kg, r, ...(own.some((v) => v != null) ? { k: own } : {}), ...(dr.length ? { dr } : {}), ...(n ? { n } : {}), ...(ticked ? { d: true } : {}) };
   };
@@ -854,11 +885,22 @@ function card(x: Exercise, superset?: 'A' | 'B'): HTMLElement {
     const e = { ...(read() ?? { r: [] }), kg: working() };
     sets.forEach((q, i) => {
       const v = typedNum(q.r.value, true);
-      const want = t.r[i];
+      const goal = i < planned ? want(i) : null;
       const easy = lighter(e, i); // a lighter set is not held to the target
-      q.r.classList.toggle('met', v != null && want != null && v >= want && !easy);
+      q.r.classList.toggle('met', v != null && goal != null && v >= goal && !easy);
       q.r.classList.toggle('miss', i < planned && v != null && x.lo != null && !k.sec && v < x.lo && ph !== 'deload' && !easy);
     });
+    // Past the top of the range with sets still to do: the weight was too light, so the rest go heavier.
+    const last = sets.findLastIndex((q) => q.r.value.trim() !== '');
+    const kg = ph === 'deload' || last === sets.length - 1 ? null : heavier(ctx(), x, e);
+    up.replaceChildren(
+      ...(kg == null || kg <= working()!
+        ? []
+        : [
+            h('b', {}, 'Too light'), `${sets[last].r.value} reps is past ${x.hi}. `,
+            h('button', { type: 'button', class: 'pl-btn', onclick: () => goHeavier(kg) }, `Take ${x.k === 'bx' ? '+' : ''}${fmt(kg)} kg from here`),
+          ]),
+    );
     if (numeric) {
       fillBtn.textContent = filled.length ? '↺ Undo' : '✓ As planned';
       fillBtn.title = filled.length ? 'Empty the fields it filled' : 'Fill the empty fields with the target';
@@ -875,7 +917,7 @@ function card(x: Exercise, superset?: 'A' | 'B'): HTMLElement {
     const { label, unit } = metricOf(x.mv, k2);
     pr.hidden = !(here && best > 0 && here.m > best);
     if (!pr.hidden && here) pr.textContent = `New best: ${label.toLowerCase()} ${fmt(here.m)}${unit === 'reps' ? '' : ` ${unit}`}, up from ${fmt(best)}.`;
-    const done = ticked || sets.filter((q) => q.r.value.trim() !== '').length >= planned;
+    const done = ticked || sets.filter((q) => q.r.value.trim() !== '').length >= asked();
     el.dataset.done = String(done);
     // Every set in: what they earn next week, where that week is in the same six.
     const nx = done && w + 1 < blockStart(w) + 6 ? dayList(w + 1, d, c).find((y) => y.id === x.id) : undefined;
@@ -884,6 +926,15 @@ function card(x: Exercise, superset?: 'A' | 'B'): HTMLElement {
       const t2 = targetFor(k2, nx, c, w + 1);
       ahead.replaceChildren(h('b', {}, 'Next week'), tgtText(nx, t2), ' ', h('span', { class: 'pl-why' }, `· ${t2.why}`));
     }
+  };
+  /** The sets still to do take a heavier weight, and those done keep the one they were done at. */
+  const goHeavier = (kg: number) => {
+    const was = working();
+    for (const q of sets) if (q.kg && !q.kg.value && was != null && q.r.value.trim()) q.kg.value = `${fmt(was)} kg`;
+    kgIn!.value = fmt(kg);
+    wrote.delete(kgIn!);
+    commit();
+    sets.find((q) => q.r.value.trim() === '')?.r.focus();
   };
   const commit = () => {
     const key = sessionKey(c, w, d);
@@ -910,7 +961,6 @@ function card(x: Exercise, superset?: 'A' | 'B'): HTMLElement {
     if (!numeric) {
       ticked = !ticked;
       fillBtn.setAttribute('aria-pressed', String(ticked));
-      sets.forEach((q, i) => (q.r.placeholder = hold(i)));
       return commit();
     }
     if (filled.length) {
@@ -923,20 +973,20 @@ function card(x: Exercise, superset?: 'A' | 'B'): HTMLElement {
         filled.push(inp);
       };
       put(kgIn, t.kg);
-      sets.forEach((q, i) => put(q.r, t.r[i]));
+      sets.forEach((q, i) => put(q.r, i < planned ? want(i) : null));
     }
     commit();
   });
 
-  el.append(fig, top, log, acts, note, pr, ahead, altFold(x) ?? '');
+  el.append(fig, top, log, up, acts, note, pr, ahead, altFold(x) ?? '');
   mark();
   return el;
 }
 
 /* ---- alternatives ---- */
 
-/** What the program itself has in an exercise's place. */
-const ownOf = (x: Exercise): Exercise | undefined => programDay(ui.w, ui.d, ui.c).find((y) => y.n === x.n);
+/** What the program itself has in an exercise's place: nothing, for one the owner added. */
+const ownOf = (x: Exercise): Exercise | undefined => programDay(ui.w, ui.d, ui.c).find((y) => y.id === (x.of ?? x.id));
 
 /** What can take an exercise's place: its alternatives, and before them the program's own where another stands in for it. */
 function standIns(x: Exercise): string[] {
@@ -981,19 +1031,17 @@ function altFold(x: Exercise): HTMLElement | null {
   return fold;
 }
 
-/** Puts a movement in an exercise's place, from this week until the version ends. */
-function takePlace(x: Exercise, mv: string, button: HTMLElement): void {
-  const { c, w, d } = ui;
-  // Its sets of this week would go out of sight with it.
-  if (got(ctx(), c, x, w)) return void (button.textContent = 'Clear its sets first');
-  const list = dayList(w, d, c).map((y) => ({ ...y }));
-  const i = list.findIndex((y) => y.id === x.id);
-  if (i < 0) return;
-  swapIn(list, i, mv);
-  $<HTMLDialogElement>('#pl-move')?.close();
-  saveDay(list);
-  $<HTMLElement>(`[data-id="${list[i].id}"] .pl-card-fig`)?.focus({ preventScroll: true });
-}
+/** Puts a movement in an exercise's place. */
+const takePlace = (x: Exercise, mv: string, button: HTMLElement): void =>
+  ask(button, 'Swap', (once) =>
+    change((list) => {
+      const i = list.findIndex((y) => y.id === x.id);
+      // A day changed in a later week may have the movement already.
+      if (i >= 0 && list.some((y) => y.mv === mv)) list.splice(i, 1);
+      else if (i >= 0) swapIn(list, i, mv);
+      return list;
+    }, once, `${MOVES[mv].name} in`, mv),
+  );
 
 /** The bottom of a session: totals, the day's closing note, a note of your own. */
 function renderEnd(end: HTMLElement): void {
@@ -1068,8 +1116,150 @@ function complete(c: number, w: number, d: number): void {
 
 /* ---- changing a day ---- */
 
+/**
+ * Changes the day on screen, from this week until the version ends or in this
+ * week alone, and shows `mv` where that was put in. Says why where it cannot:
+ * no exercise with sets logged leaves its day.
+ */
+function change(op: (list: Exercise[]) => Exercise[], once: boolean, said: string, mv?: string): string {
+  const { c, w, d } = ui;
+  const made = changeDay(w, d, c, op, once);
+  const lost = stranded(ctx(), c, w, d, Object.fromEntries(made));
+  if (lost) return `${lost.x.name} has sets logged in week ${lost.w}: clear them first.`;
+  for (const [key, doc] of made) save(key, doc);
+  draft = null;
+  libraryOf = '';
+  for (const dlg of $$<HTMLDialogElement>('#pl dialog[open]')) dlg.close();
+  render();
+  const end = blockStart(w) + 5;
+  toast(`${said}, ${once || w === end ? `week ${w}` : `weeks ${w}–${end}`}`);
+  if (mv) show(mv);
+  return '';
+}
+
+/** Asks, in the place of the button pressed, how long a change is for; Cancel puts the button back. */
+function ask(button: HTMLElement, what: string, act: (once: boolean) => string): void {
+  const { w } = ui;
+  const end = blockStart(w) + 5;
+  const say = h('span', { class: 'pl-note', role: 'status' }, `${what} for`);
+  const pick = (label: string, once: boolean) => h('button', { type: 'button', class: 'pl-btn', onclick: () => (say.textContent = act(once) || say.textContent) }, label);
+  const box: HTMLElement = h(
+    'div',
+    { class: 'pl-ask', role: 'group', 'aria-label': `${what} for how long?` },
+    say,
+    w < end ? pick(`Weeks ${w}–${end}`, false) : '',
+    pick('This week only', true),
+    h('button', { type: 'button', class: 'pl-link', onclick: () => { box.replaceWith(button); button.focus(); } }, 'Cancel'),
+  );
+  button.replaceWith(box);
+  $<HTMLElement>('button', box)?.focus({ preventScroll: true });
+}
+
+/** Brings an exercise of the day into sight: the one with this movement. */
+function show(mv: string): void {
+  const x = (draft ?? dayList(ui.w, ui.d, ui.c)).find((y) => y.mv === mv);
+  const el = $<HTMLElement>(`#v-session [data-id="${x?.id}"]`);
+  el?.scrollIntoView({ block: 'nearest', behavior: reduced.matches ? 'auto' : 'smooth' });
+  if (el) $<HTMLElement>('button, input', el)?.focus({ preventScroll: true });
+}
+
+const remove = (x: Exercise, button: HTMLElement): void =>
+  ask(button, 'Delete', (once) => change((list) => list.filter((y) => y.id !== x.id), once, `${x.name} deleted`));
+
+/**
+ * The window that adds an exercise: where in the day it goes, after the one
+ * with the id `after` or else last, and every movement to choose from, the
+ * muscles of that one first.
+ */
+function openAdd(after?: string): void {
+  const { c, w, d } = ui;
+  const list = draft ?? dayList(w, d, c);
+  if (list.length >= MAX_DAY) return toast(`A day holds ${MAX_DAY} exercises.`);
+  const groups = grouped(list);
+  const place = h(
+    'select',
+    {},
+    h('option', { value: '' }, `First${list.length ? `, before ${list[0].n} · ${list[0].name}` : ''}`),
+    ...groups.map((g, i) => h('option', { value: g.at(-1)!.id }, `${i < groups.length - 1 ? 'After' : 'Last, after'} ${g.map((x) => `${x.n} · ${x.name}`).join(' + ')}`)),
+  );
+  place.value = after ?? list.at(-1)?.id ?? '';
+
+  const put = (mv: string) => (to: Exercise[]): Exercise[] => {
+    // A day changed in a later week may be full, or have the movement already.
+    if (to.length >= MAX_DAY || to.some((y) => y.mv === mv)) return to;
+    // The program's own, once deleted, comes back as the program has it.
+    const own = programDay(w, d, c).find((y) => y.mv === mv);
+    const id = own?.id ?? idFor(w, d, mv, to, docs);
+    if (!id) return to;
+    const x = template(mv);
+    // Only a day's first lift needs its warm-up sets.
+    return insertAfter(to, own ? { ...own, n: '' } : { ...x, id, of: '', n: '', w: place.value ? undefined : x.w, rest: undefined, v: versionOf(w), day: d }, place.value);
+  };
+  const add = (mv: string, button: HTMLElement) => {
+    if (!draft) return ask(button, 'Add', (once) => change(put(mv), once, `${MOVES[mv].name} added`, mv));
+    dlg.close();
+    redraft(put(mv)(draft));
+    show(mv);
+  };
+
+  const here = new Set(list.map((x) => x.mv));
+  const beside = groupsOf((list.find((x) => x.id === place.value) ?? list[0])?.mv ?? '');
+  let group = beside[0] ?? GROUPS[0].key;
+  const ul = h(
+    'ul',
+    { class: 'pl-altcs' },
+    ...movesInOrder(new Set(Object.values(EX).map((x) => x.mv))).map((mv) => {
+      const li = altCard(mv, undefined, here.has(mv)
+        ? h('span', { class: 'pl-note' }, 'In this day')
+        : h('button', { type: 'button', class: 'pl-btn', 'aria-label': `Add ${MOVES[mv].name}`, onclick: (e: Event) => add(mv, e.currentTarget as HTMLElement) }, 'Add'));
+      li.dataset.move = mv;
+      return li;
+    }),
+  );
+  const count = h('span', { class: 'pl-note', role: 'status' });
+  // A search looks through every muscle; the chips are for looking around.
+  const sift = () => {
+    const words = q.value.trim();
+    for (const b of $$<HTMLElement>('button', chips)) b.setAttribute('aria-pressed', String(!words && b.dataset.g === group));
+    count.textContent = narrowed(ul, words ? '' : group, words);
+  };
+  const q = h('input', { type: 'search', 'aria-label': 'Search the exercises', placeholder: 'Search: row, cable, glutes…', autocomplete: 'off', oninput: () => sift() });
+  const chips = h(
+    'div',
+    { class: 'pl-chips', role: 'group', 'aria-label': 'Choose a muscle' },
+    ...GROUPS.map((g) => h('button', { type: 'button', 'data-g': g.key, onclick: () => { group = g.key; q.value = ''; sift(); } }, g.name)),
+  );
+  const dlg: HTMLDialogElement = h(
+    'dialog',
+    {
+      class: 'pl-dialog pl-add', 'aria-labelledby': 'pl-add-h',
+      onclick: (e: Event) => { if (e.target === dlg) dlg.close(); },
+      onclose: () => { detachFigures(dlg); dlg.remove(); },
+    },
+    h(
+      'div',
+      { class: 'pl-add-in' },
+      h('button', { type: 'button', class: 'pl-x', 'aria-label': 'Close', onclick: () => dlg.close() }, '×'),
+      h('h2', { class: 'pl-h2', id: 'pl-add-h' }, `Add to day ${d}`),
+      h('label', { class: 'pl-field' }, h('span', {}, 'Where'), place),
+      h('p', { class: 'pl-search' }, q, count),
+      chips,
+      ul,
+    ),
+  );
+  sift();
+  $('#pl')?.append(dlg);
+  dlg.showModal();
+  attachFigures(ul);
+}
+
 /** The day being changed, a copy until it is saved; null when none is. */
 let draft: Exercise[] | null = null;
+/** The day being changed, with a change made to it. */
+function redraft(list: Exercise[]): void {
+  draft = numbered(list);
+  $('.pl-edit')?.replaceWith(editor());
+}
 
 function editDay(on: boolean): void {
   draft = on ? dayList(ui.w, ui.d, ui.c).map((x) => ({ ...x })) : null;
@@ -1077,9 +1267,16 @@ function editDay(on: boolean): void {
   $('#v-session')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
 }
 
-/** A movement as an exercise: its sets and reps where the program has it, else three sets of 8–12. */
-const template = (mv: string): Exercise =>
-  Object.values(EX).find((x) => x.mv === mv) ?? exercise({ id: '', n: '', s: 3, lo: 8, hi: 12, t: '', mv });
+/**
+ * A movement as an exercise: as the program has it in the cycle nearest this
+ * one, as a last cycle's heavy doubles are not what a first one asks for. Else
+ * three sets of 8–12, or of 30–45 seconds.
+ */
+function template(mv: string): Exercise {
+  const near = round().sort((a, b) => Math.abs(a - ui.c) - Math.abs(b - ui.c));
+  const [lo, hi] = KINDS[MOVES[mv].k ?? 'mc'].sec ? [30, 45] : [8, 12];
+  return near.flatMap(trains).find((x) => x.mv === mv) ?? exercise({ id: '', n: '', s: 3, lo, hi, t: '', mv });
+}
 /** Weight and reps, bodyweight reps, or seconds: a swap keeps the rep range only within one. */
 const counted = (k: Kind): string => (KINDS[k].sec ? 'sec' : KINDS[k].bw ? 'bw' : 'kg');
 
@@ -1087,52 +1284,22 @@ function swapIn(list: Exercise[], i: number, mv: string): void {
   const old = list[i];
   // The program's own movement goes back as the program has it.
   const own = ownOf(old);
-  if (own?.mv === mv) return void (list[i] = { ...own });
+  if (own?.mv === mv) return void (list[i] = { ...own, n: old.n });
   const id = idFor(ui.w, ui.d, mv, list, docs);
   if (!id) return toast('This day has no room for another exercise.');
   const tpl = template(mv);
   const keep = counted(tpl.k) === counted(old.k);
   list[i] = {
-    ...tpl, id, n: old.n, v: old.v, day: old.day, w: old.w, s: old.s,
+    ...tpl, id, of: old.of ?? old.id, n: old.n, v: old.v, day: old.day, w: old.w, s: old.s, rest: old.rest,
     lo: keep ? old.lo : tpl.lo, hi: keep ? old.hi : tpl.hi, t: keep ? old.t : tpl.t,
   };
 }
 
-function addTo(list: Exercise[], mv: string): void {
-  const id = idFor(ui.w, ui.d, mv, list, docs);
-  if (!id) return toast('This day has no room for another exercise.');
-  const n = Math.max(0, ...list.map((x) => parseInt(x.n, 10) || 0)) + 1;
-  list.push({ ...template(mv), id, n: String(n), v: versionOf(ui.w), day: ui.d, w: undefined });
-}
-
-/** Saves the day from this week until the version ends; null puts the program's day back. */
-function saveDay(list: Exercise[] | null): void {
-  const { c, w, d } = ui;
-  const v = versionOf(w);
-  const plain = (l: readonly Exercise[]) =>
-    l.map((x) => {
-      const y: Partial<Exercise> = { ...x };
-      delete y.v;
-      delete y.day;
-      // One end of a range alone is both ends; a reversed range is turned round.
-      if (y.lo == null || y.hi == null) y.lo = y.hi = y.lo ?? y.hi ?? null;
-      else if (y.lo > y.hi) [y.lo, y.hi] = [y.hi, y.lo];
-      return y;
-    });
-  const mine = list && JSON.stringify(plain(list)) !== JSON.stringify(plain(programDay(w, d, c))) ? plain(list) : null;
-  save(editKey(v, d, c, w), { list: mine });
-  draft = null;
-  libraryOf = '';
-  render();
-  toast(mine ? `Day ${d} changed, weeks ${w}–${blockStart(w) + 5}` : `Day ${d} is the program’s again from week ${w} on`);
-}
-
-/** The day's exercises as fields: name, sets, range and note; swap, remove, add. */
+/** The day's exercises as fields: name, sets, range and note; move, swap, remove, add. */
 function editor(): HTMLElement {
   const list = draft!;
   const { c, w, d } = ui;
-  const v = versionOf(w);
-  const redraw = () => $('.pl-edit')?.replaceWith(editor());
+  const groups = grouped(list);
   const muscles = (mv: string) => (MOVES[mv].p.length ? MOVES[mv].p : (MOVES[mv].s ?? []));
   const options = (mvs: string[]) => mvs.map((mv) => h('option', { value: mv }, MOVES[mv].name));
   const int = (e: Event) => {
@@ -1152,9 +1319,23 @@ function editor(): HTMLElement {
     };
     const alts = altsOf(x.mv);
     const same = Object.keys(MOVES).filter((k) => k !== x.mv && !alts.includes(k) && muscles(k).some((q) => muscles(x.mv).includes(q))).sort(byGroup);
+    // A superset moves together.
+    const at = groups.findIndex((g) => g.includes(x));
+    const mover = (by: 1 | -1, arrow: string, word: string) =>
+      h('button', {
+        type: 'button', class: 'pl-btn pl-btn-quiet', 'aria-label': `Move ${x.name} ${word}`, title: `Move ${word}`, 'data-by': by, disabled: !groups[at + by],
+        onclick: () => {
+          const to = [...groups];
+          [to[at], to[at + by]] = [to[at + by], to[at]];
+          redraft(to.flat());
+          const row = $<HTMLElement>(`.pl-edit [data-id="${x.id}"]`);
+          row?.scrollIntoView({ block: 'nearest' });
+          $<HTMLElement>(`[data-by="${by}"]:enabled, [data-by]:enabled`, row!)?.focus({ preventScroll: true });
+        },
+      }, arrow);
     return h(
       'li',
-      { class: 'pl-erow' },
+      { class: 'pl-erow', 'data-id': x.id },
       h('span', { class: 'pl-num' }, x.n),
       h(
         'div',
@@ -1164,7 +1345,7 @@ function editor(): HTMLElement {
         h(
           'div',
           { class: 'pl-log' },
-          field('Sets', h('input', { type: 'text', inputmode: 'numeric', value: x.s, oninput: (e: Event) => { const n = int(e); if (n != null) x.s = clamp(n, 1, 8); } })),
+          field('Sets', h('input', { type: 'text', inputmode: 'numeric', value: x.s, oninput: (e: Event) => { const n = int(e); if (n != null) x.s = clamp(n, 1, MAX_SETS); } })),
           field(`${unit} from`, h('input', { type: 'text', inputmode: 'numeric', value: x.lo ?? '', placeholder: KINDS[x.k].bw ? 'max' : '', oninput: range('lo') })),
           field('to', h('input', { type: 'text', inputmode: 'numeric', value: x.hi ?? '', placeholder: KINDS[x.k].bw ? 'max' : '', oninput: range('hi') })),
           field('Note', h('input', { type: 'text', value: x.t, maxlength: 120, oninput: (e: Event) => { x.t = (e.target as HTMLInputElement).value.trim(); } }), 'pl-enote'),
@@ -1172,58 +1353,43 @@ function editor(): HTMLElement {
         h(
           'div',
           { class: 'pl-eacts' },
+          mover(-1, '↑', 'up'),
+          mover(1, '↓', 'down'),
           h(
             'select',
             {
               'aria-label': `Swap ${x.name.toLowerCase()} for another exercise`,
               onchange: (e: Event) => {
                 swapIn(list, i, (e.target as HTMLSelectElement).value);
-                redraw();
+                redraft(list);
               },
             },
             h('option', { value: '' }, 'Swap for…'),
             alts.length ? h('optgroup', { label: 'Its alternatives' }, ...options(alts)) : '',
             same.length ? h('optgroup', { label: 'Same muscles' }, ...options(same)) : '',
           ),
-          h('button', { type: 'button', class: 'pl-link', onclick: () => { list.splice(i, 1); redraw(); } }, 'Remove'),
+          h('button', { type: 'button', class: 'pl-link', 'aria-label': `Add an exercise below ${x.name}`, onclick: () => openAdd(groups[at].at(-1)!.id) }, 'Add exercise below'),
+          h('button', { type: 'button', class: 'pl-link pl-del', 'aria-label': `Remove ${x.name}`, onclick: () => redraft(list.filter((y) => y !== x)) }, 'Remove'),
         ),
       ),
     );
   });
 
-  const all = Object.keys(MOVES).sort(byGroup);
-  const groups = [...GROUPS.map((g) => g.name), 'Other']
-    .map((name, gi) => [name, all.filter((mv) => groupAt(mv) === gi)] as const)
-    .filter(([, mvs]) => mvs.length);
+  const asking = (what: string, op: () => Exercise[], said: string) => (e: Event) => ask(e.currentTarget as HTMLElement, what, (once) => change(op, once, said));
   return h(
     'div',
     { class: 'pl-edit' },
-    h('p', { class: 'pl-note' }, `Cycle ${cycleName(c)}, version ${v}, day ${d}. Changes hold from this week to week ${blockStart(w) + 5}. The sessions before it keep what they had, and the other cycles stay as they are.`),
+    h('p', { class: 'pl-note' }, `Cycle ${cycleName(c)}, version ${versionOf(w)}, day ${d}, from week ${w} on. The weeks before it keep what they had, and the other cycles stay as they are.`),
     h('ol', { class: 'pl-cards' }, ...rows),
-    h(
-      'label',
-      { class: 'pl-field pl-eadd' },
-      h('span', {}, 'Add an exercise'),
-      h(
-        'select',
-        {
-          onchange: (e: Event) => {
-            const mv = (e.target as HTMLSelectElement).value;
-            if (!mv) return;
-            addTo(list, mv);
-            redraw();
-          },
-        },
-        h('option', { value: '' }, 'Choose a movement…'),
-        ...groups.map(([name, mvs]) => h('optgroup', { label: name }, ...options(mvs))),
-      ),
-    ),
+    h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-more', onclick: () => openAdd() }, '+ Add an exercise'),
     h(
       'div',
       { class: 'pl-actions' },
-      h('button', { type: 'button', class: 'pl-btn', onclick: () => saveDay(list) }, 'Save changes'),
+      h('button', { type: 'button', class: 'pl-btn', onclick: asking('Save', () => draft!, `Day ${d} changed`) }, 'Save changes'),
       h('button', { type: 'button', class: 'pl-btn pl-btn-quiet', onclick: () => editDay(false) }, 'Cancel'),
-      dayList(w, d, c) !== programDay(w, d, c) ? h('button', { type: 'button', class: 'pl-link', onclick: () => saveDay(null) }, 'Put the program’s day back') : '',
+      dayList(w, d, c) !== programDay(w, d, c)
+        ? h('button', { type: 'button', class: 'pl-link', onclick: asking('Put the program’s day back', () => [...programDay(w, d, c)], `Day ${d} is the program’s`) }, 'Put the program’s day back')
+        : '',
     ),
   );
 }
@@ -1439,7 +1605,7 @@ function renderWeeks(): void {
           f ? h('b', { class: 'ok', 'aria-hidden': 'true' }, '✓') : '',
           ss.done ? `${ss.done}/${ss.planned}` : '',
           t && (ss.done || f) ? h('small', {}, nice(t)) : '',
-          h('span', { class: 'bar', style: `width:${Math.min(100, (ss.done / ss.planned) * 100)}%` }),
+          h('span', { class: 'bar', style: `width:${Math.min(100, (ss.done / (ss.planned || 1)) * 100)}%` }),
         ),
       );
     }
@@ -1465,7 +1631,7 @@ function renderWeeks(): void {
     'table',
     { class: 'pl-table' },
     h('caption', { class: 'pl-note', style: 'text-align:left;padding:0.6rem 0.75rem;caption-side:top' }, `Day ${ui.d}, ${DAYS[ui.d - 1].name}, weeks ${w0}–${w0 + 5}. Grey italics are targets, ink is what you logged.`),
-    h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Exercise'), ...Array.from({ length: 6 }, (_, i) => h('th', { scope: 'col' }, `W${w0 + i}${i === 0 ? ' intro' : i === 5 ? ' deload' : ''}`)))),
+    h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Exercise'), ...Array.from({ length: 6 }, (_, i) => h('th', { scope: 'col' }, `W${w0 + i}${phaseOf(w0 + i) === 'beast' ? '' : ` ${phaseOf(w0 + i)}`}`)))),
     h('tbody', {}, ...rows),
   );
   const { goal } = cycleOf(c);
@@ -2003,7 +2169,7 @@ function openMove(mv: string, from?: Exercise): void {
   };
   set('#pl-move-h', m.name);
   set('#pl-move-gear', m.gear);
-  set('#pl-move-tempo', [tempoOf(mv), restText(restOf({ mv, hi: from?.hi }))].filter(Boolean).join(' · '));
+  set('#pl-move-tempo', [tempoOf(mv), restText(restOf({ mv, hi: from?.hi, rest: from?.rest }))].filter(Boolean).join(' · '));
 
   const part = (title: string, ...kids: Kid[]) => (kids.some(Boolean) ? h('section', {}, h('h3', { class: 'pl-h4' }, title), ...kids) : '');
   const list = (muscles?: readonly Muscle[]) => muscles?.map((x, i) => (i ? MUSCLE_NAMES[x].toLowerCase() : MUSCLE_NAMES[x])).join(', ');
@@ -2087,6 +2253,9 @@ function groupAt(mv: string): number {
   return i < 0 ? GROUPS.length : i;
 }
 const byGroup = (a: string, b: string): number => groupAt(a) - groupAt(b) || MOVES[a].name.localeCompare(MOVES[b].name);
+/** Every movement by muscle group, the ones you train before the rest. */
+const movesInOrder = (trained: { has(mv: string): boolean }): string[] =>
+  Object.keys(MOVES).sort((a, b) => Number(trained.has(b)) - Number(trained.has(a)) || byGroup(a, b));
 
 /** The cycle the list below was built for; '' when the program or a day has changed since. */
 let libraryOf = '';
@@ -2106,8 +2275,7 @@ function buildLibrary(): void {
   const at = (mv: string) =>
     now.has(mv) ? `${CYCLES.length > 1 ? `Cycle ${ui.c}: ` : ''}${whenIn(now.get(mv)!)}` : ever.has(mv) ? `Cycle ${ever.get(mv)!.join(', ')}` : 'Alternative';
 
-  // The ones you train come first, then the alternatives.
-  const lib = Object.keys(MOVES).sort((a, b) => Number(ever.has(b)) - Number(ever.has(a)) || byGroup(a, b));
+  const lib = movesInOrder(ever);
   const chip = (g: string, name: string) => h('button', { type: 'button', 'aria-pressed': String(g === libraryGroup), 'data-g': g }, name);
   $('#pl-lib-filter')?.replaceChildren(
     chip('', 'All'),
@@ -2119,10 +2287,10 @@ function buildLibrary(): void {
     ...lib.map((mv) =>
       h(
         'li',
-        { 'data-now': now.has(mv) },
+        { 'data-now': now.has(mv), 'data-move': mv },
         h(
           'button',
-          { type: 'button', class: 'pl-mv', 'data-move': mv },
+          { type: 'button', class: 'pl-mv' },
           demoFor(mv),
           h('span', { class: 'pl-mv-name' }, MOVES[mv].name),
           h('span', { class: 'pl-mv-meta' }, MOVES[mv].p.map((x) => MUSCLE_NAMES[x]).join(', ') || 'Core'),
@@ -2135,25 +2303,31 @@ function buildLibrary(): void {
   narrow();
 }
 
-/** Shows the movements of the chosen group whose name, equipment or muscles hold every word searched for. */
-function narrow(): void {
-  const words = ($<HTMLInputElement>('#pl-lib-q')?.value ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+/**
+ * Shows the movements of a list that are of a group and whose name, equipment
+ * or muscles hold every word searched for, and says how many they are.
+ */
+function narrowed(list: Element, group: string, search: string): string {
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   let n = 0;
-  for (const li of $$<HTMLElement>('#pl-lib > li')) {
-    const mv = $<HTMLElement>('[data-move]', li)!.dataset.move!;
+  for (const li of $$<HTMLElement>(':scope > li', list)) {
+    const mv = li.dataset.move!;
     const m = MOVES[mv];
     const text = [m.name, m.gear, ...[...m.p, ...(m.s ?? [])].map((x) => MUSCLE_NAMES[x])].join(' ').toLowerCase();
-    const inGroup = !libraryGroup || (libraryGroup === 'now' ? 'now' in li.dataset : groupsOf(mv).includes(libraryGroup));
+    const inGroup = !group || (group === 'now' ? 'now' in li.dataset : groupsOf(mv).includes(group));
     li.hidden = !inGroup || !words.every((w) => text.includes(w));
     if (!li.hidden) n++;
   }
-  const say = $<HTMLElement>('#pl-lib-n');
-  if (say) say.textContent = n === 1 ? '1 exercise' : `${n || 'No'} exercises`;
+  return n === 1 ? '1 exercise' : `${n || 'No'} exercises`;
+}
+function narrow(): void {
+  const [ul, say] = [$('#pl-lib'), $('#pl-lib-n')];
+  if (ul && say) say.textContent = narrowed(ul, libraryGroup, $<HTMLInputElement>('#pl-lib-q')?.value ?? '');
 }
 
 function initLibrary(): void {
   $('#pl-lib')?.addEventListener('click', (e) => {
-    const b = (e.target as Element).closest<HTMLElement>('[data-move]');
+    const b = (e.target as Element).closest('.pl-mv')?.closest<HTMLElement>('[data-move]');
     if (b) openMove(b.dataset.move!);
   });
   $('#pl-lib-filter')?.addEventListener('click', (e) => {

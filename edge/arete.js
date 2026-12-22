@@ -32,6 +32,8 @@ const MEDIA_NAME = /^(?:oe|rd|ek|wg|wv)-[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(mp4|j
 const TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg', webp: 'image/webp', png: 'image/png', svg: 'image/svg+xml', gif: 'image/gif' };
 const WEEK = '(?:[1-9]|1[0-2])';
 const KEY = new RegExp(`^(s:c[1-9]\\d?-w${WEEK}-d[1-5]|p:[AB][1-5]-c[1-9]\\d?-w${WEEK}|b:\\d{4}-\\d{2}-\\d{2}|lifts|week)$`);
+/** An exercise's id: its version and day, and a number. */
+const ID = /^[AB][1-5]-\d{1,3}$/;
 const KINDS = new Set(['bb', 'bl', 'dl', 'db', 'ds', 'mc', 'm5', 'bw', 'bx', 'sec', 'st']);
 /** Far more than a session needs; a cap so nothing unbounded is stored. */
 const MAX_BYTES = 32 * 1024;
@@ -107,7 +109,7 @@ function invalid(key, doc) {
     if (doc.x != null && (typeof doc.x !== 'object' || Array.isArray(doc.x))) return 'A session keeps its exercises in `x`.';
     if (!flag(doc.f)) return 'Complete or not, `f` is true or false.';
     for (const [id, e] of Object.entries(doc.x ?? {})) {
-      if (!/^[AB][1-5]-\d{1,2}$/.test(id)) return `No exercise is called ${id}.`;
+      if (!ID.test(id)) return `No exercise is called ${id}.`;
       if (!e || typeof e !== 'object' || !num(e.kg) || !list(e.r, num) || !flag(e.d)) {
         return `${id} needs a weight and a list of reps.`;
       }
@@ -139,7 +141,7 @@ function badDay(key, list) {
   const int = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
   const ids = new Set();
   for (const x of list) {
-    if (!x || typeof x !== 'object' || !text(x.id, 5) || !x.id.startsWith(`${day}-`) || !/^[AB][1-5]-\d{1,2}$/.test(x.id) || ids.has(x.id)) {
+    if (!x || typeof x !== 'object' || !text(x.id, 6) || !ID.test(x.id) || !x.id.startsWith(`${day}-`) || ids.has(x.id)) {
       return `Every exercise has an id of its own on ${day}.`;
     }
     ids.add(x.id);
@@ -150,6 +152,10 @@ function badDay(key, list) {
     if (!int(x.s, 1, 8) || !range) return `${x.id}: 1 to 8 sets, and a rep range or none.`;
     if (['w', 'hint', 'each', 'ref'].some((f) => x[f] != null && !text(x[f], 200)) || (x.rir != null && !int(x.rir, 0, 5))) {
       return `${x.id}: a note field is too long, or the reps in reserve are not 0 to 5.`;
+    }
+    // Its rest in seconds; and whose place it took, by id, '' where the owner added it.
+    if ((x.rest != null && !int(x.rest, 0, 900)) || (x.of != null && !text(x.of, 6))) {
+      return `${x.id}: rest is up to 900 seconds, and what it stands in for is an id.`;
     }
     const b = x.base;
     if (b != null && (typeof b !== 'object' || !text(b.lift, 40) || !(b.ratio > 0 && b.ratio <= 3) || (b.why != null && !text(b.why, 200)))) {

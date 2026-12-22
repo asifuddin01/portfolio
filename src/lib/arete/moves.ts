@@ -117,18 +117,20 @@ export function groupsOf(mv: string): string[] {
 const bigLeg = (m: Move): boolean => !m.iso && m.k !== 'bw' && !!m.s?.length && (m.p[0] === 'quads' || m.p[0] === 'glutes');
 
 /**
- * Rest after a working set, in seconds: 90, half a minute more on a heavy
- * lift or a big one for the legs, and more again at eight reps or fewer, where
- * resting is what lets the weight stay heavy: three minutes on those, two on
- * anything else. Half a minute less where one side rests while the other works.
+ * Rest after a working set, in seconds: what the program asks for, else 90,
+ * half a minute more on a heavy lift or a big one for the legs, and more again
+ * at eight reps or fewer, where resting is what lets the weight stay heavy:
+ * three minutes on those, two on anything else. Half a minute less where one
+ * side rests while the other works.
  */
-export const restOf = ({ mv, hi }: Pick<Exercise, 'mv'> & Partial<Pick<Exercise, 'hi'>>): number => {
+export const restOf = ({ mv, hi, rest }: Pick<Exercise, 'mv'> & Partial<Pick<Exercise, 'hi' | 'rest'>>): number => {
   const m = MOVES[mv];
   const low = (hi ?? 99) <= 8;
-  return (m && (m.heavy || bigLeg(m)) ? (low ? 180 : 120) : low ? 120 : 90) - (m?.each ? 30 : 0);
+  return rest ?? (m && (m.heavy || bigLeg(m)) ? (low ? 180 : 120) : low ? 120 : 90) - (m?.each ? 30 : 0);
 };
 /** The same in words. */
-export const restText = (sec: number): string => `${sec % 60 ? `${sec} s` : `${sec / 60} min`} rest`;
+export const restText = (sec: number): string =>
+  `${sec % 60 === 0 ? `${sec / 60} min` : sec > 120 && sec % 60 === 30 ? `${(sec - 30) / 60}½ min` : `${sec} s`} rest`;
 
 /** The tempo line for a card. */
 export function tempoOf(mv: string): string {
