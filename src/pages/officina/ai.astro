@@ -63,7 +63,7 @@ const data = JSON.stringify(EXAMPLES).replace(/</g, '\\u003c');
         forwards and back, at your own pace.
       </p>
       <p class="oa-sub" data-reveal>
-        Running and tracing stay on your device. The trace records real execution; the optional tutor explains it.
+        Running and tracing stay on your device. The trace records real execution; the optional tutor explains it.{' '}
         <a class="link oa-back" href="/officina">Back to the notebook</a>
       </p>
     </header>
@@ -136,7 +136,7 @@ const data = JSON.stringify(EXAMPLES).replace(/</g, '\\u003c');
       <h2 class="oa-h2">How this works</h2>
       <p>
         Python runs on CPython compiled to WebAssembly, in a background worker. C is compiled by clang and Java by
-        the Eclipse compiler — the same toolchains the notebook uses — here in your browser, and Java then runs on
+        the Eclipse compiler — the same toolchains the notebook uses — here in your browser, and Java then runs on{' '}
         <a href="https://cheerpj.com/">CheerpJ</a>'s JVM. Before a C or Java program is compiled, the tracer adds
         calls to it, on the lines they belong to, that report each step as it runs. Stepping through the finished
         recording never runs anything again.
