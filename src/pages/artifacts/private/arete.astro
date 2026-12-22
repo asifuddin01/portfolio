@@ -463,6 +463,16 @@ const VIEWS = [
   .pl-table td.n { font-family: var(--font-mono); font-size: var(--t-xs); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .pl-table td.sug { color: color-mix(in srgb, var(--ink) 50%, transparent); font-style: italic; }
   .pl-table td.cur { background: var(--pl-soft); }
+  /* On a phone the Manual's rows stack: the short cells side by side, the long text under them at full width. */
+  @media (max-width: 40rem) {
+    .pl-manual .pl-table, .pl-manual .pl-table :is(thead, tbody) { display: block; }
+    .pl-manual .pl-table tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.9rem; padding: 0.65rem 0.75rem; border-bottom: var(--rule) solid var(--pl-line); }
+    .pl-manual .pl-table tbody tr:last-child { border-bottom: 0; }
+    .pl-manual .pl-table tr > * { padding: 0; border: 0; }
+    .pl-manual .pl-table td:last-child { flex: 1 0 100%; }
+    .pl-manual .pl-table thead th:last-child, .pl-manual .pl-table thead:not(:has(th:nth-child(4))) { display: none; }
+    .pl-manual .pl-table tr:has(> :nth-child(4)) > :nth-child(-n + 2) { flex: 0 0 4.6rem; }
+  }
   .pl-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0 0; }
 
   /* ---- Progress ---- */

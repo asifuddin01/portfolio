@@ -216,19 +216,22 @@ function save(key: string, doc: object): void {
 async function flush(): Promise<void> {
   if (flushing || !dirty.size) return;
   flushing = true;
+  let refused = '';
   try {
     for (const key of [...dirty]) {
       const doc = docs[key];
       const res = await call(`/doc/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify(doc) });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        setMode('error', `Not saved: ${body.message ?? `HTTP ${res.status}`}`);
-        return;
+        refused ||= `Not saved: ${body.message ?? `HTTP ${res.status}`}`;
+        // One the server will not take stays here and must not hold up the sets behind it. A server in trouble takes none.
+        if (res.status < 500 && res.status !== 429) continue;
+        break;
       }
       if (docs[key] === doc) dirty.delete(key);
     }
     saveCache();
-    setMode('live');
+    setMode(refused ? 'error' : 'live', refused);
   } catch (err) {
     setMode((err as { expired?: boolean }).expired ? 'expired' : 'offline');
   } finally {

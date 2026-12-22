@@ -150,8 +150,8 @@ function badDay(key, list) {
     }
     const range = x.lo === null ? x.hi === null : int(x.lo, 1, 999) && int(x.hi, x.lo, 999);
     if (!int(x.s, 1, 8) || !range) return `${x.id}: 1 to 8 sets, and a rep range or none.`;
-    if (['w', 'hint', 'each', 'ref'].some((f) => x[f] != null && !text(x[f], 200)) || (x.rir != null && !int(x.rir, 0, 5))) {
-      return `${x.id}: a note field is too long, or the reps in reserve are not 0 to 5.`;
+    if (['w', 'hint', 'each', 'ref'].some((f) => x[f] != null && !text(x[f], 200)) || (x.rir != null && !int(x.rir, 0, 20))) {
+      return `${x.id}: a note field is too long, or the reps in reserve are not 0 to 20.`;
     }
     // Its rest in seconds; and whose place it took, by id, '' where the owner added it.
     if ((x.rest != null && !int(x.rest, 0, 900)) || (x.of != null && !text(x.of, 6))) {
