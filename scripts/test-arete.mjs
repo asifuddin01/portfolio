@@ -121,6 +121,24 @@ check('the rule of progression: 8·7·6, then 8·8·7, then 8·8·8, then add 2.
   assert.match(p[3].why, /add 2.5 kg/);
 });
 
+check('not even the best set near the range: the weight comes down', () => {
+  const x = EX['A3-1']; // 3 × 6–8, a barbell
+  const after = (reps, more = {}) => targetFor(ctxOf({ 'A3-1': { 1: [60, reps] } }), { ...x, ...more }, 1, 2);
+  // 60 kg for 3 is a max of 66: for 6 reps with 1 in hand, 53.5.
+  assert.deepEqual([after([3, 3, 2]).kg, after([3, 3, 2]).r], [52.5, [6, 6, 6]]);
+  assert.match(after([3, 3, 2]).why, /^Too heavy for 6 reps, .*1 rep short of failure$/);
+  assert.match(after([3, 3, 2], { rir: 8 }).why, /light on purpose$/);
+  assert.equal(after([5, 3, 2]).kg, 60, 'one set a rep short: the weight is right');
+  // The next block starts from there, and does not call less weight a win.
+  const later = targetFor(ctxOf({ 'A3-1': { 5: [60, [3, 3, 2]] } }), x, 2, 1);
+  assert.deepEqual([later.kg, /^After cycle 1: too heavy/.test(later.why)], [52.5, true]);
+  // Where one step down would be far too light, the weight stays and the reps grow.
+  assert.equal(targetFor(ctxOf({ 'A1-3': { 1: [5, [9, 8, 8]] } }), { ...EX['A1-3'], lo: 12, hi: 15 }, 1, 2).kg, 5);
+  // Added weight counts the body in, and comes off altogether before the body does.
+  const chins = (kg, extra) => targetFor(ctxOf({ 'A2-2': { 1: [kg, [2, 2, 1]] } }, 1, extra), EX['A2-2'], 1, 2).kg;
+  assert.deepEqual([chins(10, { 'b:2026-01-01': { bw: 80 } }), chins(0, { 'b:2026-01-01': { bw: 80 } }), chins(10, {})], [0, 0, 10]);
+});
+
 check('every set past the top, as after the range came down: a weight worked out again, not one step', () => {
   const x = EX['A3-1']; // 3 × 6–8, a barbell
   const after = (reps) => targetFor(ctxOf({ 'A3-1': { 1: [60, reps] } }), x, 1, 2);

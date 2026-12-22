@@ -78,7 +78,6 @@ export interface Target {
 export const fmt = (n: number | null | undefined): string => (n == null ? '' : String(+(+n).toFixed(2)));
 const fill = <T>(n: number, v: T): T[] => Array.from({ length: n }, () => v);
 export const rirOf = (x: Exercise): number => x.rir ?? KINDS[x.k].rir;
-const floorTo = (v: number, r: number): number => Math.floor(v / r + 1e-9) * r;
 export const unitOf = (x: Exercise): string => (KINDS[x.k].sec ? ' s' : x.k === 'st' ? ' steps' : '');
 export const rng = (x: Exercise): string =>
   x.lo == null ? 'failure' : (x.lo === x.hi ? String(x.lo) : `${x.lo}–${x.hi}`) + unitOf(x);
@@ -164,10 +163,11 @@ const hard = (w: number): boolean => !['intro', 'deload'].includes(phaseOf(w));
 
 /** Reps in hand at a start weight: the exercise's own, and never none, as it is only an estimate. */
 const spare = (x: Exercise): number => Math.max(1, rirOf(x));
-const short = (x: Exercise): string => `${spare(x)} ${spare(x) === 1 ? 'rep' : 'reps'} short of failure`;
+/** The same in words. Many short sets, and what follows straight on another exercise, are light for a reason. */
+const short = (x: Exercise): string => spare(x) > 4 ? 'light on purpose' : `${spare(x)} ${spare(x) === 1 ? 'rep' : 'reps'} short of failure`;
 /** The weight for the bottom of the range with those reps in hand, less what the body weighs where it is lifted too. */
-const startKg = (x: Exercise, e: number, body = 0): number =>
-  Math.max(0, floorTo(e / (1 + (x.lo! + spare(x)) / 30) - body, KINDS[x.k].rnd));
+const startKg = (x: Exercise, e: number, body = 0, round = (v: number) => Math.floor(v + 1e-9)): number =>
+  Math.max(0, round((e / (1 + (x.lo! + spare(x)) / 30) - body) / KINDS[x.k].rnd) * KINDS[x.k].rnd);
 
 /**
  * Whether the last set goes on past its number: where the card takes it to
@@ -199,7 +199,7 @@ function first(ctx: Ctx, x: Exercise, c: number, w0: number): Target {
   const body = x.k === 'bx' ? bodyweightAt(ctx, was?.t) : 0;
   if (was && (k.bw || k.sec || (was.x.lo === x.lo && was.x.hi === x.hi))) {
     const s = next(x, was.e, body);
-    return { ...s, why: `Beat ${when}: ${lower(s.why)}` };
+    return { ...s, why: `${(s.kg ?? 0) < (was.e.kg ?? 0) ? 'After' : 'Beat'} ${when}: ${lower(s.why)}` };
   }
   if (was?.e.kg != null) {
     // In another rep range: the weight its estimated max gives for this one.
@@ -274,7 +274,16 @@ export function next(x: Exercise, b: Sets & { proj?: boolean }, body: number | n
       why: `Every ${light ? 'full-weight ' : ''}set hit ${x.hi}${unitOf(x)}: add ${fmt(k.inc)} kg, back to ${x.lo}`,
     };
   }
-  if (hit.some((v) => v < x.lo!)) return { kg: b.kg, r: fill(n, x.lo), why: `Same weight until every set reaches ${x.lo}` };
+  if (hit.some((v) => v < x.lo!)) {
+    // Not even the best set within a rep of the range: the weight is too heavy, and more weeks at it would not change that.
+    // To the nearest step, as the one below can be far too light where the weight is small.
+    const best = Math.max(...hit);
+    const less = best < x.lo! - 1 && b.kg != null && body != null && x.k !== 'st' ? startKg(x, e1rm(b.kg + body, best), body, Math.round) : null;
+    if (less != null && less < b.kg! && (less || x.k === 'bx')) {
+      return { kg: less, r: fill(n, x.lo), why: `Too heavy for ${x.lo} reps, so worked out again, ${short(x)}` };
+    }
+    return { kg: b.kg, r: fill(n, x.lo), why: `Same weight until every set reaches ${x.lo}` };
+  }
   return {
     kg: b.kg,
     // A lighter set before others at the weight is asked for what the first of those is.
