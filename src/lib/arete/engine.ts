@@ -327,13 +327,15 @@ const nearest = (kg: number, step: number): number => Math.max(step, Math.round(
 /**
  * What the technique column puts straight after the last set, with no rest: a
  * drop set is one drop, a double drop two, running the rack three. A rest-pause
- * is one box for all its reps. Null for any other technique.
+ * is one box for all its reps. Null for any other technique. In a week given,
+ * the limit week goes one round further, and a deload does none of it.
  */
-export function afterSets(x: Exercise): { label: string; n: number } | null {
-  if (KINDS[x.k].sec) return null;
-  if (/rest-pause/i.test(x.t)) return { label: 'Rest-pause', n: 1 };
-  const n = /run the rack/i.test(x.t) ? 3 : /double drop/i.test(x.t) ? 2 : /drop set|drop the weight/i.test(x.t) ? 1 : 0;
-  return n ? { label: 'Drop', n } : null;
+export function afterSets(x: Exercise, w?: number): { label: string; n: number } | null {
+  const ph = w && phaseOf(w);
+  if (KINDS[x.k].sec || ph === 'deload') return null;
+  const pause = /rest-pause/i.test(x.t);
+  const n = pause ? 1 : /run the rack/i.test(x.t) ? 3 : /double drop/i.test(x.t) ? 2 : /drop set|drop the weight/i.test(x.t) ? 1 : 0;
+  return n ? { label: pause ? 'Rest-pause' : 'Drop', n: n + (ph === 'limit' ? 1 : 0) } : null;
 }
 
 /**
@@ -723,7 +725,7 @@ export function dayMinutes(list: readonly Exercise[], w: number): number {
     g.map((x, i) => {
       const m = MOVES[x.mv];
       const set = KINDS[x.k].sec ? (x.hi ?? 45) : (x.hi ?? 12) * (m?.iso || (m?.down ?? 0) > 2 ? 5 : 3.5);
-      const after = phaseOf(w) === 'deload' ? 0 : 40 * (afterSets(x)?.n ?? 0);
+      const after = 40 * (afterSets(x, w)?.n ?? 0);
       return 75 * (1 + warmUps(x)) + setsIn(x, w) * (set * (x.each ? 2 : 1) + (i < g.length - 1 ? 0 : restOf(x))) + after;
     }),
   ).reduce((a, b) => a + b, 0);

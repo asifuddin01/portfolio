@@ -478,6 +478,9 @@ check('the last hard week is the limit, and what a card keeps for it is asked fo
   const up = (t) => [1, 4, 5, 6].filter((w) => targetFor({ docs: {}, lifts: LIFTS }, { ...dayList(1, 1, 1)[0], t }, 1, w).up);
   assert.deepEqual(up('1 RIR. Limit week, last set: every clean rep there is'), [5]);
   assert.deepEqual(up('Stop short, but the last set all the way'), [1, 4, 5]);
+  // What follows the last set goes one round further then, and a deload has none of it.
+  const after = (t) => [1, 2, 5, 6].map((w) => afterSets({ ...dayList(1, 1, 1)[0], t }, w)?.n ?? 0);
+  assert.deepEqual([after('finish on a drop set'), after('one rest-pause to end'), after('half reps to end')], [[1, 1, 2, 0], [1, 1, 2, 0], [0, 0, 0, 0]]);
   // It is a full week: the recovery check and the trends read it.
   const on = (...kgs) => ({ lifts: LIFTS, docs: Object.fromEntries(kgs.map((kg, i) => [`s:c1-w${i + 3}-d1`, { x: { 'A1-1': { kg, r: [8, 8, 8] } } }])) });
   assert.deepEqual([recoveryFlag(on(70, 65, 60), 1, 6, 1), recoveryFlag(on(70, 65, 70), 1, 6, 1)], [true, false]);

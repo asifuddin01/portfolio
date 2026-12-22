@@ -780,12 +780,12 @@ function card(x: Exercise, into?: string): HTMLElement {
   };
   // The planned sets, or as many as the log's `r` holds: those added or taken off are kept there, done or not.
   for (let n = L?.r?.length || planned; n > 0; n--) addSet();
-  // Then what the technique puts straight after the last one. A deload has none.
-  const then = ph === 'deload' ? null : afterSets(x);
+  // Then what the technique puts straight after the last one.
+  const then = afterSets(x, w);
   for (let i = 0; i < Math.max(then?.n ?? 0, L?.dr?.length ?? 0); i++) {
     const was = L?.dr?.[i];
     const pause = then ? then.label !== 'Drop' : was?.kg == null;
-    const s2 = column(pause ? 'Rest-pause' : (then?.n ?? 1) > 1 ? `Drop ${i + 1}` : 'Drop', was?.r, was?.kg, !!kgIn && !pause, 'max');
+    const s2 = column((pause ? 'Rest-pause' : 'Drop') + ((then?.n ?? 1) > 1 ? ` ${i + 1}` : ''), was?.r, was?.kg, !!kgIn && !pause, 'max');
     drops.push(s2);
     log.append(s2.el);
   }
