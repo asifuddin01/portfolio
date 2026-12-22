@@ -140,6 +140,12 @@ const trains = (c: number): Exercise[] => [6, 12].flatMap((w) => [1, 2, 3, 4, 5]
 const round = (): number[] => CYCLES.map((_, i) => ui.c - ((ui.c - 1) % CYCLES.length) + i);
 /** A cycle by number and name: "3 · Its name". */
 const cycleName = (c: number): string => [c, cycleOf(c).name].filter(Boolean).join(' · ');
+/** Where in a cycle, in words: A4 and B4 are "Day 4", B4 alone "Day 4, weeks 7–12". */
+const whenIn = (at: readonly Exercise[]): string =>
+  DAYS.flatMap((_, i) => {
+    const vs = new Set(at.filter((x) => x.day === i + 1).map((x) => x.v));
+    return vs.size ? [`Day ${i + 1}${vs.size > 1 ? '' : vs.has('A') ? ', weeks 1–6' : ', weeks 7–12'}`] : [];
+  }).join(' · ');
 
 /* ------------------------------------------------------------ sync ---- */
 
@@ -1465,7 +1471,7 @@ function renderWeeks(): void {
   const { goal } = cycleOf(c);
   root.replaceChildren(
     ...(CYCLES.length > 1
-      ? [h('h2', { class: 'pl-h2' }, 'The cycles'), h('p', { class: 'pl-note' }, 'Twelve weeks each, with exercises of its own. Choose one to see its weeks and plan it.'), cycleCards()]
+      ? [h('h2', { class: 'pl-h2' }, 'The cycles'), h('p', { class: 'pl-note' }, 'Twelve weeks each, with a plan of its own. Choose one to see its weeks and plan it.'), cycleCards()]
       : []),
     h('h2', { class: 'pl-h2' }, `Cycle ${cycleName(c)}, twelve weeks`),
     ...(goal ? [h('p', { class: 'pl-note' }, goal), focusTable(c)] : []),
@@ -2006,7 +2012,7 @@ function openMove(mv: string, from?: Exercise): void {
   const alts = altsOf(mv);
   // In the older program an alternative may be a name with no guide.
   const named = (m.alt ?? []).filter((a) => !alts.some((k) => k === a || MOVES[k].name.toLowerCase() === a.toLowerCase()));
-  const uses = round().flatMap((c) => trains(c).filter((x) => x.mv === mv).map((x) => [`${CYCLES.length > 1 ? `Cycle ${cycleName(c)}, ` : ''}${x.v}${x.day}`, `${x.s} × ${rng(x)}${x.t ? ` · ${x.t}` : ''}`] as const));
+  const uses = round().flatMap((c) => trains(c).filter((x) => x.mv === mv).map((x) => [`${CYCLES.length > 1 ? `Cycle ${cycleName(c)}, ` : ''}${whenIn([x])}`, `${x.s} × ${rng(x)}${x.t ? ` · ${x.t}` : ''}`] as const));
   const pts = liftPts(mv);
   $('#pl-move-guide')?.replaceChildren(
     from && from.mv !== mv && standIns(from).includes(mv)
@@ -2087,20 +2093,21 @@ let libraryOf = '';
 /** What it is narrowed to: a muscle group, 'now' for the cycle on screen, or '' for all. */
 let libraryGroup = '';
 
-/** Every movement in the program's library, by the muscle group it works most, with where it is trained. */
+/** Every movement in the program's library, the trained ones first, by the muscle group each works most, with where it is trained. */
 function buildLibrary(): void {
   const ul = $<HTMLElement>('#pl-lib');
   if (!ul || libraryOf === String(ui.c)) return;
   libraryOf = String(ui.c);
-  const now = new Map<string, Set<string>>();
+  const now = new Map<string, Exercise[]>();
   const ever = new Map<string, number[]>();
-  const put = (x: Exercise) => now.set(x.mv, (now.get(x.mv) ?? new Set()).add(`${x.v}${x.day}`));
+  const put = (x: Exercise) => now.set(x.mv, [...(now.get(x.mv) ?? []), x]);
   trains(ui.c).forEach(put);
   for (const c of round()) for (const mv of new Set(trains(c).map((x) => x.mv))) ever.set(mv, [...(ever.get(mv) ?? []), c]);
   const at = (mv: string) =>
-    now.has(mv) ? `${CYCLES.length > 1 ? `Cycle ${ui.c}: ` : ''}${[...now.get(mv)!].join(' · ')}` : ever.has(mv) ? `Cycle ${ever.get(mv)!.join(', ')}` : 'Alternative';
+    now.has(mv) ? `${CYCLES.length > 1 ? `Cycle ${ui.c}: ` : ''}${whenIn(now.get(mv)!)}` : ever.has(mv) ? `Cycle ${ever.get(mv)!.join(', ')}` : 'Alternative';
 
-  const lib = Object.keys(MOVES).sort(byGroup);
+  // The ones you train come first, then the alternatives.
+  const lib = Object.keys(MOVES).sort((a, b) => Number(ever.has(b)) - Number(ever.has(a)) || byGroup(a, b));
   const chip = (g: string, name: string) => h('button', { type: 'button', 'aria-pressed': String(g === libraryGroup), 'data-g': g }, name);
   $('#pl-lib-filter')?.replaceChildren(
     chip('', 'All'),

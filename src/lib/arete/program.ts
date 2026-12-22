@@ -1,7 +1,7 @@
 /**
  * The shape of the training program behind /artifacts/private/arete, and
  * the rules that hold whatever is in it: cycles of twelve weeks, each with
- * exercises of its own, Version A in weeks 1–6 and Version B in 7–12, each an
+ * a plan of its own, Version A in weeks 1–6 and Version B in 7–12, each an
  * intro week, four full weeks and a deload; five days a week.
  *
  * The program itself is not in this repository. It is kept in KV as

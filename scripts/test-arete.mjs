@@ -519,12 +519,13 @@ if (existsSync(PRIVATE)) {
   });
 
   if (real.cycles) {
-    check('the program: no two cycles share half their exercises, and each trains the whole body twice over', () => {
-      const has = CYCLES.map((c) => new Set([c.A, c.B].flatMap((h) => h.days.flat().map((x) => x.mv))));
-      has.forEach((a, i) => has.slice(i + 1).forEach((b, j) => {
+    check('the program: no two blocks have nearly the same day, and each trains the whole body twice over', () => {
+      const blocks = CYCLES.flatMap((c, i) => ['A', 'B'].map((v) => ({ at: `${i + 1}${v}`, days: c[v].days.map((l) => new Set(l.map((x) => x.mv))) })));
+      blocks.forEach((p, i) => blocks.slice(0, i).forEach((q) => p.days.forEach((a, d) => {
+        const b = q.days[d];
         const share = [...a].filter((mv) => b.has(mv)).length / Math.min(a.size, b.size);
-        assert.ok(share < 0.5, `cycles ${i + 1} and ${i + j + 2} share ${Math.round(share * 100)}%`);
-      }));
+        assert.ok(share <= 0.8, `day ${d + 1} of ${q.at} and ${p.at} share ${Math.round(share * 100)}%`);
+      })));
       for (const c of CYCLES) {
         for (const h of [c.A, c.B]) {
           const mvs = h.days.flat().map((x) => x.mv);
