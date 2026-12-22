@@ -483,6 +483,14 @@ check('the last hard week is the limit, and what a card keeps for it is asked fo
   assert.deepEqual([recoveryFlag(on(70, 65, 60), 1, 6, 1), recoveryFlag(on(70, 65, 70), 1, 6, 1)], [true, false]);
 });
 
+check('the hint for a first weight fits the sets it is for', () => {
+  const why = (x) => targetFor({ docs: {}, lifts: {} }, { ...dayList(1, 1, 2)[0], base: undefined, rir: undefined, t: '', ...x }, 2, 1).why;
+  assert.match(why({ s: 3, lo: 8, hi: 12, rir: 1 }), /could do 9 times, do 8,/);
+  assert.match(why({ s: 1, lo: 15, hi: 20, t: 'One long last set' }), /for 15–20 reps, do all you can,/, 'one set, and it is the last');
+  assert.match(why({ s: 8, lo: 8, hi: 8, rir: 12 }), /could do 20 times, do 8,/, 'many short sets start light');
+  assert.match(why({ s: 3, lo: 20, hi: 20 }), /can finish 20/);
+});
+
 check('exercises are numbered by where they stand, a superset together', () => {
   const list = (...ns) => ns.map((n) => ({ n }));
   const by = (xs) => numbered(xs).map((x) => x.n).join(' ');

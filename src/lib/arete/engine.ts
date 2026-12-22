@@ -215,10 +215,12 @@ function first(ctx: Ctx, x: Exercise, c: number, w0: number): Target {
   if (x.k === 'bx') return { kg: 0, r: fill(x.s, x.lo), why: `Bodyweight first: add weight once every set reaches ${x.hi}` };
   const from = startFrom(ctx, x, order(c, w0, x.day));
   if (from) return { kg: startKg(x, from.e), r: fill(x.s, x.lo), why: `Start weight ${from.src}, ${short(x)}` };
-  if (x.lo === x.hi) {
-    return { kg: null, r: fill(x.s, x.lo), why: `Find a weight you can finish ${x.lo}${unitOf(x)} with, then log it` };
-  }
-  return { kg: null, r: fill(x.s, x.lo), why: `Find a weight you could do ${x.lo! + spare(x)} times, do ${x.lo}, then log it` };
+  // One number, as in 20 steps: that is the weight's whole job. Many short sets have one too, but start far from failure, and say so.
+  const fixed = x.lo === x.hi && x.rir == null;
+  const why = fixed ? `Find a weight you can finish ${x.lo}${unitOf(x)} with`
+    : x.s === 1 && allOut(x, w0) ? `Find a weight for ${x.lo}–${x.hi} reps, do all you can`
+    : `Find a weight you could do ${x.lo! + spare(x)} times, do ${x.lo}`;
+  return { kg: null, r: fill(x.s, x.lo), why: `${why}, then log it` };
 }
 
 /** What to do after a session. `body` is what the body weighs where it is lifted too, null where nobody knows. */
