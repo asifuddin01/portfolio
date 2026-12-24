@@ -14,7 +14,7 @@ export const AUTHOR = 'Md. Asif Uddin';
  */
 export const ROLE =
   'Deep learning researcher — vision, medical imaging, vision-language models, ' +
-  'causal inference, bioinformatics and gene sequence analysis';
+  'LLMs, tiny and efficient LLMs, causal inference, bioinformatics and gene sequence analysis';
 export const LOCATION = 'Dhaka, Bangladesh';
 export const EMAIL = 'md.asif.uddin@g.bracu.ac.bd';
 export const GITHUB = 'https://github.com/asifuddin01';
