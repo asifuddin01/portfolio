@@ -85,7 +85,7 @@ export function buildCv({
    * papers/hierarchiretina), so each piece of work is now one entry: the
    * paper's citable title and authors when there is a paper, the plate's
    * one-line account of what it does, its status, venue and link. A plate with
-   * no paper yet (a proposal) keeps its own title; a paper with no plate is
+   * no paper yet (a proposal) keeps its own full title; a paper with no plate is
    * still listed. A thesis stays under Education, as before.
    *
    * Order: public and submitted work first, then work in preparation, then
@@ -120,7 +120,7 @@ export function buildCv({
         const where = [p?.data.venue || w?.data.venue, p?.data.url].filter(Boolean).join('  ·  ');
         if (where) bits.push(where);
         return {
-          title: p?.data.title || w?.data.title || '',
+          title: p?.data.title || w?.data.fullTitle || w?.data.title || '',
           right: `${status} ${(w ?? p).data.year ?? ''}`.trim(),
           subtitle: w?.data.subtitle ?? p?.data.summary ?? '',
           detail: bits.join(' '),

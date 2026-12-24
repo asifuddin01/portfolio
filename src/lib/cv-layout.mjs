@@ -12,6 +12,9 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 const A4 = [595.28, 841.89];
 const M = 52;
+/* Above and below the text, tighter than the sides: at 52 the last page held a
+   single paragraph. */
+const V = 40;
 const RIGHT = A4[0] - M;
 const WIDTH = A4[0] - M * 2;
 
@@ -88,15 +91,15 @@ export async function renderCv(cv) {
   const colours = { ink: INK, soft: SOFT, brass: BRASS };
 
   let page = doc.addPage(A4);
-  let y = A4[1] - M;
+  let y = A4[1] - V;
 
   /** Two lines' worth: what a heading keeps with it at a page break. */
   const KEEP = 24;
 
   function room(need) {
-    if (y - need < M) {
+    if (y - need < V) {
       page = doc.addPage(A4);
-      y = A4[1] - M;
+      y = A4[1] - V;
     }
   }
 
@@ -141,7 +144,8 @@ export async function renderCv(cv) {
   }
 
   function twoCol(left, right, { size = 9.2, font = fonts.serif, colour = INK, lead = 12 } = {}) {
-    const rightW = right ? font.widthOfTextAtSize(right, size) : 0;
+    /* Measured in the face it is drawn in; in the title's, dates ran past the margin. */
+    const rightW = right ? fonts.sans.widthOfTextAtSize(right, size) : 0;
     const lines = wrap(left, font, size, WIDTH - rightW - 14);
     room(lines.length * lead);
     lines.forEach((line, i) => {
@@ -242,7 +246,7 @@ export async function renderCv(cv) {
     pg.drawText(
       `${clean(cv.author)} · page ${i + 1} of ${pages.length}` +
       (cv.siteHost ? ` · generated from ${cv.siteHost}` : ''),
-      { x: M, y: M - 22, size: 7, font: fonts.sans, color: BRASS, opacity: 0.9 }
+      { x: M, y: V - 18, size: 7, font: fonts.sans, color: BRASS, opacity: 0.9 }
     );
   });
 
