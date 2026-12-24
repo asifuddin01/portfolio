@@ -672,10 +672,12 @@ if (existsSync(PRIVATE)) {
   if (real.cycles) {
     check('the program: no two blocks have nearly the same day, and each trains the whole body twice over', () => {
       const blocks = CYCLES.flatMap((c, i) => ['A', 'B'].map((v) => ({ at: `${i + 1}${v}`, days: c[v].days.map((l) => new Set(l.map((x) => x.mv))) })));
-      blocks.forEach((p, i) => blocks.slice(0, i).forEach((q) => p.days.forEach((a, d) => {
-        const b = q.days[d];
-        const share = [...a].filter((mv) => b.has(mv)).length / Math.min(a.size, b.size);
-        assert.ok(share <= 0.8, `day ${d + 1} of ${q.at} and ${p.at} share ${Math.round(share * 100)}%`);
+      // What all of them have on a day says nothing about two of them being alike.
+      const own = (block, d) => [...block.days[d]].filter((mv) => !blocks.every((x) => x.days[d].has(mv)));
+      blocks.forEach((p, i) => blocks.slice(0, i).forEach((q) => p.days.forEach((_, d) => {
+        const [a, b] = [own(p, d), own(q, d)];
+        const share = a.filter((mv) => b.includes(mv)).length / Math.min(a.length, b.length);
+        assert.ok(share <= 0.75, `day ${d + 1} of ${q.at} and ${p.at} share ${Math.round(share * 100)}%`);
       })));
       for (const c of CYCLES) {
         for (const h of [c.A, c.B]) {
