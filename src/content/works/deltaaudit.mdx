@@ -1,0 +1,128 @@
+---
+plate: 5
+title: DeltaAudit
+fullTitle: 'When does biological knowledge help predict unseen gene perturbations? A pre-registered audit across four Perturb-seq screens'
+subtitle: Is the knowledge that helps predict unseen gene knockdowns really prior? A registered test on four CRISPRi screens
+status: in-preparation
+venue: Submitted to bioRxiv
+disclosure: public
+year: '2026'
+coauthors:
+  - Mohona Akter
+datasets:
+  - RPE1 and genome-wide K562 (Replogle et al. 2022)
+  - HepG2 and Jurkat (Nadig et al. 2025)
+  - Gene Ontology, archived releases
+  - CORUM 5.3
+abstract: |-
+  Models that predict how a cell responds to knocking down a gene never perturbed in training gain most from prior knowledge, such as the Gene Ontology (GO). But a held-out gene is unseen by the model, not by the literature. The knowledge may postdate the experiment, come from experiments like it, help only when a close relative is in training, or exist mainly for well-studied genes. We registered a study of those four threats publicly, before opening any outcome. In four CRISPRi Perturb-seq screens (RPE1, K562, HepG2, Jurkat; 4,617 scored knockdowns), GO was worth 0.256 to a neighbour-average predictor over the same annotations relabelled (95% interval 0.215 to 0.295). It helped in every screen. Holding out whole GO clusters kept 61% of that (52% to 70%), and the registered rule could not say whether more or less than half survives. Evidence was the one question it could settle. Dropping annotations supported only by phenotype or genetic-interaction evidence moved the benefit by less than the registered 5% margin: equivalence. Between genes, annotation count predicted nothing we could detect, though thinning a single gene’s own annotations lowered its benefit steeply. Knowledge recorded after a screen became public was worth more per gene–term pair than as much earlier knowledge, by about 7% of the benefit; that test was underpowered, and secondary versions suggest the excess is not tied to each screen’s own date. Restrict proximity, time and evidence together and three predictors lose 35% to 47% of their skill; one pair swaps order. So the knowledge is prior in the one respect we could test. How far its benefit reaches is open. Benchmarks should report when their knowledge was recorded, from what evidence, and how close it brings test genes to training genes.
+citation: 'Md. Asif Uddin and Mohona Akter, "When does biological knowledge help predict unseen gene perturbations? A pre-registered audit across four Perturb-seq screens," submitted to bioRxiv, December 2026. Code and results: Zenodo, doi:10.5281/zenodo.25427377.'
+repoUrl: 'https://github.com/asifuddin01/DeltaAudit'
+metrics:
+  - label: Benefit of the Gene Ontology
+    value: '0.256'
+    note: 95% interval 0.215 to 0.295, over the same annotations relabelled; positive in all four screens
+  - label: Benefit kept without close relatives in training
+    value: 61%
+    note: 95% interval 52% to 70%; the registered rule could not say whether more or less than half survives
+  - label: Change without phenotype and interaction evidence
+    value: '−0.0006'
+    note: inside the registered margin of ±0.0128, so equivalent
+  - label: Extra worth of knowledge newer than the screen
+    value: about 7%
+    note: of the benefit, per annotation; an estimate only, because the test lacked power
+  - label: Skill lost with three restrictions together
+    value: 35% to 47%
+    note: three predictors; one pair swaps order
+  - label: Knockdowns scored
+    value: 4,617
+    note: four CRISPRi Perturb-seq screens
+---
+
+**Submitted to bioRxiv** on 20 December 2026. The link will be added here when the preprint is posted.
+Md. Asif Uddin, Department of Computer Science and Engineering, BRAC University, and Mohona Akter, Department of Social Science, Jagannath University, Dhaka.
+[Code and every result file](https://github.com/asifuddin01/DeltaAudit) · [Release behind the paper (Zenodo, v1.3.0)](https://doi.org/10.5281/zenodo.25427377) · [The first DeltaAudit study](/projects/deltaaudit)
+
+## The question
+
+Models that predict how a cell responds when a gene is switched off do best when they are also given what biologists already know about genes, such as the Gene Ontology (GO), a curated record of gene functions. That is usually read as evidence that the model generalizes to genes it has never seen.
+
+But a held-out gene is unseen by the model, not by the literature. The knowledge may:
+
+- help only when a close relative of the gene is in training (**proximity**);
+- have been recorded after the experiment it is tested on (**time**);
+- come from experiments like that one (**evidence**);
+- exist mainly for well-studied genes (**attention**).
+
+Few papers let a reader check. We coded 43 that give such knowledge to a model: 39 of them (91%) did not say when it was recorded, and none restricted it by date. So we registered a study of the four threats publicly, before opening any outcome.
+
+## How the benefit is measured
+
+![The benefit of a knowledge prior: a neighbour average predicts each held-out knockdown from the training genes most similar to it in the Gene Ontology, the same is done with relabelled annotations, and the benefit is the difference in skill between the two](../../assets/images/deltaaudit/benefit.png)
+
+A neighbour average predicts each held-out knockdown from the 20 training genes most similar to it in GO. It has no fitted parameters, so a change in its score cannot come from better tuning.
+
+- Its **skill** is the correlation between the predicted and the measured change in expression, both relative to the training average. A model that knows only the average scores zero.
+- The **benefit** of GO is that skill minus the skill of the same predictor with the annotations relabelled, so that each gene carries the terms of another gene with a similar number of them.
+
+The data are four public CRISPRi Perturb-seq screens, in RPE1, K562, HepG2 and Jurkat cells, with 4,617 scored knockdowns.
+
+## Four questions, each against a control
+
+![The four questions, each compared with a matched control: proximity holds out whole clusters of related genes, time removes annotations made after the screen, evidence removes annotations from phenotypes and genetic interactions, and attention relates the benefit to how many annotations a gene has](../../assets/images/deltaaudit/questions.png)
+
+The first three questions measure the benefit again under one restriction, next to a control that removes as much knowledge. The fourth asks whether the benefit grows with the number of annotations a gene has.
+
+The plan, its ten amendments, the controls and the hashes of the analysis code were deposited in two public steps, on [8 December](https://doi.org/10.5281/zenodo.24967590) and [9 December 2026](https://doi.org/10.5281/zenodo.24993082), and the analysis stops unless every hashed file is unchanged. One of the checks between the two steps took the time question out of the registered decisions: its power was 0.22 where 0.90 was required. It is reported as an estimate only.
+
+## What it showed
+
+![Results. Of the three tested contrasts only evidence is decided, as equivalent within the margin; the Gene Ontology helps in every screen; 61% of the benefit is kept when whole clusters are held out; the time contrast lies below all 20 of its placebos](../../assets/images/deltaaudit/results.png)
+
+GO helped in every screen. Pooled over the four, its benefit was 0.256 (95% interval 0.215 to 0.295).
+
+| Question | Result | Registered decision |
+|---|---|---|
+| Proximity | 61% of the benefit kept (52% to 70%) with whole GO clusters held out | Undecided |
+| Time | Newer knowledge worth more per annotation, by about 7% of the benefit | Estimate only |
+| Evidence | Change of −0.0006, inside the margin of ±0.0128 | Equivalent |
+| Attention | Difference of −0.0003 (−0.052 to 0.053) between genes with few and with many annotations | No detectable dependence |
+
+**Evidence was the one question the rules could settle.** Dropping annotations supported only by phenotypes or genetic interactions changed the benefit by less than the registered 5% margin. So the knowledge is prior in the one respect we could test.
+
+**Proximity is the largest effect, and it stayed open.** About 39% of the benefit (30% to 48%) was lost when whole GO clusters were held out, too close to half for the rule to say more or less. Most of that loss follows from the structure of GO itself: if the responses followed GO exactly, only 65% to 71% would be kept.
+
+**Newer knowledge may simply be better knowledge.** Annotations recorded after a screen became public were worth more than as many earlier ones. Secondary checks suggest that the excess is not tied to each screen's own date, which speaks against hindsight, but the test was underpowered.
+
+**Well-studied genes were not better predicted.** Between genes, the number of annotations made no detectable difference. Within a gene it did: when a gene's annotations were cut to a single term, its benefit fell by 0.203 on average.
+
+**The restrictions change a benchmark.** With proximity, time and evidence restricted together, three predictors lost 35% to 47% of their skill, and one pair swapped order.
+
+## What a benchmark should report
+
+The paper gives a checklist for any prior used in a model of this kind:
+
+- which release of each knowledge source was used, and when it came out;
+- whether that is earlier or later than the screen used for testing;
+- which kinds of evidence were used;
+- how close each test gene is to the training genes in that knowledge;
+- whether related genes were kept apart, and against which control;
+- the score of the same model with a permuted prior;
+- how the uncertainty was computed, and whether dependent genes were clustered.
+
+## Limitations
+
+- One prior and one family of predictors. A second prior, STRING, was planned and dropped for time.
+- Four CRISPRi screens in four cell lines, three of them from cancers. In K562 only genes outside the essential library are scored, and their benefit is small.
+- Proximity was left undecided and the time question lacked power. Equivalence means a change smaller than the margin, not no change.
+- The work comes from one research group, and an AI assistant ran the analysis under the first author's direction, so the blinding rests on hashed scripts and kept logs. No independent replication is claimed.
+
+## Reproducibility
+
+The [repository](https://github.com/asifuddin01/DeltaAudit) holds the registered plan and its amendments, the analysis code, the gate logs, every result file, the [figures at full size](https://github.com/asifuddin01/DeltaAudit/tree/v1.3.0/paper/figures/out) and the source of the manuscript. The release behind the paper, v1.3.0, is archived on Zenodo with a permanent DOI, [10.5281/zenodo.25427377](https://doi.org/10.5281/zenodo.25427377).
+
+Before submission, the results were recomputed from a fresh clone. The primary result file came out byte-identical, and all 96 result files matched.
+
+## Background
+
+The study grew out of [DeltaAudit](/projects/deltaaudit), my audit of what the usual score hides when a model predicts unseen knockdowns. That audit used a GO release newer than both of its screens. This paper asks whether that matters.
