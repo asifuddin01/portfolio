@@ -3,7 +3,7 @@ section: other
 order: 11
 system: false
 title: "Prepora — exam prep for the GRE, IELTS and AI/ML interviews that marks practice only against verified answers"
-teaser: "A self-study site for the GRE, IELTS and AI/ML engineering interviews, live since 1 December 2026, with accounts by invitation. One rule shapes it: practice is marked only against an answer that has passed two independent checks, each written to a ledger. 676 verified GRE questions and 137 IELTS, more than 1,700 automated tests, and $0 a month to host."
+teaser: "A self-study site for the GRE, IELTS and AI/ML engineering interviews, live since 1 December 2026, with accounts by invitation. One rule shapes it: practice is marked only against an answer that has passed two independent checks, each written to a ledger. 952 verified GRE questions and 137 IELTS, more than 1,700 automated tests, and $0 a month to host."
 summary: "Prepora is a self-study site for the GRE, IELTS and AI/ML engineering interviews, live at prepora.asifuddin.com since 1 December 2026, with accounts by invitation. Its one rule: practice is marked only against an answer that has passed two independent checks agreeing on the item's current version, each recorded in a ledger. A check is code that computes the answer, a blind solve by a separate agent, a verbatim quote from the passage, the publisher's own key, or my spot-check of a sample. When checks disagree a fresh one runs, and if they still disagree the item is held back and reported; editing an item resets it, and unverified items are never marked. Around that rule sit a syllabus for each exam with concept notes, worked examples and cheat sheets; practice marked at once with a worked explanation; timed mock tests; a mistakes notebook that comes back as re-tests; a 1,000-word GRE vocabulary and an IELTS list on spaced review with Bengali glosses; whole IELTS reading and listening tests; writing and speaking studios; and Python exercises that run in the browser through Pyodide, in an isolated frame on its own origin. It is a Django 6.1 and PostgreSQL 18 application with TypeScript for the interactive parts, behind HTTPS with HSTS, a strict Content Security Policy and login lockout, with e-mails and addresses stored only as keyed hashes and two database roles. Every page type is checked against WCAG 2.2 AA in both themes, more than 1,700 automated tests cover it, and it is hosted for $0 a month on Render, Neon and Cloudflare. I was the product owner: the goals, the specification, every product and licensing decision, and the content review. Claude Code wrote the code and the first drafts of the content within those rules."
 cvSummary: "Self-study site for the GRE, IELTS and AI/ML interviews, live at prepora.asifuddin.com (Python 3.14, Django 6.1, PostgreSQL 18, TypeScript, Pyodide; Render, Neon and Cloudflare at $0 a month). Practice is marked only against answers with two independent checks recorded in a ledger: computed by code, solved blind by a separate agent, quoted from the passage, the publisher's key, or a spot-check; 952 verified GRE and 137 IELTS questions. Login lockout, keyed-hash identifiers, two database roles, Python run in the browser on an isolated origin; WCAG 2.2 AA checked with axe-core; 1,700+ tests. Product owner: specification and every product and licensing decision, with the code written by Claude Code."
 link: "https://prepora.asifuddin.com"
@@ -69,22 +69,22 @@ sections:
   - heading: By the numbers
     style: stats
     text: |-
-      - **676** verified GRE questions
+      - **952** verified GRE questions
       - **137** verified IELTS questions
-      - **202** lessons written, of 820 planned
+      - **277** lessons written, of 820 planned
       - **1,000** words in the GRE list
       - **76,980** entries in the open-source lexicon
       - **250** catalogued resources
       - **1,700+** automated tests
       - **$0** a month to host
 
-      Counts from the database and the test runs on 1 December 2026.
+      Counts from the project's repository on 24 December 2026, and from its last full test run on 14 December.
   - heading: How it runs
     style: prose
     text: |-
       The app is a Django monolith with small TypeScript islands for the interactive parts: the calculator, the timers, the code editor and recording. Python exercises run in the learner's browser through Pyodide, inside a cross-origin isolated frame on its own origin, so no code ever runs on the server and a runaway loop can be interrupted.
 
-      Everything runs on free tiers in Singapore. The hosted database holds only the committed content and the online accounts' progress, 96 MB of its free 500 MB, and a budget check warns at 50% and 80%.
+      Everything runs on free tiers in Singapore. The hosted database holds only the committed content and the online accounts' progress, 96 MB of its free 500 MB at launch, and a budget check warns at 50% and 80%.
     pictures:
       - src: "/uploads/prepora/architecture.svg"
         srcDark: "/uploads/prepora/architecture-dark.svg"
@@ -111,7 +111,7 @@ sections:
   - heading: How it was built
     style: steps
     text: |-
-      I ran Prepora like a product team of one. A written specification set the scope, and an implementation plan broke it into 222 tasks, done strictly one at a time; 162 are finished. Claude Code, Anthropic's AI coding agent, wrote the code and the first drafts of the content inside those rules. I set the goals, made every product, licensing and hosting decision, and reviewed samples of the content myself.
+      I ran Prepora like a product team of one. A written specification set the scope, and an implementation plan broke it into 260 tasks, done one at a time with at most one more in parallel; 183 are finished. Claude Code, Anthropic's AI coding agent, wrote the code and the first drafts of the content inside those rules. I set the goals, made every product, licensing and hosting decision, and reviewed samples of the content myself.
 
       The project's rules forbid claiming anything untested: a feature counts only when a test shows it, and an unverified answer is never called correct. Every task went the same way:
 
