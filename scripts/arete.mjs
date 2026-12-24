@@ -309,7 +309,7 @@ export function mediaFile(name) {
 const TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg', webp: 'image/webp', png: 'image/png', svg: 'image/svg+xml', gif: 'image/gif' };
 
 /**
- * The program as the page gets it. In program.json a movement names the
+ * The program as the page gets it. In program.json a movement or a drill names the
  * library entries it is shown with, `"use": ["rd:db-bench-press", "wger:75"]`
  * (ids from `find`); here each becomes the movement's media: the video of the
  * first wger entry that has one, and the drawings of the first other entry
@@ -318,8 +318,7 @@ const TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg', webp: 'image/webp', png: 'i
 const wgerCredit = (c) => c.replace(/, (?=[^,]*$)/, ', wger.de, '); // 'author, licence'
 async function resolve(program) {
   const lib = new Map((await readJson(path.join(ROOT, 'index.json'))).map((x) => [x.id, x]));
-  const moves = {};
-  for (const [key, { use = [], ...move }] of Object.entries(program.moves)) {
+  const dressed = ([key, { use = [], ...move }]) => {
     const media = {};
     const credit = [];
     for (const id of use) {
@@ -337,14 +336,15 @@ async function resolve(program) {
         credit.push(`${x.moving ? 'Animation' : pictures.length > 1 ? 'Drawings' : 'Picture'}: ${by}`);
       } else throw new Error(`${key}: ${id} adds nothing (already has its ${video ? 'video' : 'drawings'}, or the entry has no media)`);
     }
-    moves[key] = use.length ? { ...move, media: { ...media, credit: credit.join(' · ') } } : move;
-  }
-  return { ...program, moves };
+    return [key, use.length ? { ...move, media: { ...media, credit: credit.join(' · ') } } : move];
+  };
+  const all = (of) => Object.fromEntries(Object.entries(of ?? {}).map(dressed));
+  return { ...program, moves: all(program.moves), drills: all(program.drills) };
 }
 
 /** Every media name the program uses. */
 const mediaOf = (program) =>
-  [...new Set(Object.values(program.moves).flatMap(({ media: m }) => (m ? [m.video, m.poster, ...(m.frames ?? [])].filter(Boolean) : [])))];
+  [...new Set([...Object.values(program.moves), ...Object.values(program.drills)].flatMap(({ media: m }) => (m ? [m.video, m.poster, ...(m.frames ?? [])].filter(Boolean) : [])))];
 
 /* --------------------------------------------------------------- push ---- */
 

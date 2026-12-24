@@ -66,13 +66,14 @@ const VIEWS = [
       <div class="pl-libhead">
         <h2 id="pl-lib-h" class="pl-h2">How to perform every exercise</h2>
         <p class="pl-note">
-          The exercises you train come first, and the alternatives after them. Open one for the
-          muscles it works, how to set up, the grips and what each changes, the rep part by part,
-          what you should feel and what to do instead.
+          The exercises you train come first, and the ones to choose from after them. Pick a muscle,
+          a kind of equipment, or both. Open one for the muscles it works, how to set up, the grips
+          and what each changes, the rep part by part, what you should feel and what to do instead.
         </p>
         <div class="pl-chips" id="pl-lib-filter" role="group" aria-label="Filter by muscle"></div>
         <p class="pl-search">
           <input type="search" id="pl-lib-q" aria-label="Search the exercises" placeholder="Search: row, cable, glutes…" autocomplete="off" />
+          <select id="pl-lib-tool" aria-label="Equipment" hidden></select>
           <span class="pl-note" id="pl-lib-n" role="status"></span>
         </p>
       </div>
@@ -125,8 +126,9 @@ const VIEWS = [
       <p class="pl-note">
         Add exercise below, on every card, and Add an exercise, under the last, open the whole
         library: choose where it goes, first, last or after any other, then tap Add. Delete takes an
-        exercise out, Do this instead swaps it, and Edit day moves exercises and changes their sets,
-        reps and names. Each change asks how long it is for: the rest of the six weeks, or this week
+        exercise out. Alternatives lists everything that trains the same muscle, the closest first,
+        with buttons for machines, cables, dumbbells and the rest, and Do this instead swaps one in.
+        Edit day moves exercises and changes their sets, reps and names. Each change asks how long it is for: the rest of the six weeks, or this week
         only, after which the day is as it was. An exercise with sets logged stays until you clear
         them.
       </p>
@@ -387,7 +389,7 @@ const VIEWS = [
   .pl-fold { grid-column: 2; min-width: 0; }
   .pl .pl-fold > summary { margin-top: 0.3rem; color: var(--ink); }
   .pl-fold > summary small { margin-left: 0.7rem; font-family: var(--font-body); font-size: var(--t-sm); color: var(--ink-soft); }
-  .pl ul.pl-altcs { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 0.5rem; }
+  .pl .pl-altcs { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 0.5rem; }
   .pl-altc { display: grid; align-content: space-between; gap: 0.5rem; padding: 0.5rem; border: var(--rule) solid var(--pl-line); border-radius: 10px; }
   .pl-altc .pl-btn { justify-self: start; }
   .pl-altc-open { display: grid; grid-template-columns: 5.6rem minmax(0, 1fr); gap: 0.7rem; align-items: center; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -395,6 +397,22 @@ const VIEWS = [
   .pl-altc-open b { display: block; font-family: var(--font-display); font-weight: 500; font-size: var(--t-base); line-height: 1.25; }
   .pl-altc-open:hover b { text-decoration: underline; text-decoration-thickness: 0.5px; text-underline-offset: 0.18em; }
   .pl-altc-open small { display: block; margin-top: 0.1rem; font-size: var(--t-xs); line-height: 1.4; color: var(--ink-soft); }
+  .pl-fold > .pl-chips, .pl-dlg-text section > .pl-chips { margin-top: 0.7rem; }
+  .pl-fold .pl-chips button, .pl-dlg-text .pl-chips button { min-height: 2.2rem; }
+  /* What a day opens and closes with: one folding card, its drills laid out as the alternatives are. */
+  .pl-routine { margin-top: 1.2rem; padding: 0.85rem 1.1rem; background: var(--pl-card); border: var(--rule) solid var(--pl-line); border-radius: 10px; }
+  .pl .pl-routine > summary { margin: 0; padding: 0.15rem 0; }
+  .pl-routine > summary h3 { display: inline; font-family: var(--font-display); font-weight: 500; font-size: var(--t-md); color: var(--ink); }
+  .pl-routine > summary small { margin-left: 0.7rem; font-family: var(--font-body); font-size: var(--t-sm); }
+  .pl-routine > .pl-note { margin-top: 0.5rem; max-width: 110ch; }
+  .pl .pl-routine > .pl-altcs { grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); }
+  .pl-drill { grid-template-columns: 5.6rem minmax(0, 1fr); align-content: start; align-items: start; gap: 0.7rem; }
+  .pl-drill > .pl-plate { width: 5.6rem; height: 4.2rem; border-radius: 6px; }
+  .pl-drill > div:last-child { grid-column: 2; }
+  .pl-drill b { display: block; font-family: var(--font-display); font-weight: 500; font-size: var(--t-base); line-height: 1.25; }
+  .pl-drill .pl-tech { display: block; margin: 0.1rem 0 0.2rem; font-family: var(--font-mono); font-size: var(--t-xs); }
+  .pl-drill small { display: block; font-size: var(--t-xs); line-height: 1.45; color: var(--ink-soft); }
+  .pl-drill .pl-btn { margin-top: 0.5rem; }
   .pl-link { border: 0; background: none; padding: 0; font: inherit; font-size: var(--t-sm); color: var(--fundus); cursor: pointer; text-decoration: underline; text-decoration-thickness: 0.5px; text-underline-offset: 0.18em; }
   @media (max-width: 40rem) {
     .pl-card { grid-template-columns: 4.6rem minmax(0, 1fr); padding: 0.85rem; gap: 0.35rem 0.8rem; }
@@ -530,7 +548,8 @@ const VIEWS = [
   /* ---- Exercises ---- */
   .pl-libhead { display: grid; gap: 0.6rem; margin-bottom: 1.2rem; }
   .pl-search { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; margin: 0.2rem 0 0; }
-  .pl .pl-search input { flex: 0 1 24rem; min-width: 0; height: 2.6rem; font-size: 16px; } /* smaller, and a phone zooms in on it */
+  .pl .pl-search :is(input, select) { flex: 0 1 24rem; min-width: 0; height: 2.6rem; font-size: 16px; } /* smaller, and a phone zooms in on it */
+  .pl .pl-search select { flex: 0 1 auto; width: auto; max-width: 100%; }
   .pl-libhead .pl-note { max-width: 70ch; }
   .pl-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
   .pl-chips button { font-family: var(--font-mono); font-size: var(--t-xs); padding: 0.35rem 0.7rem; border-radius: 999px; border: var(--rule) solid var(--pl-line); background: transparent; color: var(--ink); cursor: pointer; }
@@ -695,8 +714,10 @@ const VIEWS = [
     background: var(--ink); color: var(--paper); box-shadow: 0 10px 30px rgb(0 0 0 / 0.3); width: max-content; max-width: calc(100vw - 1rem);
   }
   .pl-timer-fill { position: absolute; inset: auto 0 0 0; height: 3px; background: var(--fundus); transform-origin: left; }
-  .pl-timer-text { margin: 0 0.4rem 0 0; font-family: var(--font-mono); font-size: var(--t-xs); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
-  .pl-timer-text b { font-size: var(--t-lg); font-weight: 500; letter-spacing: 0; margin-left: 0.3rem; font-variant-numeric: tabular-nums; }
+  .pl-timer-text { display: flex; align-items: baseline; min-width: 0; margin: 0 0.4rem 0 0; font-family: var(--font-mono); font-size: var(--t-xs); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+  .pl-timer-text span { overflow: hidden; text-overflow: ellipsis; } /* a stretch's name gives way to the time and the buttons */
+  .pl-timer-text b { font-size: var(--t-lg); font-weight: 500; letter-spacing: 0; margin-left: 0.7rem; font-variant-numeric: tabular-nums; }
+  .pl-timer .pl-btn { flex: none; }
   .pl-timer .pl-btn-quiet { color: var(--paper); border-color: color-mix(in srgb, var(--paper) 30%, transparent); }
   .pl-timer .pl-btn-quiet:hover { background: color-mix(in srgb, var(--paper) 12%, transparent); }
   .pl-timer .pl-btn:not(.pl-btn-quiet) { background: var(--paper); color: var(--ink); border-color: var(--paper); }

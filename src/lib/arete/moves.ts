@@ -41,6 +41,12 @@ export const GROUPS: readonly { key: string; name: string; muscles: readonly Mus
   { key: 'abs', name: 'Abs', muscles: ['abs', 'obliques'] },
 ];
 
+/** What a movement is done with, for the buttons that narrow a list of them. */
+export const TOOLS = [
+  ['machine', 'Machine'], ['cable', 'Cable'], ['smith', 'Smith machine'], ['dumbbell', 'Dumbbell'], ['barbell', 'Barbell'], ['plate', 'Plate'], ['body', 'Bodyweight'],
+] as const;
+export type Tool = (typeof TOOLS)[number][0];
+
 /** The demonstration: a pattern in figure.ts and what varies it. */
 export interface Demo {
   p: string;
@@ -66,6 +72,8 @@ export type Shared = Pick<Exercise, 'name' | 'k' | 'base' | 'hint' | 'each' | 'r
 
 export interface Move extends Shared {
   gear: string;
+  /** What `gear` comes down to. An older program does not say. */
+  tool?: Tool;
   p: readonly Muscle[];
   s?: readonly Muscle[];
   /** Isolation: 3 seconds down, a 1-second pause in the stretch. */
@@ -102,9 +110,47 @@ export interface Move extends Shared {
  */
 export const MOVES: Record<string, Move> = {};
 
-/** The movements that can stand in for this one. */
+/** The movements its guide names to stand in for this one. */
 export const altsOf = (mv: string): string[] =>
   (MOVES[mv]?.alt ?? []).flatMap((a) => (MOVES[a] ? a : (Object.keys(MOVES).find((k) => MOVES[k].name.toLowerCase() === a.toLowerCase()) ?? [])));
+
+/** Worked out once for a movement, and again when another program brings its own. */
+const once = <T>(work: (m: Move, mv: string) => T) => {
+  const kept = new WeakMap<Move, T>();
+  return (mv: string): T => {
+    const m = MOVES[mv];
+    if (!kept.has(m)) kept.set(m, work(m, mv));
+    return kept.get(m)!;
+  };
+};
+/** The words of a name that say what is done and not with what: "press", "row", "fly". */
+const wordsOf = once((m) => new Set(m.name.toLowerCase().match(/[a-z]{3,}/g)?.filter((w) => !/^(barbell|dumbbell|cable|machine|smith|bar|bodyweight|weighted|plate|loaded|arm|leg|grip|the|for|and|with|seated|standing|lying|kneeling)$/.test(w))));
+/** How much two lists have in common, 0 to 1. */
+const alike = <T>(a: readonly T[], b: readonly T[]): number => {
+  const both = a.filter((x) => b.includes(x)).length;
+  return both / (a.length + b.length - both || 1);
+};
+
+/**
+ * Everything that can stand in for a movement, the closest first: what its
+ * guide names, then the rest that train its main muscle, and lifts of the same
+ * kind, several joints or one, whose own main muscle is among its others.
+ * Closest is the same main muscle first of all, then the same muscles, the
+ * same kind, and a name in common.
+ */
+export const swapsFor = once((m, mv): string[] => {
+  const main = (x: Move) => (x.p.length ? x.p : (x.s ?? [])); // a hold of the deep core has only helpers
+  const all = (x: Move) => [...x.p, ...(x.s ?? [])];
+  const score = (k: string): number => {
+    const x = MOVES[k];
+    const kind = !x.iso === !m.iso;
+    if (!main(x).includes(main(m)[0]) && !(kind && main(m).includes(main(x)[0]))) return 0;
+    return (main(x)[0] === main(m)[0] ? 2.5 : 0) + 3 * alike(main(m), main(x)) + (kind ? 1.5 : 0) + alike(all(m), all(x)) + [...wordsOf(mv)].filter((w) => wordsOf(k).has(w)).length;
+  };
+  const named = altsOf(mv);
+  const rest = Object.keys(MOVES).filter((k) => k !== mv && !named.includes(k)).map((k) => [k, score(k)] as const).filter(([, n]) => n);
+  return [...named, ...rest.sort((a, b) => b[1] - a[1] || MOVES[a[0]].name.localeCompare(MOVES[b[0]].name)).map(([k]) => k)];
+});
 
 /** The muscle group keys a movement's sets count toward, each once. */
 export function groupsOf(mv: string): string[] {

@@ -14,10 +14,10 @@
  * library had none that fit, beside a map of the muscles it works.
  */
 import {
-  DAYS, KINDS, LIFTS, PHASES, WEEKS, MAX_CYCLE, EX, CYCLES, cycleOf, phaseOf, programDay, dayList, idFor, sessionKey, blockStart, versionOf,
+  DAYS, DRILLS, KINDS, LIFTS, PHASES, WEEKS, MAX_CYCLE, EX, CYCLES, cycleOf, phaseOf, programDay, dayList, idFor, sessionKey, blockStart, versionOf,
   loadProgram, applyEdits, exercise, grouped, numbered, insertAfter, changeDay, type Exercise, type Kind, type Lifts, type Program,
 } from '../lib/arete/program.ts';
-import { MOVES, GROUPS, MUSCLE_NAMES, altsOf, restOf, restText, tempoOf, groupsOf, type Muscle } from '../lib/arete/moves.ts';
+import { MOVES, GROUPS, TOOLS, MUSCLE_NAMES, altsOf, swapsFor, restOf, restText, tempoOf, groupsOf, type Muscle } from '../lib/arete/moves.ts';
 import { Player, timing, phase, muscleMap, type Timing } from '../lib/arete/figure.ts';
 import {
   targetFor, tgtText, lastLog, cell, fmt, rng, unitOf, got, history, metricOf, volume, plannedVolume,
@@ -533,6 +533,8 @@ function renderSession(): void {
   const sx = sessOf(c, w, d);
   const list = dayList(w, d, c);
   const flag = recoveryFlag(k, c, w, d);
+  const { warm, cool, cardio } = DAYS[d - 1];
+  const besides = (warm?.min ?? 0) + (cool?.min ?? 0) - (cool?.inside ?? 0);
 
   const head = h(
     'div',
@@ -545,7 +547,7 @@ function renderSession(): void {
       h('h2', { class: 'pl-h2' }, DAYS[d - 1].name),
       h('p', { class: 'pl-note' }, [
         `Version ${info.v}`, info.focus, list.length ? setsByGroup(list) : 'No exercises: add one below',
-        `about ${dayMinutes(list, w)} min${DAYS[d - 1].cardio ? `, then ${DAYS[d - 1].cardio} of cardio` : ''}`,
+        `about ${dayMinutes(list, w) + besides} min${besides ? ' with the warm-up and stretches' : ''}${cardio ? `, then ${cardio} min of cardio` : ''}`,
       ].filter(Boolean).join(' · ')),
     ),
     h(
@@ -600,12 +602,57 @@ function renderSession(): void {
   const end = h('div', { class: 'pl-end' });
   detachFigures(root);
   root.replaceChildren(
-    head, notes, flagBox ?? '', h('ol', { class: 'pl-cards', style: 'margin-top:1.2rem' }, ...items),
-    h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-more', onclick: () => openAdd() }, '+ Add an exercise'), end,
+    head, notes, flagBox ?? '', warmBlock(list, sx) ?? '', h('ol', { class: 'pl-cards', style: 'margin-top:1.2rem' }, ...items),
+    h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-more', onclick: () => openAdd() }, '+ Add an exercise'), coolBlock(sx) ?? '', end,
   );
   renderEnd(end);
   attachFigures(root);
 }
+
+/* ---- warm-up and stretches ---- */
+
+/** The blocks opened or folded by hand: they stay so while the page is open, however often the session is drawn again. */
+const unfolded = new Map<string, boolean>();
+
+/** What a day opens or closes with: its drills in order, how much of each and how, and a button for the timer on those that run by the clock. */
+function routine(part: 'warm' | 'cool', name: string, open: boolean, before: Kid, after?: Kid): HTMLElement | null {
+  const r = DAYS[ui.d - 1][part];
+  const steps = r?.steps.filter((y) => DRILLS[y.d]) ?? [];
+  if (!steps.length) return null;
+  const key = `${sessionKey(ui.c, ui.w, ui.d)} ${part}`;
+  const el: HTMLDetailsElement = h(
+    'details',
+    { class: 'pl-routine', open: unfolded.get(key) ?? open },
+    h('summary', { onclick: () => unfolded.set(key, !el.open) }, h('h3', {}, name), h('small', {}, `${r!.min} min · ${steps.length} ${part === 'warm' ? 'drills' : 'stretches'}`)),
+    before ? h('p', { class: 'pl-note' }, before) : '',
+    r!.note ? h('p', { class: 'pl-note' }, r!.note) : '',
+    h('ol', { class: 'pl-altcs' }, ...steps.map((y) => {
+      const { name, aim, how, media } = DRILLS[y.d];
+      const min = (y.sec ?? 0) / 60;
+      return h(
+        'li',
+        { class: 'pl-altc pl-drill' },
+        media?.frames ? plateOf(media.frames) : '',
+        h(
+          'div',
+          {},
+          h('b', {}, name),
+          h('span', { class: 'pl-tech' }, y.dose),
+          h('small', {}, `${aim} ${how}`),
+          y.sec ? h('button', { type: 'button', class: 'pl-btn pl-btn-quiet', 'aria-label': `Start the timer: ${name}`, onclick: () => startRest(y.sec!, name, true) }, `Start ${min >= 1 ? `${min} min` : `${y.sec} s`}`) : '',
+        ),
+      );
+    })),
+    after ? h('p', { class: 'pl-note' }, after) : '',
+  );
+  return el;
+}
+/** Before the first exercise, open until a set is logged. */
+const warmBlock = (list: readonly Exercise[], sx: Session): HTMLElement | null =>
+  routine('warm', 'Warm-up', !Object.values(sx.x ?? {}).some(logged), null, list[0]?.w ? `Then the ${list[0].w.replace(/^\D*[\d–-]+ /, '')} sets of the first exercise: ${list[0].name}.` : null);
+/** After the last one, open until the day is marked complete. */
+const coolBlock = (sx: Session): HTMLElement | null =>
+  routine('cool', 'Stretches', !sx.f, 'After your last set, or after the walk. Pull until it is strong, never until it hurts, and breathe out slowly. Out of time? Do them at home tonight, and never skip a set for them.');
 
 /** On the session that is up next: a word when the last weigh-in is days old, as the goals under Progress live on them. */
 function weighIn(): HTMLElement | null {
@@ -991,10 +1038,53 @@ function card(x: Exercise, into?: string): HTMLElement {
 /** What the program itself has in an exercise's place: nothing, for one the owner added. */
 const ownOf = (x: Exercise): Exercise | undefined => programDay(ui.w, ui.d, ui.c).find((y) => y.id === (x.of ?? x.id));
 
-/** What can take an exercise's place: its alternatives, and before them the program's own where another stands in for it. */
+/** What can take an exercise's place, the closest first, and before them the program's own where another stands in for it. */
 function standIns(x: Exercise): string[] {
   const today = dayList(ui.w, ui.d, ui.c).map((y) => y.mv);
-  return [...new Set([ownOf(x)?.mv ?? '', ...altsOf(x.mv)])].filter((mv) => MOVES[mv] && !today.includes(mv));
+  return [...new Set([ownOf(x)?.mv ?? '', ...swapsFor(x.mv)])].filter((mv) => MOVES[mv] && !today.includes(mv));
+}
+
+/** Movements by what they are done with, each kind under its name; all under '' in a program that does not say. */
+const byTool = (mvs: readonly string[]): (readonly [name: string, mvs: string[]])[] =>
+  [...TOOLS, [undefined, ''] as const].map(([t, name]) => [name, mvs.filter((mv) => MOVES[mv].tool === t)] as const).filter(([, some]) => some.length);
+/** The choices of an equipment menu; none in a program that does not say. */
+const toolOptions = (): HTMLElement[] => {
+  const kinds = TOOLS.filter(([t]) => Object.values(MOVES).some((m) => m.tool === t));
+  return kinds.length ? [h('option', { value: '' }, 'Any equipment'), ...kinds.map(([t, name]) => h('option', { value: t }, name))] : [];
+};
+
+/** How many alternatives show before "Show all". */
+const FEW = 6;
+/** A long list of alternatives, the closest first: a few of them and a button for the rest, under buttons for what each is done with. */
+function swapList(mvs: string[], item: (mv: string) => HTMLElement): Kid[] {
+  const ul = h('ul', { class: 'pl-altcs' });
+  const show = (some: string[], all: boolean) => {
+    detachFigures(ul);
+    ul.replaceChildren(...(all ? some : some.slice(0, FEW)).map(item));
+    attachFigures(ul);
+    more.hidden = all || some.length <= FEW;
+  };
+  const more = h('button', {
+    type: 'button', class: 'pl-btn pl-btn-quiet pl-more',
+    onclick: () => {
+      show(mvs, true);
+      $<HTMLElement>('button', ul.children[FEW])?.focus({ preventScroll: true });
+    },
+  }, `Show all ${mvs.length}`);
+  const kinds = byTool(mvs);
+  const chip = (name: string, some: string[]) => {
+    const b: HTMLElement = h('button', {
+      type: 'button', 'aria-pressed': String(some === mvs),
+      onclick: () => {
+        for (const x of $$('button', chips)) x.setAttribute('aria-pressed', String(x === b));
+        show(some, some !== mvs);
+      },
+    }, `${name} ${some.length}`);
+    return b;
+  };
+  const chips = h('div', { class: 'pl-chips', role: 'group', 'aria-label': 'Choose by equipment' }, chip('All', mvs), ...kinds.map(([name, some]) => chip(name, some)));
+  show(mvs, false);
+  return [kinds.length > 1 && mvs.length > FEW ? chips : '', ul, more];
 }
 
 /** An alternative: how it is done, its name and what it takes, and a button of your choice. */
@@ -1015,21 +1105,18 @@ const altCard = (mv: string, from?: Exercise, action?: HTMLElement): HTMLElement
 function altFold(x: Exercise): HTMLElement | null {
   const keys = standIns(x);
   if (!keys.length) return null;
-  const list = h('ul', { class: 'pl-altcs' });
   const fold: HTMLDetailsElement = h(
     'details',
     {
       class: 'pl-fold',
       ontoggle: () => {
-        if (!fold.open || list.childElementCount) return;
+        if (!fold.open || fold.childElementCount > 1) return;
         const button = (mv: string) =>
           h('button', { type: 'button', class: 'pl-btn pl-btn-quiet', onclick: (e: Event) => takePlace(x, mv, e.currentTarget as HTMLElement) }, mv === ownOf(x)?.mv ? 'Put back' : 'Do this instead');
-        list.append(...keys.map((mv) => altCard(mv, x, button(mv))));
-        attachFigures(list);
+        for (const kid of swapList(keys, (mv) => altCard(mv, x, button(mv)))) if (kid) fold.append(kid as Node);
       },
     },
-    h('summary', {}, 'Alternatives', h('small', {}, keys.map((mv) => MOVES[mv].name).join(' · '))),
-    list,
+    h('summary', {}, 'Alternatives', h('small', {}, [...keys.slice(0, 3).map((mv) => MOVES[mv].name), keys.length > 3 && `${keys.length - 3} more`].filter(Boolean).join(' · '))),
   );
   return fold;
 }
@@ -1224,8 +1311,10 @@ function openAdd(after?: string): void {
   const sift = () => {
     const words = q.value.trim();
     for (const b of $$<HTMLElement>('button', chips)) b.setAttribute('aria-pressed', String(!words && b.dataset.g === group));
-    count.textContent = narrowed(ul, words ? '' : group, words);
+    count.textContent = narrowed(ul, words ? '' : group, words, tool.value);
   };
+  const tool = h('select', { 'aria-label': 'Equipment', onchange: () => sift() }, ...toolOptions());
+  tool.hidden = !tool.length;
   const q = h('input', { type: 'search', 'aria-label': 'Search the exercises', placeholder: 'Search: row, cable, glutes…', autocomplete: 'off', oninput: () => sift() });
   const chips = h(
     'div',
@@ -1245,7 +1334,7 @@ function openAdd(after?: string): void {
       h('button', { type: 'button', class: 'pl-x', 'aria-label': 'Close', onclick: () => dlg.close() }, '×'),
       h('h2', { class: 'pl-h2', id: 'pl-add-h' }, `Add to day ${d}`),
       h('label', { class: 'pl-field' }, h('span', {}, 'Where'), place),
-      h('p', { class: 'pl-search' }, q, count),
+      h('p', { class: 'pl-search' }, q, tool, count),
       chips,
       ul,
     ),
@@ -1273,15 +1362,16 @@ function editDay(on: boolean): void {
 /**
  * A movement as an exercise: as the program has it in the cycle nearest this
  * one, as a last cycle's heavy doubles are not what a first one asks for. Else
- * three sets of 8–12, or of 30–45 seconds.
+ * three sets of 8–12, of 30–45 seconds or of 30–40 steps.
  */
 function template(mv: string): Exercise {
   const near = round().sort((a, b) => Math.abs(a - ui.c) - Math.abs(b - ui.c));
-  const [lo, hi] = KINDS[MOVES[mv].k ?? 'mc'].sec ? [30, 45] : [8, 12];
+  const k = MOVES[mv].k ?? 'mc';
+  const [lo, hi] = KINDS[k].sec ? [30, 45] : k === 'st' ? [30, 40] : [8, 12];
   return near.flatMap(trains).find((x) => x.mv === mv) ?? exercise({ id: '', n: '', s: 3, lo, hi, t: '', mv });
 }
-/** Weight and reps, bodyweight reps, or seconds: a swap keeps the rep range only within one. */
-const counted = (k: Kind): string => (KINDS[k].sec ? 'sec' : KINDS[k].bw ? 'bw' : 'kg');
+/** Weight and reps, bodyweight reps, seconds or steps: a swap keeps the rep range only within one. */
+const counted = (k: Kind): string => (KINDS[k].sec ? 'sec' : KINDS[k].bw ? 'bw' : k === 'st' ? 'steps' : 'kg');
 
 function swapIn(list: Exercise[], i: number, mv: string): void {
   const old = list[i];
@@ -1303,7 +1393,6 @@ function editor(): HTMLElement {
   const list = draft!;
   const { c, w, d } = ui;
   const groups = grouped(list);
-  const muscles = (mv: string) => (MOVES[mv].p.length ? MOVES[mv].p : (MOVES[mv].s ?? []));
   const options = (mvs: string[]) => mvs.map((mv) => h('option', { value: mv }, MOVES[mv].name));
   const int = (e: Event) => {
     const n = parseInt((e.target as HTMLInputElement).value, 10);
@@ -1321,7 +1410,7 @@ function editor(): HTMLElement {
       else if (KINDS[x.k].bw) x[end] = null;
     };
     const alts = altsOf(x.mv);
-    const same = Object.keys(MOVES).filter((k) => k !== x.mv && !alts.includes(k) && muscles(k).some((q) => muscles(x.mv).includes(q))).sort(byGroup);
+    const others = byTool(swapsFor(x.mv).filter((mv) => !alts.includes(mv)));
     // A superset moves together.
     const at = groups.findIndex((g) => g.includes(x));
     const mover = (by: 1 | -1, arrow: string, word: string) =>
@@ -1368,8 +1457,8 @@ function editor(): HTMLElement {
               },
             },
             h('option', { value: '' }, 'Swap for…'),
-            alts.length ? h('optgroup', { label: 'Its alternatives' }, ...options(alts)) : '',
-            same.length ? h('optgroup', { label: 'Same muscles' }, ...options(same)) : '',
+            alts.length ? h('optgroup', { label: 'The closest' }, ...options(alts)) : '',
+            ...others.map(([name, mvs]) => h('optgroup', { label: name || 'Same muscles' }, ...options(mvs))),
           ),
           h('button', { type: 'button', class: 'pl-link', 'aria-label': `Add an exercise below ${x.name}`, onclick: () => openAdd(groups[at].at(-1)!.id) }, 'Add exercise below'),
           h('button', { type: 'button', class: 'pl-link pl-del', 'aria-label': `Remove ${x.name}`, onclick: () => redraft(list.filter((y) => y !== x)) }, 'Remove'),
@@ -1428,16 +1517,20 @@ function toast(msg: string): void {
 
 /* ---------------------------------------------------- rest timer ---- */
 
-const rest = { end: 0, total: 0, label: '', fired: false, sound: false };
+/** Counts down a rest, or a drill of the warm-up and the stretches, which ends when it is done and has no next set to be late for. */
+const rest = { end: 0, total: 0, label: '', drill: false, fired: false, sound: false };
 let restTick = 0;
 let lock: { release(): Promise<void> } | null = null;
 const baseTitle = document.title;
 
-function startRest(sec: number, label: string): void {
-  Object.assign(rest, { end: Date.now() + sec * 1000, total: sec, label, fired: false });
+function startRest(sec: number, label: string, drill = false): void {
+  Object.assign(rest, { end: Date.now() + sec * 1000, total: sec, label, drill, fired: false });
   persistRest();
   const box = $<HTMLElement>('#pl-timer');
-  if (box) box.hidden = false;
+  if (box) {
+    box.hidden = false;
+    box.removeAttribute('data-over');
+  }
   void (navigator as Navigator & { wakeLock?: { request(t: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock
     ?.request('screen')
     .then((l) => (lock = l))
@@ -1475,9 +1568,9 @@ function tickRest(): void {
   const fill = $<HTMLElement>('#pl-timer-fill');
   if (left > 0) {
     if (time) time.textContent = mmss(left);
-    if (lbl) lbl.textContent = 'Rest';
+    if (lbl) lbl.textContent = rest.drill ? rest.label : 'Rest';
     if (fill) fill.style.transform = `scaleX(${Math.max(0, left / rest.total)})`;
-    document.title = `${mmss(left)} rest · Arete`;
+    document.title = `${mmss(left)} ${rest.drill ? rest.label.toLowerCase() : 'rest'} · Arete`;
   } else {
     if (!rest.fired) {
       rest.fired = true;
@@ -1486,11 +1579,11 @@ function tickRest(): void {
       if (rest.sound) beep();
     }
     box?.setAttribute('data-over', '');
-    if (time) time.textContent = mmss(left);
-    if (lbl) lbl.textContent = 'Go · over by';
+    if (time) time.textContent = rest.drill ? 'done' : mmss(left);
+    if (lbl) lbl.textContent = rest.drill ? rest.label : 'Go · over by';
     if (fill) fill.style.transform = 'scaleX(0)';
-    document.title = 'Next set · Arete';
-    if (left < -90) return stopRest();
+    document.title = `${rest.drill ? 'Done' : 'Next set'} · Arete`;
+    if (left < (rest.drill ? -8 : -90)) return stopRest();
   }
   restTick = window.setTimeout(tickRest, 250);
 }
@@ -2042,22 +2135,7 @@ function demoFor(mv: string, big = false): Element | null {
   }
   if (md?.frames?.length) {
     const tm = timing(m);
-    const plate = h(
-      'div',
-      {
-        class: `pl-plate${md.frames.length > 1 ? ' pl-flip' : ''}`, style: `--rep:${(tm.down + tm.pause + tm.up + tm.top).toFixed(1)}s`,
-        'data-moves': animated(mv), 'aria-hidden': 'true',
-      },
-      // Line drawings and renders are on white: multiplied, the white takes the plate's colour.
-      ...md.frames.map((f) => h('img', {
-        src: MEDIA + f, alt: '', loading: big ? null : 'lazy', decoding: 'async', class: /^(rd|oe)-/.test(f) ? null : 'ink',
-        onload: (e: Event) => {
-          if (animated(mv) && (reduced.matches || (e.currentTarget as HTMLElement).hidden)) freeze(plate, true);
-        },
-        onerror: () => plate.replaceWith(muscles() ?? ''),
-      })),
-    );
-    return plate;
+    return plateOf(md.frames, tm.down + tm.pause + tm.up + tm.top, big, muscles);
   }
   if (m?.demo) {
     const svg = svgFor(mv);
@@ -2067,8 +2145,26 @@ function demoFor(mv: string, big = false): Element | null {
   return muscles();
 }
 
-/** Whether a movement's picture moves by itself: an animation from the Open Exercises Dataset. */
-const animated = (mv: string): boolean => !!MOVES[mv]?.media?.frames?.[0].startsWith('oe-');
+/** Pictures on a plate: an animation, or drawings in turn over a rep's seconds. `instead` takes its place where they cannot be had. */
+function plateOf(frames: readonly string[], rep = 4, big = false, instead: () => Node | null = () => null): HTMLElement {
+  const plate = h(
+    'div',
+    { class: `pl-plate${frames.length > 1 ? ' pl-flip' : ''}`, style: `--rep:${rep.toFixed(1)}s`, 'data-moves': moving(frames), 'aria-hidden': 'true' },
+    // Line drawings and renders are on white: multiplied, the white takes the plate's colour.
+    ...frames.map((f) => h('img', {
+      src: MEDIA + f, alt: '', loading: big ? null : 'lazy', decoding: 'async', class: /^(rd|oe)-/.test(f) ? null : 'ink',
+      onload: (e: Event) => {
+        if (moving(frames) && (reduced.matches || (e.currentTarget as HTMLElement).hidden)) freeze(plate, true);
+      },
+      onerror: () => plate.replaceWith(instead() ?? ''),
+    })),
+  );
+  return plate;
+}
+
+/** Whether a picture moves by itself: an animation from the Open Exercises Dataset. */
+const moving = (frames?: readonly string[]): boolean => !!frames?.[0].startsWith('oe-');
+const animated = (mv: string): boolean => moving(MOVES[mv]?.media?.frames);
 /** Holds such a picture at its first frame, or lets it run again. */
 function freeze(plate: HTMLElement, on: boolean): void {
   const img = $<HTMLImageElement>('img', plate);
@@ -2178,7 +2274,7 @@ function openMove(mv: string, from?: Exercise): void {
   const list = (muscles?: readonly Muscle[]) => muscles?.map((x, i) => (i ? MUSCLE_NAMES[x].toLowerCase() : MUSCLE_NAMES[x])).join(', ');
   const table = (cls: string, rows: readonly (readonly [string, string | undefined])[]) =>
     h('dl', { class: cls }, ...rows.flatMap(([a, b]) => (b ? [h('dt', {}, a), h('dd', {}, b)] : [])));
-  const alts = altsOf(mv);
+  const alts = swapsFor(mv);
   // In the older program an alternative may be a name with no guide.
   const named = (m.alt ?? []).filter((a) => !alts.some((k) => k === a || MOVES[k].name.toLowerCase() === a.toLowerCase()));
   const uses = round().flatMap((c) => trains(c).filter((x) => x.mv === mv).map((x) => [`${CYCLES.length > 1 ? `Cycle ${cycleName(c)}, ` : ''}${whenIn([x])}`, `${x.s} × ${rng(x)}${x.t ? ` · ${x.t}` : ''}`] as const));
@@ -2194,7 +2290,7 @@ function openMove(mv: string, from?: Exercise): void {
     m.hold ? part(m.hold.of, h('p', {}, m.hold.use), m.hold.or?.length ? table('pl-facts', m.hold.or) : '') : '',
     part('The rep', h('ol', { class: m.cues ? 'pl-rep' : null }, ...(m.cues?.map(([a, b]) => h('li', {}, h('b', {}, a), b)) ?? m.steps?.map((x) => h('li', {}, x)) ?? []))),
     part('Avoid', h('ul', {}, ...m.avoid.map((x) => h('li', {}, x)))),
-    part('Alternatives', alts.length ? h('ul', { class: 'pl-altcs' }, ...alts.map((a) => altCard(a, from))) : '', named.length ? h('p', { class: 'pl-note' }, named.join(' · ')) : ''),
+    part('Alternatives', ...(alts.length ? swapList(alts, (a) => altCard(a, from)) : []), named.length ? h('p', { class: 'pl-note' }, named.join(' · ')) : ''),
     part('In the program', uses.length ? table('pl-facts', uses) : h('p', { class: 'pl-note' }, 'On no day as the program stands: here as an alternative.')),
     part('Your log', pts.length ? chart(pts, { ...metricOf(mv, ctx()), small: true, best: true }) : ''),
   );
@@ -2285,6 +2381,13 @@ function buildLibrary(): void {
     CYCLES.length > 1 ? chip('now', `Cycle ${ui.c}`) : '',
     ...GROUPS.filter((g) => lib.some((mv) => groupsOf(mv).includes(g.key))).map((g) => chip(g.key, g.name)),
   );
+  const menu = $<HTMLSelectElement>('#pl-lib-tool');
+  if (menu) {
+    const was = menu.value;
+    menu.replaceChildren(...toolOptions());
+    menu.value = was;
+    menu.hidden = !menu.length;
+  }
   detachFigures(ul);
   ul.replaceChildren(
     ...lib.map((mv) =>
@@ -2307,25 +2410,26 @@ function buildLibrary(): void {
 }
 
 /**
- * Shows the movements of a list that are of a group and whose name, equipment
- * or muscles hold every word searched for, and says how many they are.
+ * Shows the movements of a list that are of a group, done with one kind of
+ * equipment, and whose name, equipment or muscles hold every word searched
+ * for, and says how many they are.
  */
-function narrowed(list: Element, group: string, search: string): string {
+function narrowed(list: Element, group: string, search: string, tool: string): string {
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   let n = 0;
   for (const li of $$<HTMLElement>(':scope > li', list)) {
     const mv = li.dataset.move!;
     const m = MOVES[mv];
-    const text = [m.name, m.gear, ...[...m.p, ...(m.s ?? [])].map((x) => MUSCLE_NAMES[x])].join(' ').toLowerCase();
+    const text = [m.name, m.gear, TOOLS.find(([t]) => t === m.tool)?.[1], ...[...m.p, ...(m.s ?? [])].map((x) => MUSCLE_NAMES[x])].join(' ').toLowerCase();
     const inGroup = !group || (group === 'now' ? 'now' in li.dataset : groupsOf(mv).includes(group));
-    li.hidden = !inGroup || !words.every((w) => text.includes(w));
+    li.hidden = !inGroup || (!!tool && m.tool !== tool) || !words.every((w) => text.includes(w));
     if (!li.hidden) n++;
   }
   return n === 1 ? '1 exercise' : `${n || 'No'} exercises`;
 }
 function narrow(): void {
   const [ul, say] = [$('#pl-lib'), $('#pl-lib-n')];
-  if (ul && say) say.textContent = narrowed(ul, libraryGroup, $<HTMLInputElement>('#pl-lib-q')?.value ?? '');
+  if (ul && say) say.textContent = narrowed(ul, libraryGroup, $<HTMLInputElement>('#pl-lib-q')?.value ?? '', $<HTMLSelectElement>('#pl-lib-tool')?.value ?? '');
 }
 
 function initLibrary(): void {
@@ -2341,6 +2445,7 @@ function initLibrary(): void {
     narrow();
   });
   $('#pl-lib-q')?.addEventListener('input', narrow);
+  $('#pl-lib-tool')?.addEventListener('change', narrow);
 }
 
 /* -------------------------------------------------------- numbers ---- */

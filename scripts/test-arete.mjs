@@ -15,7 +15,7 @@ import path from 'node:path';
 import {
   EX, CYCLES, KINDS, sessionKey, loadProgram, applyEdits, cycleOf, dayList, editKey, idFor, phaseOf, exercise, grouped, numbered, insertAfter, changeDay,
 } from '../src/lib/arete/program.ts';
-import { MOVES, altsOf, groupsOf, restOf, restText } from '../src/lib/arete/moves.ts';
+import { MOVES, TOOLS, altsOf, swapsFor, groupsOf, restOf, restText } from '../src/lib/arete/moves.ts';
 import {
   plan, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, metricOf, e1rm, bestBefore, sessionSets, daysDone, logged, cell,
   logText, lastLog, tonnage, afterSets, dropTo, warmUp, dayMinutes, weekOrder, weekWords, trend, cardioWeek, liftTrend, verdict, heavier, stranded,
@@ -635,6 +635,30 @@ check('added weight and steps in another rep range', () => {
   assert.equal(targetFor(log({ 'A5-1': { kg: 12.5, r: [20, 20, 20] } }), dayList(1, 5, 2)[0], 2, 1).kg, 12.5, 'more steps, the same dumbbells');
 });
 
+check('what can stand in for an exercise: what its guide names, then the closest, and nothing for other muscles', () => {
+  const lift = (name, p, s, more) => move(p, s, { name, ...more });
+  Object.assign(MOVES, {
+    bench: lift('Barbell bench press', ['chest'], ['front-delt', 'triceps'], { alt: ['cable fly'] }),
+    cables: lift('Cable fly', ['chest'], [], { iso: true }),
+    pec: lift('Pec deck fly', ['chest'], [], { iso: true }),
+    machine: lift('Machine press', ['chest'], ['front-delt', 'triceps']),
+    pushup: lift('Push-up', ['chest'], ['front-delt', 'triceps', 'abs']),
+    close: lift('Close-grip press', ['triceps', 'chest'], ['front-delt']),
+    pushdown: lift('Pushdown', ['triceps', 'chest'], [], { iso: true }),
+    curls: lift('Curl', ['biceps'], []),
+    brace: lift('Brace', [], ['deep-core', 'abs']),
+    crunch: lift('Crunch', ['abs'], []),
+  });
+  const first = (mv, n) => swapsFor(mv).filter((k) => !['press', 'fly', 'dip'].includes(k)).slice(0, n);
+  // The named one first; then the same muscles and "press" in the name, the same muscles, the chest alone, and the triceps lifts last.
+  assert.deepEqual(first('bench'), ['cables', 'machine', 'pushup', 'pec', 'close', 'pushdown']);
+  // The other way round, the triceps lift that needs the chest, but no fly.
+  assert.ok(swapsFor('close').includes('bench') && !swapsFor('close').includes('pec'));
+  assert.ok(!swapsFor('bench').some((k) => ['bench', 'curls', 'row', 'walk'].includes(k)));
+  assert.deepEqual(swapsFor('curls'), []);
+  assert.ok(!swapsFor('brace').includes('brace'), 'a hold with only helpers has some of its own');
+});
+
 /* ---- the real program, where this machine has it ---- */
 
 const PRIVATE = path.resolve(import.meta.dirname, '../private/arete/program.json');
@@ -653,6 +677,22 @@ if (existsSync(PRIVATE)) {
       assert.ok(KINDS[x.k], `${x.id}: kind "${x.k}"`);
     }
   });
+
+  if (real.drills) {
+    check('the program: enough to choose from for every exercise, and a warm-up and stretches on every day', () => {
+      for (const { mv, id } of Object.values(EX)) assert.ok(swapsFor(mv).length >= 5, `${id}: only ${swapsFor(mv).length} for ${mv}`);
+      for (const [mv, m] of Object.entries(MOVES)) {
+        assert.ok(TOOLS.some(([t]) => t === m.tool), `${mv}: done with "${m.tool}"`);
+        assert.ok(m.setup && m.cues.length >= 3 && m.avoid.length >= 2 && m.aim && m.feel && (m.use?.length || m.demo), `${mv}: incomplete guide`);
+      }
+      for (const day of real.days) {
+        for (const part of ['warm', 'cool']) {
+          assert.ok(day[part].min > 0 && day[part].steps.length >= 3, `${day.name}: ${part}`);
+          for (const s of day[part].steps) assert.ok(s.dose && real.drills[s.d]?.how && real.drills[s.d].use?.length, `${day.name}: ${s.d}`);
+        }
+      }
+    });
+  }
 
   check('the program: an id is one movement, on its own day of its own version', () => {
     const is = {};
@@ -696,6 +736,7 @@ if (existsSync(PRIVATE)) {
       // Sentences of it, cut where HTML or JS might escape a character.
       const text = [
         real.lede, real.manual, ...real.days.map((d) => d.note), ...Object.values(real.phases).map((p) => p.how), ...(real.cycles ?? []).map((c) => c.goal),
+        ...Object.values(real.drills ?? {}).flatMap((x) => [x.aim, x.how]), ...real.days.flatMap((d) => [d.warm?.note, d.cool?.note]),
         ...Object.values(real.moves).flatMap((m) => [m.setup, m.aim, m.feel, m.also, ...(m.cues ?? []).map(([, how]) => how), ...m.avoid]),
       ].filter(Boolean);
       const needles = [...new Set(text.flatMap((t) => t.split(/<[^>]*>|["'\n<>&\\]/)).map((t) => t.trim()).filter((t) => t.length >= 30))];

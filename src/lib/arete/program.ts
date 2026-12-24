@@ -20,7 +20,7 @@
  * top of the range, `rnd` the plate step a start weight is rounded down to,
  * `rir` the reps left in reserve unless the exercise says otherwise.
  */
-import { MOVES, type Move, type Shared } from './moves.ts';
+import { MOVES, type Media, type Move, type Shared } from './moves.ts';
 
 export type Kind = 'bb' | 'bl' | 'dl' | 'db' | 'ds' | 'mc' | 'm5' | 'bw' | 'bx' | 'sec' | 'st';
 export interface KindSpec {
@@ -96,6 +96,24 @@ export interface Day {
   end?: string;
   /** Minutes of cardio after it. */
   cardio?: number;
+  /** What it opens with, before the first exercise, and the stretches it closes with. An older program has neither. */
+  warm?: Routine;
+  cool?: Routine;
+}
+/** A few drills in a row, `min` minutes in all, of which `inside` fit into rests that are taken anyway. */
+export interface Routine {
+  min: number;
+  inside?: number;
+  /** Each a key of DRILLS, how many or how long, and the seconds a timer runs for it. */
+  steps: readonly { d: string; dose: string; sec?: number }[];
+  note?: string;
+}
+/** A warm-up or a stretch: what it is for, how, and its picture. Not a movement: it is never logged, counted or swapped in. */
+export interface Drill {
+  name: string;
+  aim: string;
+  how: string;
+  media?: Media;
 }
 /** Six weeks of a cycle: what each of the five days is about, and its exercises. */
 export interface Half<X = Exercise> {
@@ -111,6 +129,7 @@ export interface Cycle<X = Exercise> {
 }
 
 export const DAYS: Day[] = [];
+export const DRILLS: Record<string, Drill> = {};
 export const CYCLES: Cycle[] = [];
 /** What a cycle trains. After the last one they come round again from the first. */
 export const cycleOf = (c: number): Cycle => CYCLES[(c - 1) % CYCLES.length];
@@ -276,6 +295,7 @@ export interface Program {
   manual: string;
   lifts: Lift[];
   days: Day[];
+  drills?: Record<string, Drill>;
   /** Minutes of cardio on a rest day. */
   restCardio?: number;
   phases: Partial<typeof PHASES>;
@@ -289,6 +309,8 @@ export interface Program {
 export function loadProgram(p: Program): void {
   LIFTS.splice(0, LIFTS.length, ...p.lifts);
   DAYS.splice(0, DAYS.length, ...p.days);
+  for (const k of Object.keys(DRILLS)) delete DRILLS[k];
+  Object.assign(DRILLS, p.drills);
   Object.assign(PHASES, { limit: { label: '', how: '' } }, p.phases);
   for (const k of Object.keys(MOVES)) delete MOVES[k];
   Object.assign(MOVES, p.moves);
