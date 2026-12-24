@@ -36,22 +36,22 @@ const LABEL: Record<string, string> = {
 };
 ---
 <BaseLayout
-  title={`Published papers — ${AUTHOR}`}
+  title={`Papers — ${AUTHOR}`}
   description="Papers and manuscripts, with links where they are available."
   folio="P"
 >
   <div class="codex pp">
     <header class="pp-head">
       <p class="pp-kicker" data-reveal>The record</p>
-      <h1 class="pp-h1" data-press>Published papers</h1>
+      <h1 class="pp-h1" data-press>Papers</h1>
       <p class="pp-lede codex-measure" data-reveal>
         Papers and manuscripts, with a link wherever there is one to give. What a
         piece of work argues lives on its plate; this page is only the citation.
       </p>
       <p class="pp-lede codex-measure" data-reveal>
-        Three parts. The first is mine. The second is the reviews under way —
-        method rather than manuscript, since nothing is registered until it is.
-        The third is everyone else's, in the order they make sense.
+        Four parts. The first is mine. The second is the reviews under way, each
+        marked with the stage it has reached. The third is what ResearchLens can
+        read. The fourth is everyone else's, in the order they make sense.
       </p>
       {scholar && (
         <p class="pp-refs ref-btns pp-scholar" data-reveal>
@@ -137,7 +137,16 @@ const LABEL: Record<string, string> = {
 
               <dl class="pp-rv-meta">
                 <div><dt>Reporting</dt><dd>{r.data.framework}</dd></div>
-                {r.data.registry && <div><dt>Registry</dt><dd>{r.data.registry}</dd></div>}
+                {r.data.registry && (
+                  <div>
+                    <dt>Registry</dt>
+                    <dd>
+                      {r.data.registryUrl
+                        ? <a class="link" href={r.data.registryUrl} rel="noopener">{r.data.registry}</a>
+                        : r.data.registry}
+                    </dd>
+                  </div>
+                )}
                 {r.data.instrument && <div><dt>Instrument</dt><dd>{r.data.instrument}</dd></div>}
                 {r.data.scale && <div><dt>Scale</dt><dd>{r.data.scale}</dd></div>}
                 {r.data.related && (

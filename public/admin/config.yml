@@ -1893,6 +1893,11 @@ collections:
         required: false
         default: OSF Registries
         hint: "Where it will be filed. Leave blank if undecided."
+      - label: Registry link
+        name: registryUrl
+        widget: string
+        required: false
+        hint: "The public record, once it is registered, e.g. https://doi.org/10.17605/OSF.IO/J7QHX"
       - label: Instrument
         name: instrument
         widget: text

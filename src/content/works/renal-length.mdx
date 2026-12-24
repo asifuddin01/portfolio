@@ -1,64 +1,102 @@
 ---
 plate: 2
-title: Automated Renal Reporting
-fullTitle: 'Measure First, Write Second: Verified Generation of the Kidney Section of a Radiology Report from Abdominal CT'
-subtitle: "The aim: a generator that cannot emit a value it did not measure"
+title: Evidence-Gated Reporting
+fullTitle: 'Evidence-Gated Automated Reporting of Renal CT'
+subtitle: A kidney report that states only what was measured and validated, and leaves the rest unsaid
 status: in-preparation
-disclosure: embargoed
+disclosure: public
 year: '2026'
 coauthors:
   - Niloy Farhan
   - Md. Golam Rabiul Alam
 datasets:
-  - KiTS23 and AMOS22 — ~990 human-annotated cases for kidney segmentation
-  - KiTS23 — lesion segmentation
-  - Merlin — 787 report-derived hydronephrosis labels; patient-level split 7,466 / 2,451 / 2,504
-  - 1,062 institutional KUB CT studies with paired radiologist reports — external validation only, never trained on
-abstract: '[SUPPLY]'
-citation: ''
+  - KiTS23 and AMOS22, 789 CT scans with human kidney masks, for the segmenter (118 held out for testing)
+  - Merlin, 12,421 abdominal CT studies with their reports, split 7,466 / 2,451 / 2,504; 476 test scans for the comparison
+abstract: |-
+  Background. Vision-language models now write full reports from 3-D CT, yet nothing ties their sentences to a measurement. Their errors do not always show: a false “no hydronephrosis” reads exactly like a true one. We asked whether a kidney report could state only what had been measured and validated, and leave the rest unsaid.
+  Methods. A 3-D U-Net trained on the public KiTS23 and AMOS22 datasets segments the kidneys, and a deterministic engine measures them. A claim gate admits a finding type only if its detector reached a precision of 0.80 against its reference. A template writes the admitted claims, and a verifier checks the text against them. Every component was frozen before evaluation. On a stratified sample of 476 test scans from Merlin (12,421 abdominal CT scans with their reports), we used one shared parser to compare the kidney statements in our reports with those of five open report generators (NV-Reason-CT, MedGemma 1.5 4B, the Merlin generator, Hulu-Med-14B and Hulu-Med-32B). A radiologist and two large language model (LLM) raters (Claude Opus 5.5 and Sol 6.2) reviewed 180 kidney sections blind. Ablations tested each safeguard under a plan frozen before any output.
+  Results. Kidney size agreed with human masks (intraclass correlation ≥ 0.977; mean absolute error in length 1.7 mm), and printed cyst sizes had a blinded precision of 0.947 (36/38). Hydronephrosis (AUC 0.759) and renal stones (kidney-level positive predictive value 0.754, under the pre-specified bar of 0.80) were detected but never stated. On the 476 scans our reports had the highest cyst recall (0.43), at a label precision of 1.00, and denied no labelled finding. Denial was the generators' commonest error. The in-domain Merlin generator denied every labelled hydronephrosis. The silent stone detector found 0.79 of stone-labelled scans at a precision of 0.83, against 0.23 at 0.74 for the best generator. None of the three raters found a false, denied or wrong-side statement in our sections, and all 12,421 Merlin reports passed the verifier. Abstention itself proved fragile. When an LLM rephrased our reports, it dropped an abstention clause in 12 of 476 rewrites, and the verifier's content checks missed every one.
+  Conclusions. Open report generators failed most often by denying findings that were present, an error that reads like a normal report. Gating each statement on a validated measurement removed commission errors. The price was completeness. Detecting a finding and stating it are different acts and should be evaluated, and reported, separately.
+  Availability. All data are public. The code, frozen rules, splits and aggregate results are available at https://github.com/asifuddin01/evidence-gated-renal-ct and archived at Zenodo (doi:10.5281/zenodo.25441991).
+citation: 'Md. Asif Uddin, Niloy Farhan, and Md. Golam Rabiul Alam, "Evidence-gated automated reporting of renal CT," manuscript, 2026. Code and aggregate results: Zenodo, doi:10.5281/zenodo.25441991.'
 paperUrl: ''
-repoUrl: ''
-metrics: []
+repoUrl: 'https://github.com/asifuddin01/evidence-gated-renal-ct'
+metrics:
+  - label: Kidney segmentation, median Dice
+    value: '0.928'
+    note: '118 held-out test cases; nnU-Net 0.976'
+  - label: Kidney size against human masks
+    value: 'ICC ≥ 0.977'
+    note: 'length MAE 1.7 mm'
+  - label: Printed cyst sizes, blinded read
+    value: '0.947'
+    note: 'precision, 36 of 38; 0.818 if unsure verdicts count as wrong'
+  - label: Cyst recall, 476 Merlin test scans
+    value: '0.43'
+    note: 'at label precision 1.00; highest of six systems'
+  - label: Labelled findings denied
+    value: '0'
+    note: 'the in-domain Merlin generator denied every labelled hydronephrosis'
+  - label: Stone-labelled scans found, not stated
+    value: '0.79'
+    note: 'at precision 0.83; best generator 0.23 at 0.74; kidney-level PPV 0.754 missed the 0.80 bar'
+  - label: False, denied or wrong-side statements
+    value: '0'
+    note: 'three blinded raters, our 30 of 180 sections; the radiologist counted one size error'
+  - label: Reports passing the verifier
+    value: '12,421 of 12,421'
+    note: 'every Merlin report in the cohort'
+  - label: Abstention clauses dropped by LLM rephrasing
+    value: '12 of 476'
+    note: 'missed by the content checks; all three checks together caught them but also rejected 418 of 464 faithful rewrites'
 ---
 
 ## The problem
 
-Every report-generation paper is challenged on the same thing: the model writes a fluent sentence containing a number nobody measured. Most answer with better metrics. An image-to-text model trained to produce radiology prose has no mechanism preventing an invented value — only a distribution that makes one less likely.
+Open models can now write a whole radiology report from a 3-D CT scan. The sentences are fluent, but nothing ties them to a measurement, and the error that worried us most is the quiet one: a false "no hydronephrosis" reads exactly like a true one. So we asked a narrower question. Could a kidney report say only what had been measured and validated, and leave the rest unsaid?
 
-## Approach
+## How a report is built
 
-**Measure first, write second.** The pipeline does not predict text from images. It segments structures, computes numbers from those structures, fills the numbers into a template, and only then lets a language model rephrase. Generation happens last and cannot introduce a quantity, because every quantity is already fixed before it runs.
+There are four stages: segment, measure, validate and state.
 
-**The verifier enforces it.** If the rephrased sentence drops a measured value, the output is rejected and the template version is used instead. Hallucination becomes structurally impossible rather than statistically unlikely — an architectural answer to the objection, not a metric.
+A 3-D U-Net trained on KiTS23 and AMOS22 segments the kidneys. A deterministic engine then measures them: length and volume, cysts, the renal sinus (the part of the kidney's slice-wise convex hull that lies outside the mask) and an inventory of dense foci for stones.
 
-**The phase gate bounds the claims.** A classifier decides native against contrast. On a native study the report cannot mention enhancement, because enhancement is not assessable without contrast. On a contrast study calculus detection is suppressed, because opacified urine occupies the same attenuation range as stone. The report says what was assessable rather than answering regardless of input — the restraint a radiologist already shows.
+The claim gate decides what may be said. For each kidney it fills five slots (size, hydronephrosis, cysts, calculi and mass), and a finding type enters the report only if its detector reached a precision of at least 0.80 against its reference. The bar was fixed before the hydronephrosis and stone evaluations. Size is a measurement rather than a detection, and was admitted on its agreement with human masks.
 
-**The sinus region substitutes for annotation.** The collecting system is what dilates in hydronephrosis and where stones sit, and no public dataset segments it. So it is derived geometrically: the convex hull of the kidney minus the kidney mask isolates the sinus, then a density split separates fat from fluid. Fluid volume over kidney volume is the feature. No labels required, and no radiologist to ask for them.
+A fixed template writes the report from the admitted claims alone. Before a report is issued, a verifier checks it three ways: the numbers must equal the claims, a shared report parser must read back the same findings, sides and polarity, and every required section must be there, with each kidney addressed. A report that fails any check is not issued. No language model writes or rewrites the text.
 
-## What learns and what does not
+Every component was frozen and hashed before the evaluation that used it, and later steps refuse to run if a hash differs.
 
-Three trained components — kidney segmentation, lesion segmentation, and the hydronephrosis classifier. Everything else is deterministic: measurement is geometry on masks, calculus detection is a threshold, template filling is string substitution, the verifier is a check.
+## What the report leaves unsaid
 
-That split is the point. A deterministic component can be inspected, debugged and explained, and it cannot drift.
+When a condition fails, the report says nothing about that finding. It does not guess. A kidney the segmenter did not find gets one sentence saying so, an atypical kidney is described without numbers, and every report ends with a note listing what was not assessed.
 
-## Evaluation
+In practice that leaves kidney size and, on contrast-enhanced scans, cysts. Hydronephrosis was detected (AUC 0.759 across the contrast-enhanced cohort), but the rule chosen on the training split missed its own criterion on the test split. Stones were detected too, at a kidney-level positive predictive value of 0.754, short of the bar. No mass detector was validated. All three stay with the radiologist.
 
-Merlin's own patient-level split is preserved to prevent leakage. Segmentation against held-out human masks by Dice. Measurement is run twice, on trusted masks and on predicted ones, which separates segmentation error from measurement error rather than reporting their sum. Findings by sensitivity, PPV and AUC; reports by BLEU and RadGraph F1 against real radiologist text, alongside the verifier's pass rate.
+## What the comparison showed
 
-Two ablations carry the argument: whether the derived sinus feature beats intensity thresholding for hydronephrosis, and whether the verifier measurably reduces value omission against unconstrained rephrasing.
+On a stratified sample of 476 Merlin test scans we compared our kidney statements with those of five open report generators: NV-Reason-CT, MedGemma 1.5 4B, the Merlin generator, Hulu-Med-14B and Hulu-Med-32B. One shared parser read all six.
 
-## External validation
+Denial was the generators' commonest error. NV-Reason-CT denied 49% of labelled cysts and 67% of labelled hydronephrosis, mostly through one template sentence. The in-domain Merlin generator denied every labelled hydronephrosis and 93% of labelled stones. Our reports denied nothing, and stated cysts with the highest recall of the six (0.43) at a label precision of 1.00.
 
-Everything above is trained and tuned on public data. The system is then run, unchanged, against 1,062 institutional KUB CT studies with paired radiologist reports — de-identified, each linking a volumetric scan to its DICOM-derived metadata and the report a radiologist actually wrote, with multi-label annotations for urolithiasis, hydronephrosis, renal cysts, pyelonephritis, cystitis, nephrocalcinosis, renal masses and normal studies.
+The stone result is the uncomfortable one. Our detector found 0.79 of stone-labelled scans at a precision of 0.83, against 0.23 at 0.74 for the best generator, and the report still says nothing about stones, because the bar was set in advance and the detector missed it at kidney level.
 
-The cohort is deliberately stratified toward the cases where renal measurement is hardest and matters most: hydronephrosis, staghorn calculi, and atrophic kidneys. A held-out set drawn to be easy would flatter the method rather than test it.
+A radiologist and two LLM raters (Claude Opus 5.5 and Sol 6.2) then reviewed 180 kidney sections blind, 30 from each system. None of the three found a false, denied or wrong-side statement in ours; the radiologist counted one size error. Silence has a price, though. Our sections missed 2.5 reference findings on average, and the radiologist judged only 0.43 of them acceptable, which tied with Hulu-Med-14B for the highest rate.
 
-That cohort cannot be released, and the split is what makes the restriction a design choice rather than a limitation. A reviewer is right to distrust a model trained on data nobody else can obtain — the result cannot be checked or built on. An external validation set is the opposite case: it is the part a reader least needs to hold, because the claim it supports is that a system built entirely from public sources still works on data it has never seen, from a different scanner population, graded against a different set of radiologists.
+## Where it breaks
+
+Abstention needs protecting. In one ablation MedGemma rephrased our 476 report bodies, and in 12 rewrites it dropped the clause saying that the right kidney had not been identified. The verifier's content checks missed all 12. The three checks together did catch them, but they also rejected 418 of the 464 faithful rewrites. A language model laid over a report like this can delete the one sentence that says what was not looked at.
+
+## Limitations
+
+There was no external test. Every result comes from held-out splits of the sources the system was built on, so performance at other institutions, on other scanners and on non-contrast CT is unknown. One radiologist read still pictures rather than scrolling through the scans. Merlin's labels are mined from report text and miss incidental findings, so precision against them is a bound.
+
+The segmenter is not the best available either. nnU-Net beat it on all 118 test cases (median Dice 0.976 against 0.928), yet printed kidney lengths were more than 5 mm off equally often with either model (2.3%). We kept the frozen segmenter, because swapping it after seeing test results would have meant choosing a component on test data.
 
 ## Reproducibility
 
-Trained and validated on public data alone, with the cohort ID list and the frozen configuration released. Every number in the main results can be reproduced from public sources; the institutional cohort adds a second, external check that cannot be reproduced and is reported separately for that reason.
+All data are public: KiTS23, AMOS22 and Merlin, each from its distributor under its own terms. The [repository](https://github.com/asifuddin01/evidence-gated-renal-ct) holds the code, the stage notebooks, the frozen rule files, the data splits and every aggregate result table; model weights are not included. The release behind the paper is archived on Zenodo with a permanent DOI, [10.5281/zenodo.25441991](https://doi.org/10.5281/zenodo.25441991).
 
 ## Status
 
-**In preparation. Results are held until publication.**
+**Manuscript complete, December 2026.** The paper link will be added once it is public.

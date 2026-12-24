@@ -129,7 +129,7 @@ export const GET: APIRoute = async () => {
       title: `${AUTHOR} — the principles he works by`,
       url: abs('/home#axioms'),
       text: tidy(
-        `${AUTHOR} states five maxims that govern how he works. ` +
+        `${AUTHOR} states ${axioms.length} maxims that govern how he works. ` +
         axioms.map((a) => `"${a.data.text}" (from ${a.data.cite}).`).join(' ')
       ),
     });
@@ -151,7 +151,7 @@ export const GET: APIRoute = async () => {
       url: p.data.url ?? (p.data.doi ? `https://doi.org/${p.data.doi}` : abs('/papers')),
       text: tidy(sentence(
         `"${p.data.title}" is a paper by ${AUTHOR}`,
-        p.data.authors.length > 1 && `with ${p.data.authors.filter((a) => !a.includes('Asif')).join(', ')}`,
+        p.data.authors.length > 1 && `with ${p.data.authors.filter((a) => !/^Md\.? Asif Uddin$/.test(a)).join(', ')}`,
         `— ${STATE[p.data.state] ?? p.data.state}`,
         p.data.venue && `at ${p.data.venue}`,
         `${p.data.year}.`,
@@ -282,7 +282,7 @@ export const GET: APIRoute = async () => {
         `${AUTHOR} is running a scoping review, "${r.data.title}", in ${r.data.domain}.`,
         r.data.question,
         `It reports under ${r.data.framework}`,
-        r.data.registry && `and will be registered with ${r.data.registry}`,
+        r.data.registry && `and ${r.data.stage === 'protocol' ? 'will be' : 'is'} registered with ${r.data.registry}`,
         // The stage is a claim about what has actually happened, so it is
         // stated rather than left for a reader to assume from the rest.
         `; the review is at the ${r.data.stage} stage.`,

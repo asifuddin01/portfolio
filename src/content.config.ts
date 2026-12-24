@@ -1055,6 +1055,8 @@ const reviews = defineCollection({
     framework: z.string(),
     /** Where it will be registered. */
     registry: z.string().default(''),
+    /** The public record, once there is one. The registry line links to it. */
+    registryUrl: optionalUrl,
     /**
      * Honest about where it actually is. `protocol` and `registered` are
      * different claims and the site must not blur them — nothing is registered

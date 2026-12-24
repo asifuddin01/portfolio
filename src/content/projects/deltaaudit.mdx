@@ -4,8 +4,8 @@ order: 7
 system: false
 title: "DeltaAudit — what the metric hides: predicting unseen gene knockdowns"
 teaser: "A model can score well on a gene it has never seen by predicting what most knockdowns do. I built a pre-registered audit to separate that shared effect from what is specific to each gene, and to test whether a map of related genes helps because of its biology. Six registered comparisons, 1,070 held-out CRISPRi knockdowns, and the hypotheses tagged in git before any model was scored."
-summary: "DeltaAudit is a pre-registered, open audit of models that predict the expression change caused by knocking down a gene they have never seen. Many knockdowns of essential genes push cells in a similar direction, so a model that learns only that shared shift can score well on every new gene without knowing which gene was hit. The usual score, the correlation between predicted and measured change, rewards it: an average-effect baseline that knows nothing about the gene scores 0.40 on it and zero on the specific score, which subtracts the average effect from both sides first. Hypotheses, metrics, tests and decision rules were committed and tagged in git before any model was scored. Every knockdown is held out exactly once, in five folds whose training and test sets share no target gene, and leakage checks run before every fit. Without a graph, the same small network is indistinguishable from ridge regression; with a Gene Ontology graph it gains 0.218 [0.189, 0.246] on the specific score over the 406 knockdowns that every model can predict, and 0.332 over all 1,070; with the graph's gene labels shuffled, keeping its shape and removing its meaning, the gain is gone. The network itself is not essential: a plain average over a gene's graph neighbours was not distinguishable from it. The first hypothesis was not supported and the replication on a second, smaller dataset is fragile, and both are reported with the deviations. Built in Python with PyTorch, NumPy, SciPy, pandas, AnnData and NetworkX, with leakage checks, a lockfile and CI; released as v1.1.0, code under the MIT licence, archived on Zenodo."
-cvSummary: "Pre-registered audit of models that predict gene-knockdown effects (Perturb-seq, CRISPRi; 1,070 held-out knockdowns, 162,751 cells). Separates the shared shift from gene-specific skill, and tests whether a Gene Ontology graph helps because of its biology: the same network with no graph, the real graph, and one with its gene labels shuffled, with hypotheses and rules tagged in git before any model was scored and paired bootstrap over held-out knockdowns with Holm correction. The graph adds 0.218 [0.189, 0.246] to the specific score on the main 406 knockdowns (0.332 over all 1,070); shuffling the labels loses the gain; a plain neighbour average does as well. Python, PyTorch, pandas, AnnData, NetworkX; released v1.1.0 (MIT licence, Zenodo DOI)."
+summary: "DeltaAudit is a pre-registered, open audit of models that predict the expression change caused by knocking down a gene they have never seen. Many knockdowns of essential genes push cells in a similar direction, so a model that learns only that shared shift can score well on every new gene without knowing which gene was hit. The usual score, the correlation between predicted and measured change, rewards it: an average-effect baseline that knows nothing about the gene scores 0.40 on it and zero on the specific score, which subtracts the average effect from both sides first. Hypotheses, metrics, tests and decision rules were committed and tagged in git before any model was scored. Every knockdown is held out exactly once, in five folds whose training and test sets share no target gene, and leakage checks run before every fit. Without a graph, the same small network is indistinguishable from ridge regression; with a Gene Ontology graph it gains 0.218 [0.189, 0.246] on the specific score over the 406 knockdowns that every model can predict, and 0.332 over all 1,070; with the graph's gene labels shuffled, keeping its shape and removing its meaning, the gain is gone. The network itself is not essential: a plain average over a gene's graph neighbours was not distinguishable from it. The first hypothesis was not supported and the replication on a second, smaller dataset is fragile, and both are reported with the deviations. Built in Python with PyTorch, NumPy, SciPy, pandas, AnnData and NetworkX, with leakage checks, a lockfile and CI; released as v1.3.0, code under the MIT licence, archived on Zenodo. Shuffled-graph controls and the strength of a plain neighbour average had both been reported before; this repeats them with the rules registered first. A follow-up study with Mohona Akter, registered in two public steps, tested four further CRISPRi screens and 4,617 knockdowns and was submitted to bioRxiv in December 2026."
+cvSummary: "Pre-registered audit of models that predict gene-knockdown effects (Perturb-seq, CRISPRi; 1,070 held-out knockdowns, 162,751 cells). Separates the shared shift from gene-specific skill, and tests whether a Gene Ontology graph helps because of its biology: the same network with no graph, the real graph, and one with its gene labels shuffled, with hypotheses and rules tagged in git before any model was scored and paired bootstrap over held-out knockdowns with Holm correction. The graph adds 0.218 [0.189, 0.246] to the specific score on the main 406 knockdowns (0.332 over all 1,070); shuffling the labels loses the gain; a plain neighbour average does as well. Follow-up study with Mohona Akter on four further screens (4,617 knockdowns), submitted to bioRxiv in December 2026. Python, PyTorch, pandas, AnnData, NetworkX; released v1.3.0 (MIT licence, Zenodo DOI)."
 link: "https://github.com/asifuddin01/DeltaAudit/blob/main/reports/writeup.md"
 linkLabel: "Read the write-up"
 repo: "https://github.com/asifuddin01/DeltaAudit"
@@ -14,7 +14,7 @@ facts:
   - label: Data
     value: "1,070 CRISPRi knockdowns, 162,751 cells"
   - label: Release
-    value: "v1.1.0, December 2026"
+    value: "v1.3.0, December 2026"
   - label: Code
     value: "GitHub, MIT licence"
     href: "https://github.com/asifuddin01/DeltaAudit"
@@ -24,7 +24,7 @@ facts:
 chart:
   kind: dumbbell
   title: "Usual score and specific score for nine models on the 406 held-out knockdowns every model can predict"
-  caption: "Mean correlation between predicted and measured expression change over 406 held-out knockdowns (Replogle K562). Shaded bands are 95% intervals. The specific score subtracts the average effect from both sides first. The dashed line is the mean split-half noise ceiling for the specific score; it is conservative."
+  caption: "Mean correlation between predicted and measured expression change over 406 held-out knockdowns (Replogle K562). Shaded bands are 95% intervals. The specific score subtracts the average effect from both sides first. The dashed line is the mean split-half noise ceiling for the specific score; the limitations below say how to read it."
   axis: "Mean correlation between predicted and measured expression change"
   min: 0
   max: 0.6
@@ -47,7 +47,7 @@ sections:
     text: |-
       Knock down one essential gene and a cell changes. Knock down another and it often changes in a similar direction. A model that learns only this shared shift can look accurate on every new gene without knowing which gene was hit. How much of a model's score is about the gene, and how much is the average?
 
-      That the usual metrics reward the average, and that simple baselines rival deep models, is already known (Ahlmann-Eltze, Huber and Anders 2025; Systema, Viñas Torné et al. 2025). I recomputed both from scratch, then asked a further question: if a model is given a graph of related genes, is it the biology in the graph that helps?
+      That the usual metrics reward the average, and that simple baselines rival deep models, is already known (Ahlmann-Eltze, Huber and Anders 2025; Systema, Viñas Torné et al. 2025). I recomputed both from scratch, then asked a further question: if a model is given a graph of related genes, is it the biology in the graph that helps? Others had already compared real graphs with shuffled ones (see Limitations). This repeats that control with the rules registered first, on a score that is specific to each gene.
   - heading: How I tested it
     style: cards
     text: |-
@@ -109,7 +109,7 @@ sections:
   - heading: The network itself is not essential
     style: prose
     text: |-
-      Averaging the effects of a gene's GO neighbours has a specific score of 0.421, against 0.406 for the graph network. I had not registered that comparison, and the registered epoch cap had ended 19 of 25 of the network's main runs early. So I committed a plan for an exploratory rerun with a much higher cap, then ran it. No run reached the new cap, the network's score moved by +0.002, and it was still not distinguishable from the plain average on these knockdowns. On all 1,070 knockdowns it was slightly worse. The information is in the map.
+      Averaging the effects of a gene's GO neighbours has a specific score of 0.421, against 0.406 for the graph network. Fawkes et al. (2026) had already reported that such an average keeps up with the network, on four cell lines. I had not registered that comparison, and the registered epoch cap had ended 19 of 25 of the network's main runs early. So I committed a plan for an exploratory rerun with a much higher cap, then ran it. No run reached the new cap, the network's score moved by +0.002, and it was still not distinguishable from the plain average on these knockdowns. On all 1,070 knockdowns it was slightly worse. The information is in the map.
     chart:
       kind: ladder
       title: "Which levels of the validation ladder each model clears, on the 406 main knockdowns"
@@ -161,6 +161,22 @@ sections:
       - GO similarity is not causal, and well-studied genes have richer annotations.
       - I tested one small network with fixed settings. A better-tuned network might do more.
       - One registered step happened out of order: the rule that chose the best learned model used validation data only, but I computed it after seeing test scores. The write-up lists this with the other deviations.
+      - Some of this is less new than I first wrote. Other groups had already compared real graphs with shuffled or rewired ones (TxPert, Ni et al., scLong, GeneGeoFlow), shown that a simple neighbour average keeps up with the network (Fawkes et al.), and pre-registered their evaluations (Shoeibi and Yousefi; Weidener et al.).
+      - The usual score can be inflated by the shared control (Nicol et al.). The specific score avoids that for these predictors, but it shares the training mean, which is why "No change" scores above zero on it.
+      - My noise ceiling is not simply conservative: halving the cells makes it so, but shared clones can push the other way (Huang).
+      - Random splits leave close relatives of a test gene in training, and the GO release I used is newer than both screens. The follow-up study below tests both.
+  - heading: The follow-up study
+    style: prose
+    text: |-
+      That last limit became a second study, with Mohona Akter: *When does biological knowledge help predict unseen gene perturbations? A pre-registered audit across four Perturb-seq screens*. It scores the plain neighbour average on four further CRISPRi screens (RPE1, K562, HepG2 and Jurkat; 4,617 knockdowns). The plan and the analysis code were registered in two public steps before any outcome was opened.
+
+      - **The knowledge helps.** GO annotations were worth 0.256 [0.215, 0.295] on the specific score over the same annotations relabelled, and they helped in every screen.
+      - **Part of that comes from close relatives.** Holding out whole groups of related genes kept 61% [52%, 70%] of the benefit. The registered rule could not decide whether more or less than half survives.
+      - **It does not rest on similar experiments.** Dropping annotations supported only by phenotypes or genetic interactions moved the benefit by less than the registered 5% margin.
+      - **Being well studied made no detectable difference.** Across genes, the number of annotations did not predict the benefit, although removing a gene's own annotations lowered it steeply.
+      - **Timing is still open.** Knowledge recorded after a screen became public was worth slightly more than as much earlier knowledge, but that test was underpowered.
+
+      The manuscript, its supplements and the result files are in [release v1.3.0](https://github.com/asifuddin01/DeltaAudit/releases/tag/v1.3.0). It was submitted to bioRxiv on 20 December 2026.
   - heading: Reproduce it
     style: prose
     text: |-
@@ -178,16 +194,16 @@ sections:
   - heading: Cite
     style: prose
     text: |-
-      Uddin, Md Asif. *DeltaAudit: What the metric hides: predicting unseen gene knockdowns.* Version v1.1.0. Zenodo, 2026. [https://doi.org/10.5281/zenodo.24759526](https://doi.org/10.5281/zenodo.24759526)
+      Uddin, Md. Asif, and Akter, Mohona. *DeltaAudit: What the metric hides: predicting unseen gene knockdowns.* Version v1.3.0. Zenodo, 2026. [https://doi.org/10.5281/zenodo.25427377](https://doi.org/10.5281/zenodo.25427377)
 
       ```bibtex
       @software{uddin_deltaaudit_2026,
-        author    = {Uddin, Md Asif},
+        author    = {Uddin, Md. Asif and Akter, Mohona},
         title     = {DeltaAudit: What the metric hides: predicting unseen gene knockdowns},
         year      = {2026},
-        version   = {v1.1.0},
+        version   = {v1.3.0},
         publisher = {Zenodo},
-        doi       = {10.5281/zenodo.24759526}
+        doi       = {10.5281/zenodo.25427377}
       }
       ```
   - heading: References
@@ -197,5 +213,14 @@ sections:
       - Viñas Torné R, et al. Systema: a framework for evaluating genetic perturbation response prediction beyond systematic variation. *Nat Biotechnol* 44, 1050–1059 (online 2025). [doi](https://doi.org/10.1038/s41587-025-02777-8)
       - Replogle JM, et al. Mapping information-rich genotype–phenotype landscapes with genome-scale Perturb-seq. *Cell* 185, 2559–2575 (2022). [doi](https://doi.org/10.1016/j.cell.2022.05.013)
       - Norman TM, et al. Exploring genetic interaction manifolds constructed from rich single-cell phenotypes. *Science* 365, 786–793 (2019). [doi](https://doi.org/10.1126/science.aax4438)
+      - Wenkel F, et al. TxPert: using multiple knowledge graphs for prediction of transcriptomic perturbation effects. *Nat Biotechnol* (2026). [doi](https://doi.org/10.1038/s41587-026-03113-4)
+      - Ni J, et al. Benchmarking biological knowledge-graph priors against single-cell foundation models for Perturb-seq prediction. *Comput Biol Chem* (2027). [doi](https://doi.org/10.1016/j.compbiolchem.2026.109480)
+      - Bai D, et al. scLong: a billion-parameter foundation model for capturing long-range gene context in single-cell transcriptomics. *Nat Commun* (2026). [doi](https://doi.org/10.1038/s41467-026-69102-y)
+      - Li Q, et al. Control-anchored residual flow matching conditioned on gene geometry for virtual cell perturbation modeling (GeneGeoFlow). arXiv (2026). [arXiv](https://arxiv.org/abs/2608.06824)
+      - Fawkes J, et al. Knowledge graphs and reasoning LLMs for finding simple yet effective transcriptomic perturbation predictors. arXiv (2026). [arXiv](https://arxiv.org/abs/2606.08816)
+      - Shoeibi M, Yousefi N. Can we trust in-distribution success? Locked evaluation reveals transfer failure and sampling-depth entanglement in CRISPRi perturbation prediction. arXiv (2026). [arXiv](https://arxiv.org/abs/2608.00152)
+      - Weidener L, et al. VCBench: a multi-dimensional benchmark for single-cell foundation models. bioRxiv (2026). [doi](https://doi.org/10.64898/2026.06.18.733146)
+      - Nicol PB, et al. Spurious correlation inflates performance in single-cell perturbation prediction. bioRxiv (2026). [doi](https://doi.org/10.64898/2026.05.07.723486)
+      - Huang X. Shared clones make random cell halves look reproducible in pooled screens. arXiv (2026). [arXiv](https://arxiv.org/abs/2610.32962)
 finePrint: "The code is under the MIT licence; the data keep their own licences."
 ---
