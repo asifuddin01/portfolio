@@ -24,6 +24,10 @@ const PAIRS = [
   ['brass-text', 'paper', 4.5], ['brass-text', 'paper-raised', 4.5],
   ['oxblood-text', 'paper', 4.5], ['oxblood-text', 'paper-raised', 4.5],
   ['verdigris', 'paper', 4.5], ['verdigris', 'paper-raised', 4.5],
+  /* The Greek book's vase panels: lettering on gloss, and gloss on clay. */
+  ['slip', 'glaze', 7], ['slip', 'glaze-high', 7],
+  ['clay', 'glaze', 4.5], ['clay', 'glaze-high', 4.5],
+  ['madder', 'glaze', 4.5], ['glaze', 'clay', 4.5],
 ];
 
 let fails = 0;

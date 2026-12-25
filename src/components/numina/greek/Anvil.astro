@@ -1,0 +1,70 @@
+---
+/**
+ * Hesiod's yardstick for the depth of Tartaros, Theogony 720-725: an anvil
+ * falls nine days and nights from the sky, lands on the tenth, and falls as far
+ * again. Eighteen even steps, one second to each day.
+ */
+import VasePanel from './VasePanel.astro';
+import { cheer } from './glyphs';
+const TOP = 78, STEP = 28;
+const y = (d: number) => TOP + d * STEP;
+const days = Array.from({ length: 18 }, (_, i) => i);
+---
+<VasePanel motion="falling anvil">
+  <svg class="an" viewBox="0 0 340 676" role="img" aria-label="A tall drawing. The sky is at the top, the earth half way down and Tartaros at the bottom. Nine days and nights are marked off between sky and earth, and nine more between earth and Tartaros. An anvil falls the whole way.">
+    <path class="an-sky" d="M20 60Q170 14 320 60V28Q170 -18 20 28Z" />
+    {[[46, 38], [84, 26], [118, 34], [226, 30], [262, 24], [300, 42]].map(([a, b]) => <circle class="an-star" cx={a} cy={b} r="2" />)}
+    <text class="an-place" x="172" y="33" text-anchor="middle">SKY</text>
+
+    {days.map((d) => (
+      <g class="an-day" style={`--d:${d}`}>
+        <rect class="is-day" x="58" y={y(d) + 1} width="34" height={STEP / 2 - 1} />
+        <rect class="is-night" x="58" y={y(d) + STEP / 2} width="34" height={STEP / 2 - 1} />
+        <text x="46" y={y(d) + 19} text-anchor="end">{(d % 9) + 1}</text>
+      </g>
+    ))}
+
+    <path class="an-earth" d={`M112 ${y(9) - 7}Q220 ${y(9) - 18} 332 ${y(9) - 7}V${y(9) + 8}H112Z`} />
+    <text class="an-place on-clay" x="222" y={y(9) + 4} text-anchor="middle">EARTH</text>
+
+    <path class="an-watch" d={cheer} transform={`translate(142 ${y(9) - 10}) scale(1.05)`} />
+    <text class="an-say" x="124" y={y(3) + 4}>nine nights</text><text class="an-say" x="124" y={y(3) + 23}>and days</text>
+    <text class="an-say" x="124" y={y(13) - 6}>and nine</text><text class="an-say" x="124" y={y(13) + 13}>more</text>
+    {[0, 1, 2].map((i) => <path class="an-night" d={`M112 ${y(18) - 26 + i * 8}Q222 ${y(18) - 12 + i * 8} 332 ${y(18) - 26 + i * 8}`} />)}
+    <path class="an-wall" d={`M112 ${y(18) + 14}H332V${y(18) + 74}H112Z`} />
+    {Array.from({ length: 10 }, (_, i) => <path class="an-bar" d={`M${123 + i * 22} ${y(18) + 14}v60`} />)}
+    <text class="an-place an-tart" x="222" y={y(18) + 50} text-anchor="middle">TARTAROS</text>
+
+    <g class="an-iron" style={`--fall:${18 * STEP}px;--rest:${9 * STEP}px`}>
+      <path class="an-trail" d="M240 66V28M248 60V8M256 66V28" />
+      <path d="M216 72H280Q276 86 262 88L258 98H268V106H228V98H238L234 88Q218 88 210 76Z" />
+    </g>
+  </svg>
+  <Fragment slot="caption"><slot /></Fragment>
+</VasePanel>
+
+<style>
+  .an { max-width: 21rem; margin-inline: auto; }
+  .an-sky { fill: var(--glaze-high); stroke: var(--clay); stroke-width: 2; }
+  .an-star { fill: var(--slip); }
+  .an-place { fill: var(--slip); font-size: 14px; letter-spacing: 0.24em; }
+  .an-place.on-clay { fill: var(--glaze); font-weight: 700; }
+  .an-watch { fill: var(--clay); }
+  .an-say { fill: var(--clay); font-size: 16px; font-style: italic; }
+  .an-day text { fill: var(--clay); font-size: 14px; }
+  .is-day { fill: var(--slip); }
+  .is-night { fill: var(--clay-deep); }
+  .an-earth { fill: var(--clay); }
+  .an-night { fill: none; stroke: var(--clay-deep); stroke-width: 3; }
+  .an-wall { fill: var(--glaze-high); stroke: var(--clay); stroke-width: 3; }
+  .an-bar { stroke: var(--clay); stroke-width: 2; opacity: 0.55; }
+  .an-tart { paint-order: stroke; stroke: var(--glaze-high); stroke-width: 7px; }
+  .an-iron { fill: var(--slip); transform: translateY(calc(var(--rest) - 46px)); }
+  .an-trail { stroke: var(--clay); stroke-width: 2; stroke-linecap: round; opacity: 0.7; }
+
+  :global([data-motion='running']:not([data-motion-visible='false'])) .an-iron { animation: an-fall 21s linear infinite; }
+  :global([data-motion='running']:not([data-motion-visible='false'])) .an-day { animation: an-day 21s linear calc(var(--d) * 1s) infinite backwards; }
+  /* Eighteen seconds of falling in a loop of twenty-one. */
+  @keyframes an-fall { 0% { transform: translateY(-20px); } 85.7%, 97% { transform: translateY(var(--fall)); opacity: 1; } 98.5% { transform: translateY(var(--fall)); opacity: 0; } 99% { transform: translateY(-20px); opacity: 0; } 100% { transform: translateY(-20px); opacity: 1; } }
+  @keyframes an-day { 0% { opacity: 0.35; } 3%, 14% { opacity: 1; } 24%, 100% { opacity: 0.35; } }
+</style>

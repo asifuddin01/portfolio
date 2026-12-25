@@ -1,0 +1,98 @@
+---
+/**
+ * Before there was a between: Ouranos lying on Gaia, and the space that opens
+ * when he is cut away. The resting drawing is the end of the story, sky lifted
+ * and the Titans out, so it reads with no animation at all. The Cyclopes and
+ * the Hundred-Handers stay in the ground: in Theogony 501 and 617-626 they are
+ * still bound there until Zeus lets them go.
+ */
+import VasePanel from './VasePanel.astro';
+import { cheer, cyclops, hundredHands, man, reach, woman } from './glyphs';
+
+/** Height of the earth's back at x: the curve M20 266Q240 176 460 266. */
+const ground = (x: number) => { const t = (x - 20) / 440; return 266 - 180 * t * (1 - t); };
+/* Eleven Titans; the twelfth is Kronos, drawn apart with the sickle. */
+const titans = [man, woman, man, woman, cheer, woman, man, woman, cheer, woman, woman].map((d, i) => {
+  const x = 134 + i * 29.5;
+  return { d, x: +x.toFixed(1), y: +(ground(x) + 1.5).toFixed(1), i: i + 1 };
+});
+/* The six he leaves where his father put them. */
+const buried = [
+  ...[0, 1, 2].map((i) => ({ d: cyclops, x: 112 + i * 46, eye: true })),
+  ...[0, 1, 2].map((i) => ({ d: hundredHands, x: 262 + i * 54, eye: false })),
+];
+
+/** A blade with a jagged inner edge, Hesiod's harpe karcharodous. */
+const blade = (cx: number, cy: number, R: number) => {
+  const N = 26, out: string[] = [], inn: string[] = [];
+  for (let k = 0; k <= N; k++) {
+    const u = k / N, a = (128 + u * 196) * (Math.PI / 180);
+    const w = 1.2 + 10.5 * Math.sin(Math.PI * Math.min(1, u * 0.86 + 0.14)) ** 0.8, r = R - w + (k % 2 ? 0 : 2.3);
+    out.push(`${(cx + R * Math.cos(a)).toFixed(1)} ${(cy + R * Math.sin(a)).toFixed(1)}`);
+    inn.unshift(`${(cx + r * Math.cos(a)).toFixed(1)} ${(cy + r * Math.sin(a)).toFixed(1)}`);
+  }
+  return `M${out.join('L')}L${inn.join('L')}Z`;
+};
+---
+<VasePanel wide motion="sky and earth">
+  <svg class="se" viewBox="0 0 480 402" role="img" aria-label="A drawn cross-section in the manner of early Greek pots. A starry sky lies flat on the mound of the earth. Dark figures wait inside the earth. Kronos cuts with a sickle, the sky rises, light fills the gap, and he and eleven more Titans come up out of the ground into it. Below them, still inside the earth, are three one-eyed Cyclopes and three giants with many arms.">
+    <defs>
+      <radialGradient id="se-light"><stop offset="0" stop-color="var(--slip)" stop-opacity="0.42" /><stop offset="1" stop-color="var(--slip)" stop-opacity="0" /></radialGradient>
+    </defs>
+    <g class="se-scene">
+    <ellipse class="se-gap" cx="240" cy="236" rx="226" ry="104" fill="url(#se-light)" />
+    <g class="se-sky">
+      <path d="M20 134Q240 44 460 134L460 86Q240 -4 20 86Z" />
+      {[[70, 94], [118, 80], [160, 66], [205, 82], [262, 58], [318, 84], [352, 70], [402, 92], [434, 106], [40, 110], [232, 60], [292, 76]].map(([a, b], i) => (
+        <circle class="se-star" cx={a} cy={b} r={i % 3 === 0 ? 2.6 : 1.7} />
+      ))}
+      <text class="se-name" x="240" y="26" text-anchor="middle">ΟΥΡΑΝΟΣ</text>
+    </g>
+    <path class="se-earth" d="M20 266Q240 176 460 266V394H20Z" />
+    <g class="se-kid" style="--i:0"><path d={reach} transform={`translate(74 ${ground(74).toFixed(1)}) scale(1.2)`} /></g>
+    <g class="se-sickle">
+      <path d={blade(103, 160, 31)} />
+      <path d="M81.5 182.5L95.6 210.5L100.6 208L87.6 179.6Z" />
+    </g>
+    {titans.map((k) => (
+      <g class="se-kid" style={`--i:${k.i}`}><path d={k.d} transform={`translate(${k.x} ${k.y}) scale(1)`} /></g>
+    ))}
+    {buried.map((k) => (
+      <g class="se-buried">
+        <path d={k.d} transform={`translate(${k.x} 362) scale(1.12)`} />
+        {k.eye && <circle cx={k.x + 0.5} cy={362 - 43.2} r="2.7" />}
+      </g>
+    ))}
+    <text class="se-name se-name-earth" x="240" y="386" text-anchor="middle">ΓΑΙΑ</text>
+    </g>
+  </svg>
+  <Fragment slot="caption"><slot /></Fragment>
+</VasePanel>
+
+<style>
+  .se { max-width: 50rem; margin-inline: auto; }
+  .se-sky path { fill: var(--glaze-high); stroke: var(--clay); stroke-width: 2; }
+  .se-star { fill: var(--slip); }
+  .se-earth { fill: var(--clay); }
+  .se-kid { fill: var(--slip); }
+  .se-kid path { stroke: var(--glaze); stroke-width: 0.35; }
+  .se-buried path { fill: var(--glaze); }
+  .se-buried circle { fill: var(--clay); }
+  .se-sickle { fill: var(--clay); stroke: var(--glaze); stroke-width: 0.6; transform-origin: 98px 208px; }
+  .se-name { fill: var(--slip); font-size: 17px; letter-spacing: 0.3em; }
+  .se-name-earth { fill: var(--glaze); font-weight: 600; }
+
+  /* Twelve seconds: pressed together, the cut, the rising, the long look, then
+     a fade to black. Everything is put back while nobody can see it, because
+     in the story the sky never comes down again. */
+  :global([data-motion='running']:not([data-motion-visible='false'])) .se-scene { animation: se-scene 12s linear infinite; }
+  :global([data-motion='running']:not([data-motion-visible='false'])) .se-sky { animation: se-sky 12s var(--ease-ink) infinite; }
+  :global([data-motion='running']:not([data-motion-visible='false'])) .se-gap { animation: se-gap 12s linear infinite; }
+  :global([data-motion='running']:not([data-motion-visible='false'])) .se-kid { animation: se-kid 12s var(--ease-ink) calc(var(--i) * 40ms) infinite both; }
+  :global([data-motion='running']:not([data-motion-visible='false'])) .se-sickle { animation: se-cut 12s var(--ease-ink) infinite; }
+  @keyframes se-scene { 0% { opacity: 0; } 4%, 95% { opacity: 1; } 98.5%, 100% { opacity: 0; } }
+  @keyframes se-sky { 0%, 28% { transform: translateY(131px); } 44%, 99% { transform: translateY(0); } 99.1%, 100% { transform: translateY(131px); } }
+  @keyframes se-gap { 0%, 30% { opacity: 0; } 46%, 100% { opacity: 1; } }
+  @keyframes se-kid { 0%, 40% { transform: translateY(50px); fill: var(--glaze); } 58%, 98.6% { transform: translateY(0); fill: var(--slip); } 98.7%, 100% { transform: translateY(50px); fill: var(--glaze); } }
+  @keyframes se-cut { 0%, 14% { opacity: 0; transform: rotate(-64deg); } 19% { opacity: 1; transform: rotate(-64deg); } 29%, 100% { opacity: 1; transform: rotate(0); } }
+</style>

@@ -1,0 +1,68 @@
+---
+/**
+ * The frame every drawn figure in the Greek book sits in: a panel of black
+ * gloss between two bands of meander, with the drawing left in clay. It is
+ * the same in both themes, as a pot would be.
+ *
+ * The drawing goes in the default slot and the caption in `caption`, so a
+ * chapter keeps its own words in the MDX, where /admin can edit them.
+ */
+import FigureMotionToggle from '../../ornament/FigureMotionToggle.astro';
+
+interface Props {
+  /** Fill the page's measure. Without it the plate stays portrait-narrow. */
+  wide?: boolean;
+  /** Names a looping animation and adds its play and pause button. */
+  motion?: string;
+}
+const { wide = false, motion } = Astro.props;
+---
+<figure class:list={['vp', { 'is-portrait': !wide }]} data-motion-figure={motion ? '' : undefined}>
+  <div class="vp-panel"><div class="vp-body"><slot /></div></div>
+  {motion && <p class="vp-motion"><FigureMotionToggle figure={motion} /></p>}
+  <figcaption><slot name="caption" /></figcaption>
+</figure>
+
+<style is:global>
+  .vp-panel {
+    --key: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='15'%3E%3Cpath d='M0 14H24M20 14V2H4V10H14V6H9' fill='none' stroke='black' stroke-width='1.7'/%3E%3C/svg%3E");
+    background: radial-gradient(120% 80% at 28% 6%, var(--glaze-high), var(--glaze) 62%);
+    color: var(--slip);
+    padding: 0.7rem 0.75rem;
+    text-align: left;
+  }
+  .vp-panel::before,
+  .vp-panel::after {
+    content: '';
+    display: block;
+    height: 15px;
+    background: var(--clay);
+    -webkit-mask: var(--key) repeat-x center / 24px 15px;
+    mask: var(--key) repeat-x center / 24px 15px;
+  }
+  .vp-body { container-type: inline-size; padding: 1.1rem 0.35rem; }
+  .vp-body svg { display: block; width: 100%; height: auto; overflow: visible; font-family: var(--font-body); }
+  .vp-body, .vp-body p { text-align: left; hyphens: manual; -webkit-hyphens: manual; }
+  .vp-body p { margin: 0; text-indent: 0 !important; }
+  .vp-body ul li::before { content: none !important; }
+  .vp-body ul li { padding: 0 !important; }
+  .vp-motion { margin: 0.8rem 0 0; text-align: center; }
+
+  /* Lettering inside a panel: a small-capital label, and the running voice. */
+  .vp-label { color: var(--clay); font-size: 0.82rem; letter-spacing: 0.16em; text-transform: uppercase; line-height: 1.4; }
+  .vp-say { font-size: 1.12rem; line-height: 1.5; }
+
+  .vp-btn {
+    min-height: 2.75rem;
+    padding: 0.4rem 1rem;
+    border: 1px solid var(--clay);
+    background: transparent;
+    color: var(--slip);
+    font: inherit;
+    font-size: 1rem;
+    cursor: pointer;
+  }
+  .vp-btn:hover:not(:disabled), .vp-btn[aria-pressed='true'] { background: var(--clay); color: var(--glaze); }
+  .vp-btn:disabled { opacity: 0.45; cursor: default; }
+  .vp-btn:focus-visible { outline: 2px solid var(--slip); outline-offset: 2px; }
+</style>

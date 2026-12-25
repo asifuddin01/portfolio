@@ -1,0 +1,99 @@
+---
+/**
+ * A map with numbered places. On a wide page the names are lettered on the map;
+ * on a narrow one only the numbers stay and the key beneath carries the names,
+ * so nothing has to be read at the size of a pinhead.
+ */
+import VasePanel from './VasePanel.astro';
+import { useMap, type MapName } from './map';
+
+interface Place {
+  name: string;
+  at: [lon: number, lat: number];
+  /** What the key says about it. */
+  note?: string;
+  /** A second kind of place takes a square, so colour never works alone. */
+  square?: boolean;
+  /** Where the lettering goes: right of the mark unless told otherwise. */
+  side?: 'left' | 'above' | 'below';
+}
+interface Props {
+  map: MapName;
+  places: Place[];
+  label: string;
+  /** Sea and country names, set wide and pale. */
+  names?: { text: string; at: [number, number] }[];
+  routes?: { d: [number, number][]; dashed?: boolean }[];
+  /** What the round and square marks stand for. */
+  kinds?: [round: string, square: string];
+  crop?: [number, number, number, number];
+}
+const { map, places, label, names = [], routes = [], kinds, crop } = Astro.props;
+const m = useMap(map);
+const [bx, by, bw, bh] = crop
+  ? (() => { const a = m.xy(crop[0], crop[3]), b = m.xy(crop[2], crop[1]); return [a[0], a[1], b[0] - a[0], b[1] - a[1]]; })()
+  : [0, 0, m.w, m.h];
+const u = bw / 1000;
+const off = { left: [-17, 6, 'end'], above: [0, -19, 'middle'], below: [0, 32, 'middle'], right: [17, 6, 'start'] } as const;
+---
+<VasePanel wide>
+  <div class="pm">
+    <svg viewBox={`${bx} ${by} ${bw} ${bh}`} role="img" aria-label={label} style={`--u:${u}`}>
+      <rect class="pm-sea" x={bx} y={by} width={bw} height={bh} />
+      <path class="pm-land" d={m.d} />
+      {names.map((n) => { const [x, y] = m.xy(...n.at); return <text class="pm-region" x={x} y={y} text-anchor="middle">{n.text}</text>; })}
+      {routes.map((r) => <path class:list={['pm-route', { 'is-dashed': r.dashed }]} d={'M' + r.d.map((p) => m.xy(...p).join(' ')).join('L')} />)}
+      {places.map((p, i) => {
+        const [x, y] = m.xy(...p.at);
+        const [dx, dy, anchor] = off[p.side ?? 'right'];
+        return (
+          <g transform={`translate(${x} ${y})`}>
+            <g class:list={['pm-mark', { 'is-square': p.square }]}>
+              {p.square ? <rect x="-11" y="-11" width="22" height="22" /> : <circle r="12.5" />}
+              <text y="5.6" text-anchor="middle">{i + 1}</text>
+            </g>
+            <text class="pm-name" x={dx * u} y={dy * u} text-anchor={anchor}>{p.name}</text>
+          </g>
+        );
+      })}
+    </svg>
+    {kinds && (
+      <p class="pm-kinds"><span><i class="is-round" aria-hidden="true"></i>{kinds[0]}</span><span><i class="is-sq" aria-hidden="true"></i>{kinds[1]}</span></p>
+    )}
+    <ol class="pm-key">
+      {places.map((p) => <li><b>{p.name}</b>{p.note && <>, {p.note}</>}</li>)}
+    </ol>
+  </div>
+  <Fragment slot="caption"><slot /></Fragment>
+</VasePanel>
+
+<style>
+  .pm svg { overflow: hidden; }
+  .pm-sea { fill: var(--glaze); }
+  .pm-land { fill: var(--clay-deep); stroke: var(--clay); stroke-width: calc(1.4px * var(--u)); fill-opacity: 0.62; }
+  .pm-region { fill: var(--slip); opacity: 0.62; font-size: calc(17px * var(--u)); letter-spacing: 0.34em; }
+  .pm-route { fill: none; stroke: var(--slip); stroke-width: calc(2.4px * var(--u)); stroke-linejoin: round; }
+  .pm-route.is-dashed { stroke-dasharray: calc(3px * var(--u)) calc(7px * var(--u)); stroke-linecap: round; }
+  .pm-mark { transform: scale(calc(var(--u) * var(--k, 1))); }
+  .pm-mark circle { fill: var(--slip); stroke: var(--glaze); stroke-width: 2; }
+  .pm-mark rect { fill: var(--clay); stroke: var(--glaze); stroke-width: 2; }
+  .pm-mark text { fill: var(--glaze); font-size: 16px; font-weight: 700; }
+  .pm-name { fill: var(--slip); font-size: calc(19px * var(--u)); paint-order: stroke; stroke: var(--glaze); stroke-width: calc(4px * var(--u)); stroke-linejoin: round; }
+  .pm-kinds { display: flex; flex-wrap: wrap; gap: 0.2rem 1.6rem; margin-top: 0.9rem !important; font-size: 1rem; line-height: 1.5; }
+  .pm-kinds i { display: inline-block; width: 0.8rem; height: 0.8rem; margin-right: 0.5rem; background: var(--slip); }
+  .pm-kinds .is-round { border-radius: 50%; }
+  .pm-kinds .is-sq { background: var(--clay); }
+  .pm-key { margin: 0.9rem 0 0; padding-left: 1.6rem; list-style: decimal; font-size: 1.02rem; line-height: 1.5; }
+  .pm-key li { margin: 0 0 0.35rem; padding-left: 0.2rem; }
+  .pm-key li::marker { color: var(--clay); }
+  .pm-key b { font-weight: 600; color: var(--clay); }
+
+  @container (max-width: 37.99rem) {
+    .pm-mark { --k: 1.9; }
+    .pm-name, .pm-region { display: none; }
+  }
+  @container (min-width: 46rem) {
+    .pm-key { columns: 2; column-gap: 2.4rem; }
+    .pm-key li { break-inside: avoid; }
+  }
+</style>

@@ -1,0 +1,170 @@
+---
+/**
+ * Last in, first out. Kronos drawn as the pot he is painted on: the outline is
+ * traced from the Met's pelike 06.1021.144, half-widths read off the museum's
+ * photograph every few pixels. Without a script it shows the full jar.
+ */
+import VasePanel from './VasePanel.astro';
+
+const S = 0.86;
+const CX = 170;
+const body = [[119, 0], [119, 17], [93, 25], [84, 44], [81, 66], [84, 92], [91, 118], [102, 140], [118, 160], [130, 180], [137, 204], [144, 228], [149, 252], [153, 280], [154, 300], [152, 318], [147, 342], [139, 360], [127, 378], [111, 396], [97, 410]];
+const foot = [[97, 410], [106, 421], [114, 434], [115, 446], [110, 457], [99, 469], [60, 480]];
+const at = ([r, y]: number[], side: number) => [CX + side * r! * S, 12 + y! * S];
+/** Catmull-Rom through the traced points, so the profile is a curve and not a polygon. */
+const curve = (p: number[][]) =>
+  p.slice(1).map((b, i) => {
+    const a = p[i]!, z = p[i - 1] ?? a, c = p[i + 2] ?? b;
+    const n = (v: number) => v.toFixed(1);
+    return `C${n(a[0]! + (b[0]! - z[0]!) / 6)} ${n(a[1]! + (b[1]! - z[1]!) / 6)} ${n(b[0]! - (c[0]! - a[0]!) / 6)} ${n(b[1]! - (c[1]! - a[1]!) / 6)} ${n(b[0]!)} ${n(b[1]!)}`;
+  }).join('');
+const side = (pts: number[][], s: number) => pts.map((p) => at(p, s));
+const shell = (pts: number[][]) => {
+  const l = side(pts, -1), r = side(pts, 1).reverse();
+  return `M${l[0]!.join(' ')}${curve(l)}L${r[0]!.join(' ')}${curve(r)}Z`;
+};
+const handle = (s: number) => {
+  const p = side([[88, 60], [108, 50], [130, 58], [138, 84], [135, 114], [126, 138], [113, 152]], s);
+  return `M${p[0]!.join(' ')}${curve(p)}`;
+};
+
+const swallowed = ['Hestia', 'Demeter', 'Hera', 'Hades', 'Poseidon', 'a stone'];
+const say = [
+  'Kronos has heard that one of his own children will overthrow him. The jar is empty.',
+  'Hestia, the first child, goes down.',
+  'Then Demeter.',
+  'Then Hera.',
+  'Then Hades.',
+  'Then Poseidon. Five children, all alive in the dark.',
+  'The sixth child is Zeus. What Kronos swallows is a stone in baby clothes.',
+  'Years later the jar is emptied. The stone went in last, so the stone comes out first.',
+  'Then Poseidon.',
+  'Then Hades.',
+  'Then Hera.',
+  'Then Demeter.',
+  'Hestia, the first to be born, is the last to come out. And Zeus, the baby, is now older than all of them.',
+];
+const slotY = (i: number) => 12 + 400 * S - 34 - i * 34;
+---
+<VasePanel wide>
+  <div class="kj" data-kronos-jar data-say={JSON.stringify(say)}>
+    <svg viewBox="0 0 340 438" role="img" aria-label="A pot-bellied jar in cross-section, lettered Kronos. Stacked inside from the bottom up are Hestia, Demeter, Hera, Hades, Poseidon and, on top, a stone.">
+      <path class="kj-handle" d={handle(-1)} /><path class="kj-handle" d={handle(1)} />
+      <path class="kj-body" d={shell(body)} />
+      <path class="kj-foot" d={shell(foot)} />
+      <g class="kj-tongues">
+        {Array.from({ length: 21 }, (_, i) => <path d={`M${CX - 70 + i * 7} 104v11`} />)}
+      </g>
+      <text class="kj-name" x={CX} y="78" text-anchor="middle">ΚΡΟΝΟΣ</text>
+      {swallowed.map((name, i) => (
+        <g class:list={['kj-tok', { 'is-stone': i === 5 }]} data-tok style={`--y:${slotY(i)}px`}>
+          {i === 5
+            ? <path d="M112 3Q120-3 140-1Q170-6 200 0Q226 2 229 12Q231 26 214 29Q176 33 134 30Q110 30 109 18Q107 8 112 3Z" />
+            : <rect x="106" y="0" width="128" height="30" rx="15" />}
+          <text x={CX} y="21" text-anchor="middle">{i < 5 ? `${i + 1}. ${name}` : name}</text>
+        </g>
+      ))}
+    </svg>
+    <div class="kj-side">
+      <p class="vp-label">The belly of Kronos</p>
+      <p class="vp-say kj-say" aria-live="polite" data-kj-say>{say[6]}</p>
+      <div class="kj-btns" hidden data-kj-btns>
+        <button class="vp-btn" type="button" data-kj="play">Play</button>
+        <button class="vp-btn" type="button" data-kj="-1">Back</button>
+        <button class="vp-btn" type="button" data-kj="1">Next</button>
+      </div>
+      <div class="kj-lists">
+        <div>
+          <p class="vp-label">Swallowed</p>
+          <ol data-kj-in>{swallowed.map((n) => <li class="is-on">{n}</li>)}</ol>
+        </div>
+        <div>
+          <p class="vp-label">Brought up</p>
+          <ol data-kj-out>{[...swallowed].reverse().map((n) => <li>{n}</li>)}</ol>
+        </div>
+      </div>
+    </div>
+  </div>
+  <Fragment slot="caption"><slot /></Fragment>
+</VasePanel>
+
+<script>
+  const init = () => {
+    for (const root of document.querySelectorAll<HTMLElement>('[data-kronos-jar]:not([data-bound])')) {
+      root.dataset.bound = '1';
+      const say: string[] = JSON.parse(root.dataset.say!);
+      const q = <T extends Element>(s: string) => Array.from(root.querySelectorAll<T>(s));
+      const toks = q<SVGGElement>('[data-tok]');
+      const ins = q<HTMLLIElement>('[data-kj-in] li');
+      const outs = q<HTMLLIElement>('[data-kj-out] li');
+      const voice = root.querySelector('[data-kj-say]')!;
+      const [play, back, next] = q<HTMLButtonElement>('[data-kj]') as [HTMLButtonElement, HTMLButtonElement, HTMLButtonElement];
+      root.querySelector<HTMLElement>('[data-kj-btns]')!.hidden = false;
+      let k = 6;
+      let timer = 0;
+
+      const show = () => {
+        const inside = k <= 6 ? k : 12 - k;
+        toks.forEach((t, i) => t.classList.toggle('is-out', i >= inside));
+        ins.forEach((li, i) => li.classList.toggle('is-on', i < k));
+        outs.forEach((li, i) => li.classList.toggle('is-on', i < k - 6));
+        voice.textContent = say[k]!;
+        back.disabled = k === 0;
+        next.disabled = k === 12;
+      };
+      const stop = () => {
+        window.clearInterval(timer);
+        timer = 0;
+        play.textContent = 'Play';
+      };
+      const go = (n: number) => { k = Math.min(12, Math.max(0, n)); show(); };
+
+      play.addEventListener('click', () => {
+        if (timer) { stop(); return; }
+        go(0);
+        play.textContent = 'Stop';
+        timer = window.setInterval(() => {
+          if (!root.isConnected) { stop(); return; }
+          go(k + 1);
+          if (k === 12) stop();
+        }, 1500);
+      });
+      back.addEventListener('click', () => { stop(); go(k - 1); });
+      next.addEventListener('click', () => { stop(); go(k + 1); });
+      show();
+    }
+  };
+  document.addEventListener('astro:page-load', init);
+</script>
+
+<style>
+  .kj { display: grid; gap: 1.2rem; justify-items: center; }
+  .kj svg { max-width: 22rem; }
+  .kj-side { width: 100%; display: grid; gap: 0.9rem; align-content: center; }
+  .kj-body { fill: color-mix(in srgb, var(--clay) 9%, var(--glaze)); stroke: var(--clay); stroke-width: 3; }
+  .kj-foot { fill: var(--glaze); stroke: var(--clay); stroke-width: 3; }
+  .kj-handle { fill: none; stroke: var(--clay); stroke-width: 11; stroke-linecap: round; }
+  .kj-tongues { stroke: var(--clay); stroke-width: 2.4; stroke-linecap: round; opacity: 0.8; }
+  .kj-name { fill: var(--slip); font-size: 21px; letter-spacing: 0.24em; }
+  .kj-tok { transform: translateY(var(--y)); transition: transform 700ms var(--ease-ink), opacity 420ms ease; }
+  .kj-tok.is-out { transform: translateY(-34px); opacity: 0; }
+  .kj-tok rect { fill: var(--clay); }
+  .kj-tok.is-stone path { fill: var(--slip); }
+  .kj-tok text { fill: var(--glaze); font-size: 18px; font-weight: 600; }
+  .kj-say { min-height: 5.1em; }
+  .kj-btns { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+  .kj-btns[hidden] { display: none; }
+  .kj-lists { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  .kj-lists ol { margin: 0.3rem 0 0; padding-left: 1.4rem; line-height: 1.55; list-style: decimal; }
+  .kj-lists li { opacity: 0.42; transition: opacity 400ms ease; }
+  .kj-lists li.is-on { opacity: 1; }
+  .kj-lists li::marker { color: var(--clay); }
+
+  @container (min-width: 40rem) {
+    .kj { grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); gap: 2.4rem; align-items: center; }
+    .kj-say { font-size: 1.35rem; min-height: 6.2em; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .kj-tok, .kj-lists li { transition: none; }
+  }
+</style>

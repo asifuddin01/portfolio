@@ -1,0 +1,60 @@
+---
+/**
+ * The succession as three bands of a painted pot. In each band the king is on
+ * the left and his youngest child on the right; the thread carries that child
+ * down to the throne. What Gaia does to bring it about is written on the thread.
+ * It is ordinary text in a grid, so it reads aloud and reflows on a phone.
+ */
+import VasePanel from './VasePanel.astro';
+
+const bands = [
+  { king: 'Ouranos', role: 'Sky', kids: ['Okeanos', 'Koios', 'Krios', 'Hyperion', 'Iapetos', 'Theia', 'Rhea', 'Themis', 'Mnemosyne', 'Phoibe', 'Tethys', 'three Cyclopes', 'three Hundred-Handers'], last: 'Kronos', note: 'youngest Titan', gaia: 'Gaia makes the sickle and asks for a volunteer.' },
+  { king: 'Kronos', role: 'second king', kids: ['Hestia', 'Demeter', 'Hera', 'Hades', 'Poseidon'], last: 'Zeus', note: 'youngest child', gaia: 'Gaia warns the father, then hides the son.' },
+  { king: 'Zeus', role: 'third king', kids: ['Athena', 'the Hours', 'the Fates', 'the Graces', 'Persephone', 'the Muses', 'Apollo', 'Artemis', 'Hebe', 'Ares', 'Eileithyia'], last: 'no one', note: 'a son stronger than his father', gaia: 'Gaia warns him in time. The mother is swallowed, and the son is never born.' },
+];
+---
+<VasePanel wide>
+  <ol class="kf">
+    {bands.map((b, i) => (
+      <li class:list={['kf-band', { 'is-last': i === 2 }]}>
+        <div class="kf-king"><span class="kf-name">{b.king}</span><span class="kf-role">{b.role}</span></div>
+        <ul class="kf-kids">{b.kids.map((k) => <li>{k}</li>)}</ul>
+        <div class="kf-heir"><span class="kf-name">{b.last}</span><span class="kf-role">{b.note}</span></div>
+        <div class="kf-turn">
+          {i < 2 && <svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path d="M91 0V8L9 32V40" /></svg>}
+          <p><span>{b.gaia}</span></p>
+        </div>
+      </li>
+    ))}
+  </ol>
+  <Fragment slot="caption"><slot /></Fragment>
+</VasePanel>
+
+<style>
+  .kf, .kf-kids { list-style: none; margin: 0; padding: 0; }
+  .kf li { margin: 0; }
+  .kf-band { display: grid; gap: 0.7rem; }
+  .kf-king, .kf-heir { display: grid; align-content: center; justify-items: center; gap: 0.1rem; padding: 0.7rem 0.6rem; text-align: center; }
+  .kf-king { background: var(--clay); color: var(--glaze); }
+  .kf-heir { border: 2px solid var(--clay); }
+  .kf-name { font-family: var(--font-display); font-size: 1.5rem; line-height: 1.15; }
+  .kf-role { font-size: 0.95rem; font-style: italic; line-height: 1.25; }
+  .is-last .kf-heir { border-style: dashed; border-color: var(--slip); }
+  .kf-kids { display: flex; flex-wrap: wrap; gap: 0.15rem 0.95rem; align-content: center; justify-content: center; font-size: 1.05rem; line-height: 1.5; }
+  .kf-turn { position: relative; display: grid; place-items: center; min-height: 5.4rem; }
+  /* On a phone the thread runs straight down; wider, it crosses to the throne. */
+  .kf-band:not(.is-last) .kf-turn::before { content: ''; position: absolute; inset: 0 auto 0 50%; border-left: 2px solid var(--slip); }
+  .kf-turn svg { display: none; }
+  .kf-turn path { fill: none; stroke: var(--slip); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .kf-turn p { position: relative; text-align: center; font-size: 1.05rem; line-height: 1.6; max-width: 30ch; }
+  .kf-turn span { background: var(--glaze); padding: 0.1rem 0.4rem; box-decoration-break: clone; -webkit-box-decoration-break: clone; color: var(--slip); }
+
+  @container (min-width: 38rem) {
+    .kf-band { grid-template-columns: 9.5rem minmax(0, 1fr) 9.5rem; }
+    .kf-turn { grid-column: 1 / -1; min-height: 6rem; }
+    .kf-band:not(.is-last) .kf-turn::before { content: none; }
+    .kf-turn svg { display: block; position: absolute; inset: 0; height: 100%; max-height: none !important; }
+    .kf-turn p { max-width: none; }
+    .is-last .kf-turn { min-height: 3.4rem; }
+  }
+</style>

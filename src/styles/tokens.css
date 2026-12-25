@@ -36,6 +36,16 @@
   --lesion-cws: #93A98F;
   --lesion-ves: #2F566D;
 
+  /* ---- Attic vase: the drawn figures of the Greek book of Numina ----
+     Clay and gloss sampled from the Met's pelike 06.1021.144. Identical in
+     both modes, as a pot is: a black-glazed panel, the figures left in clay. */
+  --glaze:      #1A1012;
+  --glaze-high: #2D1D21;
+  --clay:       #DE8D48;
+  --clay-deep:  #A95D2C;
+  --slip:       #F0E2C6;
+  --madder:     #D2685A;
+
   /* ---- Families ---- */
   --font-display: 'Bodoni Moda Variable', 'Bodoni Moda', var(--fallback-display), serif;
   --font-body:    'EB Garamond Variable', 'EB Garamond', var(--fallback-body), serif;
