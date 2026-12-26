@@ -53,8 +53,8 @@ const say = (w: string) => w.replace('a2', 'a₂');
 </VasePanel>
 
 <style>
-  .ct { display: grid; gap: 1.3rem; }
   .ct section { break-inside: avoid; }
+  .ct section + section { margin-top: 1.3rem; }
   .ct .vp-label { margin: 0 0 0.5rem; }
   .ct ul {
     margin: 0;

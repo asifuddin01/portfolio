@@ -48,7 +48,8 @@ const team = [haul, haulWoman, haul, haul, haulWoman, haul, haulWoman, haul];
 </VasePanel>
 
 <style>
-  .gr { display: grid; gap: 1.8rem; }
+  .gr > div { break-inside: avoid; }
+  .gr > div + div { margin-top: 1.8rem; }
   .gr svg { overflow: hidden; margin-bottom: 0.7rem; }
   .gr-hill, .gr-earth { fill: var(--clay); }
   .gr-snow { fill: var(--slip); }
@@ -61,7 +62,10 @@ const team = [haul, haulWoman, haul, haul, haulWoman, haul, haulWoman, haul];
   .gr-tree { fill: var(--clay); }
   .gr-hang { transform-origin: 238px 106px; }
 
-  @container (min-width: 24rem) { .gr { grid-template-columns: 1fr 1fr; gap: 1.4rem; } }
+  @container (min-width: 24rem) {
+    .gr { display: grid; grid-template-columns: 1fr 1fr; gap: 1.4rem; }
+    .gr > div + div { margin-top: 0; }
+  }
 
   :global([data-motion='running']:not([data-motion-visible='false'])) .gr-god { animation: gr-heave 3.2s var(--ease-ink) calc(var(--i) * 45ms) infinite both; }
   :global([data-motion='running']:not([data-motion-visible='false'])) .gr-hang { animation: gr-sway 6s ease-in-out infinite alternate; }

@@ -41,6 +41,10 @@ const { wide = false, motion } = Astro.props;
     mask: var(--key) repeat-x center / 24px 15px;
   }
   .vp-body { container-type: inline-size; padding: 1.1rem 0.35rem; }
+  /* Safari cuts straight through a grid or a flex box at the foot of a page in
+     the book view, and will only move it over whole. So a figure is a grid just
+     where it has columns, and each part that has to stay in one piece says so. */
+  .vp-body > *, .vp-body svg { break-inside: avoid; }
   .vp-body svg { display: block; width: 100%; height: auto; overflow: visible; font-family: var(--font-body); }
   .vp-body, .vp-body p { text-align: left; hyphens: manual; -webkit-hyphens: manual; }
   .vp-body p { margin: 0; text-indent: 0 !important; }

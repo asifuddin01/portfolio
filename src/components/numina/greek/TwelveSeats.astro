@@ -57,7 +57,7 @@ const always = (n: Emblem) => lists.every((l) => l.seats.includes(n));
 </VasePanel>
 
 <style>
-  .ts fieldset { display: flex; gap: 0.4rem; max-width: 22rem; margin: 0 0 1.1rem; padding: 0; border: 0; min-width: 0; }
+  .ts fieldset { break-inside: avoid; display: flex; gap: 0.4rem; max-width: 22rem; margin: 0 0 1.1rem; padding: 0; border: 0; min-width: 0; }
   .ts legend { padding: 0; margin-bottom: 0.5rem; }
   .ts label { position: relative; display: flex; flex: 1 1 auto; }
   .ts input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
@@ -70,8 +70,8 @@ const always = (n: Emblem) => lists.every((l) => l.seats.includes(n));
   .ts:has([value='frieze']:checked) .is-frieze,
   .ts:has([value='altars']:checked) .is-altars,
   .ts:has([value='relief']:checked) .is-relief { display: block; }
-  .ts ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem 0.5rem; margin: 1.1rem 0; padding: 0; list-style: none; }
-  .ts li { display: grid; justify-items: center; gap: 0.35rem; margin: 0; text-align: center; font-size: 1rem; line-height: 1.25; }
+  .ts ol { margin: 1.1rem 0; padding: 0; list-style: none; text-align: center; text-wrap: wrap; }
+  .ts li { display: inline-grid; vertical-align: top; justify-items: center; gap: 0.35rem; width: 30%; margin: 0 1% 1rem; font-size: 1rem; line-height: 1.25; }
   .ts li svg { --cut: var(--clay); width: min(100%, 6.4rem); color: var(--glaze); }
   .ts li circle { fill: var(--cut); }
   .ts li .ts-ring { fill: none; stroke: var(--glaze); stroke-width: 1; }
@@ -82,6 +82,9 @@ const always = (n: Emblem) => lists.every((l) => l.seats.includes(n));
   .ts-key i { display: inline-block; width: 0.85rem; height: 0.85rem; margin-right: 0.5rem; border-radius: 50%; background: var(--clay); }
   .ts-key .is-pale { background: var(--slip); }
 
-  @container (min-width: 22rem) { .ts ol { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  @container (min-width: 22rem) {
+    .ts ol { break-inside: avoid; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem 0.5rem; }
+    .ts li { width: auto; margin: 0; }
+  }
   @container (min-width: 29rem) { .ts ol { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 </style>

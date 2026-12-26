@@ -138,9 +138,9 @@ const slotY = (i: number) => 12 + 400 * S - 34 - i * 34;
 </script>
 
 <style>
-  .kj { display: grid; gap: 1.2rem; justify-items: center; }
-  .kj svg { max-width: 22rem; }
-  .kj-side { width: 100%; display: grid; gap: 0.9rem; align-content: center; }
+  .kj svg { max-width: 22rem; margin-inline: auto; }
+  .kj-side { margin-top: 1.2rem; }
+  .kj-side > * + * { margin-top: 0.9rem; }
   .kj-body { fill: color-mix(in srgb, var(--clay) 9%, var(--glaze)); stroke: var(--clay); stroke-width: 3; }
   .kj-foot { fill: var(--glaze); stroke: var(--clay); stroke-width: 3; }
   .kj-handle { fill: none; stroke: var(--clay); stroke-width: 11; stroke-linecap: round; }
@@ -152,6 +152,7 @@ const slotY = (i: number) => 12 + 400 * S - 34 - i * 34;
   .kj-tok.is-stone path { fill: var(--slip); }
   .kj-tok text { fill: var(--glaze); font-size: 18px; font-weight: 600; }
   .kj-say { min-height: 5.1em; }
+  .kj-btns, .kj-lists { break-inside: avoid; }
   .kj-btns { display: flex; flex-wrap: wrap; gap: 0.6rem; }
   .kj-btns[hidden] { display: none; }
   .kj-lists { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
@@ -161,7 +162,8 @@ const slotY = (i: number) => 12 + 400 * S - 34 - i * 34;
   .kj-lists li::marker { color: var(--clay); }
 
   @container (min-width: 40rem) {
-    .kj { grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); gap: 2.4rem; align-items: center; }
+    .kj { display: grid; grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); gap: 2.4rem; align-items: center; }
+    .kj-side { margin-top: 0; }
     .kj-say { font-size: 1.35rem; min-height: 6.2em; }
   }
   @media (prefers-reduced-motion: reduce) {

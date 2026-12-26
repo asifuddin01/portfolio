@@ -37,9 +37,9 @@ const painters = [
 </VasePanel>
 
 <style>
-  .pt { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.3rem 0.9rem; margin: 0; padding: 0; list-style: none; }
-  .pt li { display: grid; gap: 0.5rem; align-content: start; margin: 0; text-align: center; font-size: 1.02rem; line-height: 1.35; }
-  .pt li:last-child { grid-column: 1 / -1; justify-self: center; width: calc(50% - 0.45rem); }
+  .pt { margin: 0; padding: 0; list-style: none; text-align: center; text-wrap: wrap; } /* Safari's text-wrap: pretty would leave the first painter alone */
+  .pt li { display: inline-grid; vertical-align: top; gap: 0.5rem; align-content: start; width: 46%; margin: 0 1% 1.3rem; font-size: 1.02rem; line-height: 1.35; text-wrap: balance; }
+  .pt li:last-child { margin-bottom: 0; }
   .pt-easel { fill: none; stroke: var(--clay-deep); stroke-width: 4; stroke-linecap: round; }
   .pt-panel { fill: var(--clay); stroke: var(--slip); stroke-width: 3; }
   .pt-panel.is-empty { fill: var(--glaze); }
@@ -50,10 +50,10 @@ const painters = [
   .pt-floor { stroke: var(--clay); stroke-width: 2; }
 
   @container (min-width: 24rem) {
-    .pt { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-    .pt li { grid-column: span 2; }
+    .pt { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1.3rem 0.9rem; }
+    .pt li { grid-column: span 2; width: auto; margin: 0; }
     .pt li:nth-child(4) { grid-column: 2 / span 2; }
-    .pt li:last-child { grid-column: 4 / span 2; justify-self: auto; width: auto; }
+    .pt li:last-child { grid-column: 4 / span 2; }
   }
   @container (min-width: 44rem) {
     .pt { grid-template-columns: repeat(5, minmax(0, 1fr)); }
