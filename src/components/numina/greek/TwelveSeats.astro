@@ -61,7 +61,7 @@ const always = (n: Emblem) => lists.every((l) => l.seats.includes(n));
   .ts legend { padding: 0; margin-bottom: 0.5rem; }
   .ts label { position: relative; display: flex; flex: 1 1 auto; }
   .ts input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-  .ts label span { flex: 1; min-height: 2.75rem; display: grid; place-items: center; padding: 0.35rem 0.5rem; border: 1px solid var(--clay); font-size: 1rem; line-height: 1.3; }
+  .ts label span { flex: 1; min-height: 2.75rem; display: grid; place-items: center; padding: 0.35rem 0.2rem; border: 1px solid var(--clay); font-size: 1rem; line-height: 1.3; }
   .ts input:hover + span { background: var(--glaze-high); }
   .ts input:checked + span { background: var(--clay); color: var(--glaze); }
   .ts input:focus-visible + span { outline: 2px solid var(--slip); outline-offset: 2px; }
@@ -71,7 +71,7 @@ const always = (n: Emblem) => lists.every((l) => l.seats.includes(n));
   .ts:has([value='altars']:checked) .is-altars,
   .ts:has([value='relief']:checked) .is-relief { display: block; }
   .ts ol { margin: 1.1rem 0; padding: 0; list-style: none; text-align: center; text-wrap: wrap; }
-  .ts li { display: inline-grid; vertical-align: top; justify-items: center; gap: 0.35rem; width: 30%; margin: 0 1% 1rem; font-size: 1rem; line-height: 1.25; }
+  .ts li { display: inline-grid; grid-template-columns: 100%; vertical-align: top; justify-items: center; gap: 0.35rem; width: 30%; margin: 0 1.5% 1rem; font-size: 1rem; line-height: 1.25; }
   .ts li svg { --cut: var(--clay); width: min(100%, 6.4rem); color: var(--glaze); }
   .ts li circle { fill: var(--cut); }
   .ts li .ts-ring { fill: none; stroke: var(--glaze); stroke-width: 1; }
