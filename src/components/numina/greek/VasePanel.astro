@@ -35,6 +35,7 @@ const { wide = false, motion } = Astro.props;
   .vp-panel::after {
     content: '';
     display: block;
+    break-inside: avoid;
     height: 15px;
     background: var(--clay);
     -webkit-mask: var(--key) repeat-x center / 24px 15px;
