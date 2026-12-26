@@ -23,22 +23,22 @@ export const MUSCLE_NAMES: Record<Muscle, string> = {
   abductors: 'Abductors', calves: 'Calves',
 };
 
-/** What weekly volume is tallied under. A set counts once per group. */
-export const GROUPS: readonly { key: string; name: string; muscles: readonly Muscle[] }[] = [
-  { key: 'chest', name: 'Chest', muscles: ['chest'] },
-  { key: 'back', name: 'Back', muscles: ['lats', 'upper-back', 'lower-back'] },
-  { key: 'traps', name: 'Traps', muscles: ['traps'] },
-  { key: 'front-delt', name: 'Front delts', muscles: ['front-delt'] },
-  { key: 'side-delt', name: 'Side delts', muscles: ['side-delt'] },
-  { key: 'rear-delt', name: 'Rear delts', muscles: ['rear-delt'] },
-  { key: 'biceps', name: 'Biceps', muscles: ['biceps'] },
-  { key: 'triceps', name: 'Triceps', muscles: ['triceps'] },
-  { key: 'forearms', name: 'Forearms', muscles: ['forearms'] },
-  { key: 'quads', name: 'Quads', muscles: ['quads'] },
-  { key: 'hamstrings', name: 'Hamstrings', muscles: ['hamstrings'] },
-  { key: 'hips', name: 'Glutes and hips', muscles: ['glutes', 'adductors', 'abductors'] },
-  { key: 'calves', name: 'Calves', muscles: ['calves'] },
-  { key: 'abs', name: 'Abs', muscles: ['abs', 'obliques'] },
+/** What weekly volume is tallied under. A set counts once per group. `area` is the part of the body, and with it the colour. */
+export const GROUPS: readonly { key: string; name: string; area: string; muscles: readonly Muscle[] }[] = [
+  { key: 'chest', name: 'Chest', area: 'chest', muscles: ['chest'] },
+  { key: 'back', name: 'Back', area: 'back', muscles: ['lats', 'upper-back', 'lower-back'] },
+  { key: 'traps', name: 'Traps', area: 'back', muscles: ['traps'] },
+  { key: 'front-delt', name: 'Front delts', area: 'shoulders', muscles: ['front-delt'] },
+  { key: 'side-delt', name: 'Side delts', area: 'shoulders', muscles: ['side-delt'] },
+  { key: 'rear-delt', name: 'Rear delts', area: 'shoulders', muscles: ['rear-delt'] },
+  { key: 'biceps', name: 'Biceps', area: 'arms', muscles: ['biceps'] },
+  { key: 'triceps', name: 'Triceps', area: 'arms', muscles: ['triceps'] },
+  { key: 'forearms', name: 'Forearms', area: 'arms', muscles: ['forearms'] },
+  { key: 'quads', name: 'Quads', area: 'legs', muscles: ['quads'] },
+  { key: 'hamstrings', name: 'Hamstrings', area: 'legs', muscles: ['hamstrings'] },
+  { key: 'hips', name: 'Glutes and hips', area: 'legs', muscles: ['glutes', 'adductors', 'abductors'] },
+  { key: 'calves', name: 'Calves', area: 'legs', muscles: ['calves'] },
+  { key: 'abs', name: 'Abs', area: 'core', muscles: ['abs', 'obliques'] },
 ];
 
 /** What a movement is done with, for the buttons that narrow a list of them. */
@@ -152,6 +152,8 @@ export const swapsFor = once((m, mv): string[] => {
   return [...named, ...rest.sort((a, b) => b[1] - a[1] || MOVES[a[0]].name.localeCompare(MOVES[b[0]].name)).map(([k]) => k)];
 });
 
+/** The muscles a movement's sets count toward. */
+export const musclesOf = (mv: string): readonly Muscle[] => MOVES[mv]?.p ?? [];
 /** The muscle group keys a movement's sets count toward, each once. */
 export function groupsOf(mv: string): string[] {
   const m = MOVES[mv];

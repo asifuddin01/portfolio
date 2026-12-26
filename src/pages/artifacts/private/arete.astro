@@ -206,7 +206,20 @@ const VIEWS = [
     padding-top: clamp(2rem, 6vh, 4.5rem);
     padding-bottom: 7rem;
     max-width: min(100%, 84rem);
+    /* The parts of the body, each its own colour: any two stay apart in every kind of colour vision. */
+    --area-chest: #A14759; --area-back: #005591; --area-shoulders: #B58127; --area-arms: #2CA093; --area-legs: #8C7ED0; --area-core: #3C5F00;
+    --body-skin: color-mix(in oklab, #a08a5c 42%, var(--pl-card)); --body-none: color-mix(in oklab, #a08a5c 20%, var(--pl-card)); --body-rim: color-mix(in oklab, #6b5d3c 72%, var(--pl-card));
   }
+  [data-theme='nocturne'] .pl {
+    --area-chest: #BD6065; --area-back: #336DA1; --area-shoulders: #B39532; --area-arms: #36ACA8; --area-legs: #988BDD; --area-core: #637103;
+    --body-skin: color-mix(in oklab, var(--ink) 15%, var(--pl-card)); --body-none: color-mix(in oklab, var(--ink) 25%, var(--pl-card)); --body-rim: #0d0b0a;
+  }
+  .pl [data-a='chest'] { --hue: var(--area-chest); }
+  .pl [data-a='back'] { --hue: var(--area-back); }
+  .pl [data-a='shoulders'] { --hue: var(--area-shoulders); }
+  .pl [data-a='arms'] { --hue: var(--area-arms); }
+  .pl [data-a='legs'] { --hue: var(--area-legs); }
+  .pl [data-a='core'] { --hue: var(--area-core); }
   .pl-kicker { font-family: var(--font-mono); font-size: var(--t-xs); letter-spacing: 0.2em; text-transform: uppercase; text-wrap: balance; color: var(--brass-text); margin: 0 0 0.7rem; }
   .pl-h1 { font-size: clamp(var(--t-2xl), 6vw, 4.4rem); line-height: 1; margin: 0 0 0.5rem; }
   .pl-gloss { font-family: var(--font-display); font-style: italic; font-size: var(--t-md); color: var(--fundus); margin: 0 0 1.1rem; max-width: 62ch; }
@@ -536,18 +549,62 @@ const VIEWS = [
   .pl-multi > div { min-width: 0; }
   .pl-multi h4 { font-family: var(--font-body); font-weight: 500; font-size: var(--t-sm); margin: 0; }
   .pl-multi p { margin: 0; font-family: var(--font-mono); font-size: var(--t-xs); color: var(--ink-soft); }
-  .pl-vol { display: grid; grid-template-columns: minmax(0, 1fr) minmax(12rem, 20rem); gap: 1.5rem 2.5rem; align-items: center; }
-  @media (max-width: 40rem) { .pl-vol { grid-template-columns: minmax(0, 1fr); } }
-  .pl-bars { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; gap: 0.45rem; }
-  .pl-bars li { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) 3.2rem; gap: 0.6rem; align-items: center; font-size: var(--t-sm); }
-  .pl-bars .track { position: relative; height: 12px; border-radius: 0 4px 4px 0; background: var(--pl-soft); }
-  .pl-bars .fill { position: absolute; inset: 0 auto 0 0; border-radius: 0 4px 4px 0; background: var(--pl-work); }
+  .pl-volbox { container-type: inline-size; margin-top: 1rem; }
+  .pl-vol { display: grid; gap: 1.2rem 2.5rem; align-items: center; }
+  .pl-stage { min-width: 0; text-align: center; }
+  .pl-stage .pl-map { gap: 1.2rem; }
+  .pl-stage .pl-map svg { max-width: 15.5rem; min-width: 0; }
+  .pl-now { margin: 0.7rem auto 0.6rem; min-height: 3.2em; max-width: 46ch; font-size: var(--t-sm); line-height: 1.6; color: var(--ink-soft); text-wrap: balance; }
+  .pl-now b { font-weight: 500; color: var(--ink); }
+  .pl-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.1rem 2.5rem; }
+  .pl-bars button { display: grid; grid-template-columns: 5.7rem minmax(0, 1fr) 4rem; gap: 0.5rem; align-items: center; width: 100%; min-height: 1.9rem; padding: 0.1rem 0.4rem; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-size: var(--t-sm); text-align: left; cursor: pointer; }
+  .pl-bars button:is(:hover, [aria-pressed='true']) { background: var(--pl-soft); }
+  .pl-bars .track { position: relative; height: 10px; border-radius: 0 4px 4px 0; background: color-mix(in oklab, var(--hue) 24%, var(--pl-card)); }
+  .pl-bars .fill { position: absolute; inset: 0 auto 0 0; border-radius: 0 4px 4px 0; background: var(--hue); }
   .pl-bars .n { font-family: var(--font-mono); font-size: var(--t-xs); color: var(--ink-soft); text-align: right; font-variant-numeric: tabular-nums; }
+  .pl-bars .n i { font-style: normal; color: var(--ink); }
+  /* Wide enough, the bars stand beside the body. */
+  @container (min-width: 30rem) { .pl-bars { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @container (min-width: 66rem) {
+    .pl-vol { grid-template-columns: 19rem minmax(0, 1fr); }
+    .pl-stage { order: 1; }
+    .pl-bars { grid-template-columns: minmax(0, 1fr); }
+  }
   .pl-map { display: flex; gap: 0.3rem; justify-content: center; }
-  .pl-map svg { width: 50%; max-width: 9.5rem; height: auto; background: none; }
-  .pl-map path[data-g] { cursor: help; }
-  .pl-legend { display: flex; align-items: center; gap: 0.4rem; font-family: var(--font-mono); font-size: 0.65rem; color: var(--ink-soft); justify-content: center; margin-top: 0.4rem; }
-  .pl-legend i { width: 4.5rem; height: 6px; border-radius: 3px; background: linear-gradient(90deg, color-mix(in oklab, var(--oxblood) 8%, var(--pl-card)), var(--oxblood)); }
+  .pl-map svg { width: 50%; max-width: 9.5rem; height: auto; }
+
+  /* The body (src/lib/arete/anatomy.ts), lit from the upper left. */
+  .pl-body { overflow: visible; }
+  .pl-body .rim .bod { fill: var(--body-rim); stroke: var(--body-rim); stroke-width: 2.2; stroke-linejoin: round; }
+  .pl-body .skin .bod { fill: var(--body-skin); }
+  .pl-body .crease { fill: none; stroke: var(--body-rim); stroke-width: 1; stroke-linecap: round; }
+  .pl-body .mu:not([fill]) { fill: var(--body-none); }
+  .pl-body .fib { fill: none; stroke: #000; stroke-opacity: 0.2; stroke-width: 0.55; stroke-linecap: round; }
+  .pl-body .lit, .pl-body .fib { pointer-events: none; }
+  .pl-body .main .mu:not([fill]) { fill: var(--oxblood); }
+  .pl-body .help .mu:not([fill]) { fill: var(--brass); }
+  .pl-body .deep { stop-color: color-mix(in oklab, var(--hue) 84%, #000); }
+  .pl-body .hue { stop-color: var(--hue); }
+  .pl-body .top { stop-color: color-mix(in oklab, var(--hue) 45%, #fff); }
+  .pl-body .rest { stop-color: color-mix(in oklab, var(--hue) 34%, var(--body-none)); }
+  .pl-stage g[data-m] { cursor: pointer; transition: opacity 0.2s var(--ease-out); }
+  .pl-stage .picked g[data-m]:not(.on) { opacity: 0.3; }
+  .pl-stage .flash .mu { animation: pl-full 0.9s var(--ease-out); }
+  @keyframes pl-full { 0% { stroke: color-mix(in oklab, var(--hue) 30%, #fff); stroke-width: 0; } 25% { stroke: color-mix(in oklab, var(--hue) 30%, #fff); stroke-width: 2.6; } 100% { stroke: color-mix(in oklab, var(--hue) 30%, #fff); stroke-width: 0; } }
+  .pl-stage .tag { display: none; font-size: 11.5px; }
+  .pl-stage .tag text { fill: var(--ink); }
+  .pl-stage .tag tspan { fill: var(--ink-soft); font-family: var(--font-mono); font-size: 10px; }
+  .pl-stage .tag.full tspan { fill: var(--ink); }
+  .pl-stage .tag path { fill: none; stroke: var(--ink-soft); stroke-width: 0.7; }
+  .pl-stage .tag .halo { stroke: var(--pl-card); stroke-width: 2.4; stroke-opacity: 0.55; }
+  .pl-stage .tag circle { fill: var(--ink); stroke: var(--pl-card); stroke-width: 0.8; }
+  /* With room, each muscle is named beside the body, once. */
+  @container (min-width: 47rem) {
+    .pl-stage .pl-map { gap: 2.2rem; }
+    .pl-stage svg:first-child { margin-left: 9rem; }
+    .pl-stage svg:last-child { margin-right: 9rem; }
+    .pl-stage .tag { display: block; }
+  }
   .pl-check { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: end; margin-top: 0.8rem; }
   .pl-panel .pl-figs { margin: 0.9rem 0 1.1rem; }
   .pl-say { margin: 0 0 0.4rem; max-width: 62ch; }
@@ -602,14 +659,12 @@ const VIEWS = [
   }
   .pl-mapthumb { display: flex; align-items: center; justify-content: center; background: color-mix(in oklab, var(--pl-card) 70%, var(--paper)); }
   .pl-mapthumb .pl-map { height: 88%; gap: 6%; }
-  .pl-mapthumb .pl-map svg { width: auto; height: 100%; max-width: none; background: none; }
+  .pl-mapthumb .pl-map svg { width: auto; height: 100%; max-width: none; }
   .pl-target { margin: 0.2rem 0 0; display: grid; gap: 0.35rem; }
   .pl-target .pl-map svg { max-width: 8.5rem; }
   .pl-key { display: flex; align-items: center; justify-content: center; gap: 0.35rem 0.5rem; font-family: var(--font-mono); font-size: 0.65rem; color: var(--ink-soft); }
   .pl-key i { width: 0.8rem; height: 0.8rem; border-radius: 3px; background: var(--oxblood); }
   .pl-key i.help { margin-left: 0.6rem; background: var(--brass); }
-  /* A movement's muscles, as wger draws them: red where it works, gold where it helps. */
-  .pl-fig .mg.help { color: var(--brass); }
   .pl-credit { font-size: var(--t-xs); line-height: 1.5; color: var(--ink-soft); margin: 1.4rem 0 0; }
   .pl-credit a { color: inherit; }
   .pl-dlg-fig .pl-credit { margin: 0; }
@@ -640,9 +695,6 @@ const VIEWS = [
   .pl-fig .fg-rope { color: color-mix(in oklab, var(--brass) 55%, var(--ink)); }
   .pl-fig .fg-floor { color: color-mix(in oklab, var(--ink) 6%, var(--fig-bg)); }
   .pl-fig .ghost { opacity: 0.28; }
-  .pl-fig .mb { color: color-mix(in oklab, var(--ink) 16%, var(--fig-bg)); }
-  .pl-fig .mg { color: color-mix(in oklab, var(--oxblood) calc(var(--v, 0) * 92% + 8%), color-mix(in oklab, var(--ink) 16%, var(--fig-bg))); }
-  .pl-fig .mg[data-none] { color: color-mix(in oklab, var(--ink) 16%, var(--fig-bg)); }
 
   /* ---- The movement dialog ---- */
   .pl-dialog {

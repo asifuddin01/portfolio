@@ -15,7 +15,8 @@ import path from 'node:path';
 import {
   EX, CYCLES, KINDS, sessionKey, loadProgram, applyEdits, cycleOf, dayList, editKey, idFor, phaseOf, exercise, grouped, numbered, insertAfter, pairWith, unpaired, placeOf, alone, changeDay, MAX_ROW,
 } from '../src/lib/arete/program.ts';
-import { MOVES, TOOLS, altsOf, swapsFor, groupsOf, restOf, restText } from '../src/lib/arete/moves.ts';
+import { MOVES, TOOLS, MUSCLE_NAMES, altsOf, swapsFor, groupsOf, musclesOf, restOf, restText } from '../src/lib/arete/moves.ts';
+import { bodyMap, TAGS } from '../src/lib/arete/anatomy.ts';
 import {
   plan, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, metricOf, e1rm, bestBefore, sessionSets, daysDone, logged, cell,
   logText, lastLog, tonnage, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp, dayMinutes, weekOrder, weekWords, trend, cardioWeek, liftTrend, verdict, heavier, stranded,
@@ -207,6 +208,28 @@ check('weekly volume: logged sets per group against the plan', () => {
   assert.equal(volume(ctx, 1, 2).chest, 5);
   assert.equal(plannedVolume(2, 1).chest, 9);
   assert.equal(plannedVolume(6, 1).chest, 6); // deload: 2 + 2 + 2, each rounded up
+});
+
+check('weekly volume per muscle, and on one day of the week', () => {
+  const ctx = ctxOf({ 'A1-1': { 2: [60, [8, 8, null]] }, 'A1-2': { 2: [30, [10, 10, 9]] } });
+  assert.deepEqual([volume(ctx, 1, 2, musclesOf).chest, plannedVolume(2, 1, musclesOf).chest], [volume(ctx, 1, 2).chest, plannedVolume(2, 1).chest]);
+  const days = [1, 2, 3, 4, 5].map((d) => volume(ctx, 1, 2, groupsOf, d).chest);
+  assert.deepEqual([days[0], days.reduce((a, b) => a + b)], [volume(ctx, 1, 2).chest, volume(ctx, 1, 2).chest]);
+  assert.equal(volume(ctx, 1, 2, groupsOf, 2).chest, 0);
+});
+
+check('the body: every muscle is drawn, and named beside it once', () => {
+  const drawn = new Set(['front', 'back'].flatMap((v) => bodyMap(v).parts.map((p) => p.m)));
+  for (const m of Object.keys(MUSCLE_NAMES)) assert.ok(drawn.has(m), `${m} is nowhere on the body`);
+  assert.deepEqual([...TAGS.front, ...TAGS.back].map(([m]) => m).sort(), Object.keys(MUSCLE_NAMES).sort());
+  for (const v of ['front', 'back']) {
+    const { head, side, creases, parts } = bodyMap(v);
+    for (const [m] of TAGS[v]) assert.ok(parts.some((p) => p.m === m), `${m} is named on the ${v}, where it is not drawn`);
+    for (const p of [...parts, ...[head, ...side, creases].map((d) => ({ n: 'body', d, f: '', y: [0, 1] }))]) {
+      assert.match(p.d, /^M[-\d]/, p.n);
+      assert.ok(!/NaN|undefined/.test(p.d + p.f) && p.y[0] < p.y[1], `${p.n} is broken`);
+    }
+  }
 });
 
 check('progress: estimated max per session, and the best before a session', () => {

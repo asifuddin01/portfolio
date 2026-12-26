@@ -559,27 +559,27 @@ export function bestBefore(ctx: Ctx, mv: string, c: number, w: number, d: number
   return h.length ? Math.max(...h.map((p) => p.m)) : null;
 }
 
-/** Working sets logged per muscle group in one week. */
-export function volume(ctx: Ctx, c: number, w: number): Record<string, number> {
+/** Working sets logged per muscle group in one week, or on one `day` of it: per muscle, with `of` musclesOf. */
+export function volume(ctx: Ctx, c: number, w: number, of: (mv: string) => readonly string[] = groupsOf, day?: number): Record<string, number> {
   const out: Record<string, number> = Object.fromEntries(GROUPS.map((g) => [g.key, 0]));
-  for (let d = 1; d <= 5; d++) {
+  for (const d of day ? [day] : [1, 2, 3, 4, 5]) {
     for (const x of dayList(w, d, c)) {
       const L = got(ctx, c, x, w);
       const sets = setsDone(L, setsIn(x, w, L));
       if (!sets) continue;
-      for (const g of groupsOf(x.mv)) out[g] += sets;
+      for (const g of of(x.mv)) out[g] = (out[g] ?? 0) + sets;
     }
   }
   return out;
 }
 
-/** Working sets the program plans per muscle group in one week of a cycle. */
-export function plannedVolume(w: number, c: number): Record<string, number> {
+/** Working sets the program plans per muscle group, or per muscle, in one week of a cycle. */
+export function plannedVolume(w: number, c: number, of: (mv: string) => readonly string[] = groupsOf): Record<string, number> {
   const out: Record<string, number> = Object.fromEntries(GROUPS.map((g) => [g.key, 0]));
   for (let d = 1; d <= 5; d++) {
     for (const x of dayList(w, d, c)) {
       const sets = setsIn(x, w);
-      for (const g of groupsOf(x.mv)) out[g] += sets;
+      for (const g of of(x.mv)) out[g] = (out[g] ?? 0) + sets;
     }
   }
   return out;

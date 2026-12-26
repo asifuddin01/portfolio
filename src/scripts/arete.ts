@@ -11,14 +11,15 @@
  * with it (applyProgram) and keeps it on the device beside the log. The numbers
  * come from src/lib/arete/engine.ts; each movement is shown by its animation or
  * drawings from the exercise library, or a figure from figure.ts where the
- * library had none that fit, beside a map of the muscles it works.
+ * library had none that fit, beside the muscles it works (anatomy.ts).
  */
 import {
   DAYS, DRILLS, KINDS, LIFTS, PHASES, WEEKS, MAX_CYCLE, EX, CYCLES, cycleOf, phaseOf, programDay, dayList, idFor, sessionKey, blockStart, versionOf,
   loadProgram, applyEdits, exercise, grouped, numbered, insertAfter, pairWith, unpaired, placeOf, alone, changeDay, MAX_ROW, type Exercise, type Kind, type Lifts, type Program,
 } from '../lib/arete/program.ts';
-import { MOVES, GROUPS, TOOLS, MUSCLE_NAMES, altsOf, swapsFor, restOf, restText, tempoOf, groupsOf, type Muscle } from '../lib/arete/moves.ts';
-import { Player, timing, phase, muscleMap, type Timing } from '../lib/arete/figure.ts';
+import { MOVES, GROUPS, TOOLS, MUSCLE_NAMES, altsOf, swapsFor, restOf, restText, tempoOf, groupsOf, musclesOf, type Muscle } from '../lib/arete/moves.ts';
+import { bodyMap, TAGS, type Part, type View } from '../lib/arete/anatomy.ts';
+import { Player, timing, phase, type Timing } from '../lib/arete/figure.ts';
 import {
   targetFor, tgtText, lastLog, cell, fmt, rng, unitOf, got, history, metricOf, volume, plannedVolume,
   tonnage, daysDone, sessionSets, recoveryFlag, nextUp, dayInfo, e1rm, logText, logged, lighter, kgAt, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp,
@@ -2059,33 +2060,6 @@ function renderProgress(): void {
     ),
   );
 
-  // Sets per muscle this week against the plan: a map, then the exact numbers.
-  const done = volume(k, ui.c, ui.w);
-  const plan = plannedVolume(ui.w, ui.c);
-  const bars = h(
-    'ul',
-    { class: 'pl-bars' },
-    ...GROUPS.filter((g) => plan[g.key]).map((g) =>
-      h(
-        'li',
-        {},
-        h('span', {}, g.name),
-        h('span', { class: 'track', title: `${done[g.key]} of ${plan[g.key]} sets` }, h('span', { class: 'fill', style: `width:${Math.min(100, (done[g.key] / plan[g.key]) * 100)}%` })),
-        h('span', { class: 'n' }, `${done[g.key]}/${plan[g.key]}`),
-      ),
-    ),
-  );
-  const sets = (g: string) => region(g).name + (plan[g] ? `: ${done[g] ?? 0} of ${plan[g]} sets` : '');
-  const level = (g: string) => (plan[g] ? Math.min(1, done[g] / plan[g]) : null);
-  const maps = h('div', { class: 'pl-map' }, mapSvg('front', level, sets), mapSvg('back', level, sets));
-  const vol = h(
-    'section',
-    { class: 'pl-panel' },
-    h('h2', {}, `Sets per muscle, week ${ui.w}`),
-    h('p', { class: 'pl-note' }, `Working sets logged against the ${phaseOf(ui.w) === 'deload' ? 'halved deload' : 'planned'} sets. Darker means closer to the plan.`),
-    h('div', { class: 'pl-vol' }, bars, h('div', {}, maps, h('p', { class: 'pl-legend' }, '0', h('i'), 'the plan'))),
-  );
-
   // Tonnage, week by week.
   const tons = Array.from({ length: WEEKS }, (_, i) => ({ x: `W${i + 1}`, y: tonnage(k, ui.c, i + 1), tip: `Week ${i + 1}, cycle ${ui.c}` }));
   const tonPanel = h('section', { class: 'pl-panel' }, h('h2', {}, `Weight lifted, cycle ${ui.c}`), h('p', { class: 'pl-note' }, 'Weight × reps over every working set of the week. The deloads should dip.'), tons.some((t) => t.y) ? chart(tons, { unit: 'kg', label: 'Weight lifted', bars: true }) : h('p', { class: 'pl-empty' }, 'Nothing logged in this cycle yet.'));
@@ -2136,7 +2110,7 @@ function renderProgress(): void {
       : h('p', { class: 'pl-empty' }, 'Your bests appear here as you log.'),
   );
 
-  root.replaceChildren(goals(k), body, lift, keyLifts, vol, tonPanel, recPanel);
+  root.replaceChildren(goals(k), body, lift, keyLifts, musclePanel(k), tonPanel, recPanel);
 }
 
 /** The goals: what shows each of them, what the numbers say together, and what to do about it. */
@@ -2172,37 +2146,194 @@ function goals(k: Ctx): HTMLElement {
   );
 }
 
-/** The muscle group a region of the body map stands for. */
-const region = (g: string) => GROUPS.find((x) => x.key === g)!;
+/* ------------------------------------------------------- the body ---- */
 
-/** The body from the front or behind, each muscle group shaded by `level`, 0–1, or plain for null. */
-function mapSvg(view: 'front' | 'back', level: (g: string) => number | null, title: (g: string) => string): SVGSVGElement {
-  const mm = muscleMap(view);
-  const svg = s('svg', { class: 'pl-fig', viewBox: mm.viewBox, role: 'img', 'aria-label': `Muscle map, ${view}` });
-  for (const sh of mm.shapes) {
-    const p = s('path', { d: sh.d, class: sh.c });
-    if (sh.w != null) p.setAttribute('stroke-width', String(sh.w));
-    if (sh.g) {
-      const v = level(sh.g);
-      p.dataset.g = sh.g;
-      if (v == null) p.setAttribute('data-none', '');
-      else p.style.setProperty('--v', String(v));
-      p.append(s('title', {}, title(sh.g)));
-    }
-    svg.append(p);
-  }
-  return svg;
+const groupOf = (m: Muscle) => GROUPS.find((g) => g.muscles.includes(m))!;
+const MUSCLES = Object.keys(MUSCLE_NAMES) as Muscle[];
+/** Both sides of a drawing of which one is written down. */
+const halves = (...kids: SVGElement[]): SVGElement[] => [...kids, s('g', { transform: 'scale(-1 1)' }, ...kids.map((x) => x.cloneNode(true)))];
+/** How many bodies have been drawn: a gradient is found by its id, and the page can hold several. */
+let bodies = 0;
+
+/**
+ * The body from the front or from behind, each muscle a group named by
+ * `data-m`. With `count`, which says how many of its sets are done, a muscle
+ * is a vessel in the colour of its part of the body, for fillTo to fill, and is
+ * named beside it where there is room; without it, one flat colour.
+ */
+function bodySvg(view: View, says: (m: Muscle) => string, count?: (m: Muscle) => string): SVGSVGElement {
+  const { head, side, creases, parts } = bodyMap(view);
+  const id = `pl-body-${++bodies}`;
+  const lit = `url(#${id})`;
+  const here = MUSCLES.filter((m) => parts.some((p) => p.m === m));
+  const path = (d: string, cls: string, more: Record<string, string> = {}) => s('path', { d, class: cls, ...more });
+  const drawn = (list: Part[], fill?: string) =>
+    halves(...list.flatMap((p) => [path(p.d, 'mu', fill ? { fill } : {}), path(p.d, 'lit', { fill: lit }), ...(p.f ? [path(p.f, 'fib')] : [])]));
+  const under = () => [...halves(...side.map((d) => path(d, 'bod'))), path(head, 'bod')];
+  const vessel = (m: Muscle) => {
+    const ys = parts.filter((p) => p.m === m).flatMap((p) => p.y);
+    return s('linearGradient', { id: `${id}-${m}`, gradientUnits: 'userSpaceOnUse', x1: 0, x2: 0, y1: Math.max(...ys) + 1.5, y2: Math.min(...ys) - 1.5, 'data-m': m, 'data-a': groupOf(m).area },
+      ...['deep', 'hue', 'top', 'top', 'rest', 'rest'].map((c) => s('stop', { class: c, offset: 0 })));
+  };
+  const tag = ([m, at, x, y]: (typeof TAGS)[View][number]) => {
+    const out = view === 'front' ? -1 : 1;
+    const bend = Math.max(x + 4, 104 - Math.abs(at - y));
+    return s('g', { class: 'tag', 'data-m': m, 'data-a': groupOf(m).area },
+      ...['halo', 'lead'].map((c) => path(`M${out * 110} ${at}H${out * bend}L${out * x} ${y}`, c)),
+      s('circle', { cx: out * x, cy: y, r: 1.9 }),
+      s('text', { x: out * 114, y: at + 3.6, 'text-anchor': out < 0 ? 'end' : 'start' }, MUSCLE_NAMES[m], s('tspan', { dx: 5 }, count!(m))));
+  };
+  return s('svg', { class: 'pl-body', viewBox: '-100 0 200 464', role: 'img', 'aria-label': `The muscles from ${view === 'front' ? 'the front' : 'behind'}` },
+    s('defs', {},
+      s('radialGradient', { id, cx: 0.38, cy: 0.3, r: 0.8 }, ...[['#fff', 0.16, 0], ['#fff', 0, 0.45], ['#000', 0.26, 1]].map(([c, o, at]) => s('stop', { 'stop-color': c, 'stop-opacity': o, offset: at }))),
+      ...(count ? here.map(vessel) : [])),
+    s('g', { class: 'rim' }, ...under()),
+    s('g', { class: 'skin' }, ...under(), path(head, 'lit', { fill: lit }), ...halves(path(creases, 'crease'))),
+    s('g', {}, ...drawn(parts.filter((p) => !p.m))),
+    ...here.map((m) => s('g', { 'data-m': m, 'data-a': groupOf(m).area }, ...(count ? [] : [s('title', {}, says(m))]), ...drawn(parts.filter((p) => p.m === m), count && `url(#${id}-${m})`))),
+    ...(count ? TAGS[view].map(tag) : []));
 }
 
 /** The muscles a movement works, front and back: the main ones strong, the helpers light. */
 function targetMap(mv: string): HTMLElement {
   const m = MOVES[mv];
-  const has = (list: readonly Muscle[] | undefined, g: string) => !!list?.some((x) => region(g).muscles.includes(x));
-  const level = (g: string) => (has(m.p, g) || has(m.s, g) ? 1 : null);
-  const title = (g: string) => `${region(g).name}${has(m.p, g) ? ': worked' : has(m.s, g) ? ': helps' : ''}`;
-  const map = h('div', { class: 'pl-map' }, mapSvg('front', level, title), mapSvg('back', level, title));
-  for (const p of $$<SVGPathElement>('path[data-g]', map)) if (!has(m.p, p.dataset.g!) && has(m.s, p.dataset.g!)) p.classList.add('help');
+  const role = (x: Muscle) => (m.p.includes(x) ? 'main' : m.s?.includes(x) ? 'help' : '');
+  const says = (x: Muscle) => MUSCLE_NAMES[x] + { main: ': worked', help: ': helps', '': '' }[role(x)];
+  const map = h('div', { class: 'pl-map' }, bodySvg('front', says), bodySvg('back', says));
+  for (const g of $$<SVGGElement>('g[data-m]', map)) if (role(g.dataset.m as Muscle)) g.classList.add(role(g.dataset.m as Muscle));
   return map;
+}
+
+/** How full each muscle is, 0 to 1 or beyond, and each group of them under `g ` and its key. */
+type Levels = Record<string, number>;
+/** Fills each muscle from the bottom to its level, and each bar. The line a muscle has reached is lighter; with `flash`, one just filled lights up. */
+function fillTo(root: Element, v: Levels, flash = false): void {
+  for (const g of $$<SVGGradientElement>('linearGradient', root)) {
+    const to = Math.min(1, v[g.dataset.m!] ?? 0);
+    const top = to + (to > 0 && to < 1 ? 0.016 : 0);
+    [0, to, to, top, top, 1].forEach((at, i) => g.children[i].setAttribute('offset', at.toFixed(4)));
+  }
+  for (const g of $$<SVGGElement>('g[data-m]', root)) {
+    const full = v[g.dataset.m!] >= 1;
+    g.classList.toggle('flash', full && (g.classList.contains('flash') || (flash && !g.classList.contains('full'))));
+    g.classList.toggle('full', full);
+  }
+  for (const b of $$<HTMLElement>('[data-g]', root)) $<HTMLElement>('.fill', b)!.style.width = `${Math.min(1, v[`g ${b.dataset.g}`] ?? 0) * 100}%`;
+}
+
+/** The week the body on the page was last filled for, and how full it was: a redraw moves only what has changed since. */
+let filled: { week: string; v: Levels } = { week: '', v: {} };
+let fillRun = 0;
+/** Takes the body and its bars through these states, `ms` for each, saying which one it is on, and 0 at the end. */
+function runFill(root: Element, states: Levels[], ms: number, on: (i: number) => void): void {
+  const run = ++fillRun;
+  const last = states.length - 1;
+  let t0 = 0;
+  let step = -1;
+  const frame = (now: number) => {
+    if (run !== fillRun || !root.isConnected) return;
+    t0 ||= now;
+    const at = Math.min(last, (now - t0) / ms);
+    const i = Math.min(last - 1, Math.floor(at));
+    const t = 1 - (1 - (at - i)) ** 3;
+    for (const m in states[last]) filled.v[m] = (states[i][m] ?? 0) + ((states[i + 1][m] ?? 0) - (states[i][m] ?? 0)) * t;
+    fillTo(root, filled.v, true);
+    if (i !== step) on((step = i) + 1);
+    if (at < last) requestAnimationFrame(frame);
+    else on(0);
+  };
+  requestAnimationFrame(frame);
+}
+
+/**
+ * Sets per muscle this week against the plan: the body, whose muscles fill up
+ * in the order the week was trained, and beside it the exact numbers, a bar for
+ * each group. A muscle, its name or its bar shows which is which.
+ */
+function musclePanel(k: Ctx): HTMLElement {
+  const { c, w } = ui;
+  const [done, plan] = [volume(k, c, w), plannedVolume(w, c)];
+  const [did, asked] = [volume(k, c, w, musclesOf), plannedVolume(w, c, musclesOf)];
+  // How full each muscle, and each group of them, is after each day something was logged on.
+  const goal: Levels = { ...Object.fromEntries(MUSCLES.map((m) => [m, asked[m] ?? 0])), ...Object.fromEntries(GROUPS.map((g) => [`g ${g.key}`, plan[g.key]])) };
+  const states: Levels[] = [{}];
+  const names: string[] = [''];
+  const sum: Levels = {};
+  for (const d of [1, 2, 3, 4, 5]) {
+    const day = volume(k, c, w, (mv) => [...musclesOf(mv), ...groupsOf(mv).map((g) => `g ${g}`)], d);
+    if (!MUSCLES.some((m) => day[m])) continue;
+    for (const m in goal) sum[m] = (sum[m] ?? 0) + (day[m] ?? 0);
+    states.push(Object.fromEntries(Object.keys(goal).map((m) => [m, goal[m] ? sum[m] / goal[m] : 0])));
+    names.push(`Day ${d}: ${DAYS[d - 1].name.toLowerCase()}`);
+  }
+  const all = [1, 2, 3, 4, 5].map((d) => sessionSets(k, c, w, d)).reduce((a, x) => ({ done: a.done + x.done + x.extra, planned: a.planned + x.planned }), { done: 0, planned: 0 });
+
+  const now = h('p', { class: 'pl-now' });
+  const rest = () => now.replaceChildren(h('b', {}, `${all.done} of ${all.planned} sets`), ' done this week. Tap a muscle for its own.');
+  const left = (a: number, b: number) => (b ? `${a} of ${b} sets${a < b ? `, ${b - a} to go` : ', the plan is met'}` : a ? `${a} ${a === 1 ? 'set' : 'sets'}, none planned` : 'none planned this week');
+  const latin = (m: Muscle) => [...new Set([...bodyMap('front').parts, ...bodyMap('back').parts].filter((p) => p.m === m).map((p) => p.n.split(',')[0].toLowerCase()))].join(', ');
+  const figures = h('div', { class: 'pl-map' }, ...(['front', 'back'] as const).map((v) => bodySvg(v, () => '', (m) => (asked[m] ? `${did[m] ?? 0}/${asked[m]}${(did[m] ?? 0) >= asked[m] ? ' ✓' : ''}` : '–'))));
+  const bars = h('ul', { class: 'pl-bars' }, ...GROUPS.filter((g) => plan[g.key]).map((g) => {
+    const [a, b] = [done[g.key], plan[g.key]];
+    return h('li', { 'data-a': g.area }, h('button', { type: 'button', 'data-g': g.key, 'aria-pressed': 'false' },
+      h('span', {}, g.name), h('span', { class: 'track' }, h('span', { class: 'fill' })), h('span', { class: 'n' }, a >= b && h('i', { title: 'The plan is met' }, '✓ '), `${a}/${b}`)));
+  }));
+  const again = states.length > 1 && !reduced.matches && h('button', { type: 'button', class: 'pl-btn pl-btn-quiet', onclick: (e: Event) => { e.stopPropagation(); play(states, 900); } }, 'Play the week');
+  const box = h('div', { class: 'pl-vol' }, h('div', { class: 'pl-stage' }, figures, now, again), bars);
+
+  // What is pointed at, or stays picked after a tap: a muscle on the body, or a group on its bar.
+  let picked: string | null = null;
+  const show = (key: string | null) => {
+    const m = MUSCLES.find((x) => x === key?.slice(2) && key[0] === 'm');
+    const g = key ? (m ? groupOf(m) : GROUPS.find((x) => x.key === key.slice(2))!) : null;
+    const on = m ? [m] : (g?.muscles ?? []);
+    now.ariaLive = key ? 'polite' : 'off';
+    figures.classList.toggle('picked', !!key);
+    for (const el of $$<SVGGElement>('g[data-m]', figures)) el.classList.toggle('on', on.includes(el.dataset.m as Muscle));
+    for (const el of $$<HTMLElement>('[data-g]', bars)) el.setAttribute('aria-pressed', String(el.dataset.g === g?.key));
+    if (!g) return rest();
+    if (m) now.replaceChildren(h('b', {}, MUSCLE_NAMES[m]), ` (${latin(m)}): ${left(did[m] ?? 0, asked[m] ?? 0)}.`);
+    else now.replaceChildren(h('b', {}, g.name), `: ${left(done[g.key], plan[g.key])}.${g.muscles.length > 1 ? ` ${g.muscles.filter((x) => asked[x]).map((x) => `${MUSCLE_NAMES[x]} ${did[x] ?? 0}/${asked[x]}`).join(', ')}.` : ''}`);
+  };
+  const at = (e: Event): string | null => {
+    const el = (e.target as Element).closest<HTMLElement | SVGElement>('[data-m], [data-g]');
+    return el ? (el.dataset.m ? `m ${el.dataset.m}` : `g ${el.dataset.g}`) : null;
+  };
+  box.addEventListener('click', (e) => show((picked = at(e) === picked ? null : at(e))));
+  box.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') show(at(e) ?? picked); });
+  box.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') show(picked); });
+
+  const end = states.at(-1)!;
+  const play = (from: Levels[], ms: number) => {
+    show((picked = null));
+    if (from.length > 1 && !reduced.matches) return runFill(box, from, ms, (i) => (i && from.length > 2 ? now.replaceChildren(h('b', {}, names[i])) : rest()));
+    fillRun++;
+    fillTo(box, (filled.v = { ...end }));
+  };
+  const week = `${c}-${w}`;
+  if (filled.week === week) {
+    const was = { ...filled.v };
+    fillTo(box, was);
+    play(Object.keys(goal).some((m) => (was[m] ?? 0) !== (end[m] ?? 0)) ? [was, end] : [end], 700);
+  } else {
+    rest();
+    whenSeen(figures, () => { filled = { week, v: {} }; play(states, 900); });
+  }
+  return h('section', { class: 'pl-panel' },
+    h('h2', {}, `Sets per muscle, week ${w}`),
+    h('p', { class: 'pl-note' }, `Each muscle fills from the bottom up as its ${phaseOf(w) === 'deload' ? 'halved deload' : 'planned'} sets are logged. Full means the plan is met.`),
+    h('div', { class: 'pl-volbox' }, box));
+}
+
+/** Once, when this first comes well into view. */
+function whenSeen(el: Element, go: () => void): void {
+  if (!('IntersectionObserver' in window)) return go();
+  const eye = new IntersectionObserver((e) => {
+    if (!e.some((x) => x.isIntersecting)) return;
+    eye.disconnect();
+    go();
+  }, { rootMargin: '-30% 0px' });
+  eye.observe(el);
 }
 
 /* ------------------------------------------------- demonstrations ---- */
