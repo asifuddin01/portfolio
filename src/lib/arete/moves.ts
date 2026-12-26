@@ -71,6 +71,8 @@ export interface Media {
 export type Shared = Pick<Exercise, 'name' | 'k' | 'base' | 'hint' | 'each' | 'ref' | 'rir'>;
 
 export interface Move extends Shared {
+  /** Names it had before. A day the owner changed stores the name it saw. */
+  was?: readonly string[];
   gear: string;
   /** What `gear` comes down to. An older program does not say. */
   tool?: Tool;

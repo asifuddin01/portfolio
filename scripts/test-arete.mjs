@@ -642,6 +642,18 @@ check('a day is changed for the rest of its six weeks, or for one of them', () =
   applyEdits({});
 });
 
+check('a day the owner changed follows a movement to its new name, and keeps a name of their own', () => {
+  const [first] = dayList(1, 1, 1);
+  const named = (name) => {
+    applyEdits({ [editKey('A', 1, 1, 1)]: { list: [{ ...first, name }] } });
+    return dayList(1, 1, 1)[0].name;
+  };
+  MOVES[first.mv].was = ['Old press'];
+  assert.deepEqual(['Old press', 'My press', first.name].map(named), [MOVES[first.mv].name, 'My press', first.name]);
+  delete MOVES[first.mv].was;
+  applyEdits({});
+});
+
 check('no exercise with sets logged leaves its day', () => {
   const ctx = { lifts: LIFTS, docs: { 's:c1-w3-d1': { x: { 'A1-2': { kg: 40, r: [10] } } } } };
   const without = (id, w, once) => {

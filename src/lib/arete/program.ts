@@ -284,7 +284,7 @@ export function applyEdits(docs: Record<string, unknown>): void {
     const raw = (doc as { list?: unknown }).list;
     // Only what the page can draw: a movement it knows and a kind of progression.
     const list = Array.isArray(raw)
-      ? (raw as Exercise[]).filter((x) => x && MOVES[x.mv] && KINDS[x.k] && x.id?.startsWith(`${v}${day}-`)).map((x) => ({ ...x, v, day }))
+      ? (raw as Exercise[]).filter((x) => x && MOVES[x.mv] && KINDS[x.k] && x.id?.startsWith(`${v}${day}-`)).map((x) => ({ ...x, name: MOVES[x.mv].was?.includes(x.name) ? MOVES[x.mv].name : x.name, v, day }))
       : null;
     (EDITS[`${v}${day}`] ??= []).push({ c: +m[3], w: +m[4], list });
   }

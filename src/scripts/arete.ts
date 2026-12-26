@@ -2637,10 +2637,13 @@ function buildLibrary(): void {
   narrow();
 }
 
+/** A text as a search reads it: a hyphen may be typed as a space, as it is, or left out. */
+const spelt = (...text: (string | undefined)[]): string => [' ', '-', ''].map((x) => ` ${text.join(' ').toLowerCase().replaceAll('-', x)}`).join('');
+
 /**
  * Shows the movements of a list that are of a group, done with one kind of
- * equipment, and whose name, equipment or muscles hold every word searched
- * for, and says how many they are.
+ * equipment, and whose name, equipment, grip or muscles hold every word
+ * searched for, those whose name says it first, and says how many they are.
  */
 function narrowed(list: Element, group: string, search: string, tool: string): string {
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
@@ -2648,9 +2651,11 @@ function narrowed(list: Element, group: string, search: string, tool: string): s
   for (const li of $$<HTMLElement>(':scope > li', list)) {
     const mv = li.dataset.move!;
     const m = MOVES[mv];
-    const text = [m.name, m.gear, TOOLS.find(([t]) => t === m.tool)?.[1], ...[...m.p, ...(m.s ?? [])].map((x) => MUSCLE_NAMES[x])].join(' ').toLowerCase();
+    const text = spelt(m.name, ...(m.was ?? []), m.gear, m.hold?.use, TOOLS.find(([t]) => t === m.tool)?.[1], ...[...m.p, ...(m.s ?? [])].map((x) => MUSCLE_NAMES[x]));
+    const name = spelt(m.name);
     const inGroup = !group || (group === 'now' ? 'now' in li.dataset : groupsOf(mv).includes(group));
     li.hidden = !inGroup || (!!tool && m.tool !== tool) || !words.every((w) => text.includes(w));
+    li.style.order = words.every((w) => name.includes(` ${w}`)) ? '' : '1';
     if (!li.hidden) n++;
   }
   return n === 1 ? '1 exercise' : `${n || 'No'} exercises`;
