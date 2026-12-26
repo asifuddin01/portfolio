@@ -1,0 +1,85 @@
+---
+/**
+ * The gods' names as the palace clerks wrote them. Every spelling was read off
+ * the tablet's entry in the LiBER database, which the chapter's notes link to.
+ */
+import VasePanel from './VasePanel.astro';
+import { linearB } from './linearb';
+
+const sure = [
+  ['di-we', 'Zeus', 'Pylos: a silver vessel and a man, in his own sanctuary'],
+  ['e-ra', 'Hera', 'Pylos: beside Zeus, a silver vessel and a woman'],
+  ['e-ma-a2', 'Hermes', 'Pylos: a gold vessel and a man'],
+  ['po-se-da-o-ni', 'Poseidon', 'Pylos: a bull, ten cheeses, a sheepskin, wheat, wine and honey'],
+  ['di-wo-nu-so', 'Dionysos', 'Chania in Crete: honey, in the sanctuary of Zeus'],
+  ['a-te-mi-to', 'Artemis', 'Pylos: a servant of hers holds a plot of land'],
+];
+const perhaps = [
+  ['a-ta-na-po-ti-ni-ja', 'Athena', 'Knossos: “the Lady of Atana”, which may be Athens'],
+  ['a-re', 'Ares', 'Knossos: a measure of oil'],
+  ['pa-ja-wo-ne', 'Apollo', 'Knossos: Paian, later one of his titles'],
+  ['a-pa-i-ti-jo', 'Hephaistos', 'Knossos: a man who may be named after him'],
+];
+const missing = [['Demeter', 'no certain mention'], ['Aphrodite', 'no mention'], ['Hestia', 'no mention']];
+const say = (w: string) => w.replace('a2', 'a₂');
+---
+<VasePanel wide>
+  <div class="ct">
+    {[{ head: 'On the tablets', rows: sure }, { head: 'Perhaps', rows: perhaps }].map((t) => (
+      <section>
+        <p class="vp-label">{t.head}</p>
+        <ul aria-label={t.head}>
+          {t.rows.map(([w, god, note]) => {
+            const l = linearB(w!);
+            return (
+              <li>
+                <svg viewBox={`-2 -84 ${l.width + 4} 88`} style={`--w:${l.width + 4}`} role="img" aria-label={`Linear B signs reading ${say(w!)}`}>
+                  {l.parts.map((p) => <path transform={`translate(${p.x} 0)`} d={p.d} />)}
+                </svg>
+                <span class="ct-god"><b>{god}{t.rows === perhaps && '?'}</b> <i>{say(w!)}</i></span>
+                <span class="ct-note">{note}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    ))}
+    <section class="is-blank">
+      <p class="vp-label">Not found yet</p>
+      <ul aria-label="Not found yet">{missing.map(([god, note]) => <li><span class="ct-god"><b>{god}</b></span><span class="ct-note">{note}</span></li>)}</ul>
+    </section>
+  </div>
+  <Fragment slot="caption"><slot /></Fragment>
+</VasePanel>
+
+<style>
+  .ct { display: grid; gap: 1.3rem; }
+  .ct section { break-inside: avoid; }
+  .ct .vp-label { margin: 0 0 0.5rem; }
+  .ct ul {
+    margin: 0;
+    padding: 0.5rem 1.1rem;
+    list-style: none;
+    background: linear-gradient(100deg, color-mix(in srgb, var(--clay) 88%, var(--slip)), var(--clay) 40%, color-mix(in srgb, var(--clay) 78%, var(--glaze)));
+    color: var(--glaze);
+    border-radius: 1.5rem 1rem 1.7rem 1.1rem / 1.1rem 1.6rem 1rem 1.5rem;
+  }
+  .ct li { display: grid; gap: 0.1rem 1rem; align-items: center; margin: 0; padding: 0.55rem 0 !important; font-size: 1.05rem; line-height: 1.35; }
+  .ct li + li { border-top: 1px solid color-mix(in srgb, var(--glaze) 45%, transparent); }
+  .ct svg { height: 2.35rem; width: calc(2.35rem * var(--w) / 88); max-width: 100%; }
+  .ct path { fill: var(--glaze); }
+  .ct b { font-weight: 700; }
+  .ct i { white-space: nowrap; }
+  .ct .is-blank ul { background: none; color: var(--slip); border: 1px dashed var(--clay); }
+  .ct .is-blank li + li { border-color: color-mix(in srgb, var(--clay) 45%, transparent); }
+
+  @container (min-width: 24rem) {
+    .ct li { grid-template-columns: 10.6rem 1fr; gap: 0 1rem; }
+    .ct svg { grid-row: 1 / span 2; height: 1.95rem; width: calc(1.95rem * var(--w) / 88); }
+  }
+  @container (min-width: 36rem) {
+    .ct li { grid-template-columns: 14.2rem 10.5rem 1fr; }
+    .ct .is-blank li { grid-template-columns: 14.2rem 1fr; }
+    .ct svg { grid-row: auto; height: 2.5rem; width: calc(2.5rem * var(--w) / 88); }
+  }
+</style>

@@ -1,0 +1,62 @@
+---
+/**
+ * Xenophanes, fragments B15 and B23: every painter gives the god his own shape,
+ * and the last canvas stays empty, because the god Xenophanes believed in is
+ * like no mortal at all.
+ */
+import VasePanel from './VasePanel.astro';
+import { emblems } from './emblems';
+import { horse, lion, ox, reach } from './glyphs';
+
+/* An animal painter stands up on its hind legs: turned about the hind foot. */
+const rear = 'translate(31 193) rotate(-54) scale(1.7) translate(17 0)';
+const painters = [
+  { who: 'People', god: reach, at: 'translate(134 104) scale(1.85)', bolt: 'translate(160 32) scale(.46)', by: reach, stand: 'translate(36 193) scale(2.05)', brush: 'M75 134L101 98' },
+  { who: 'Horses', god: horse, at: 'translate(139 104) scale(1.7)', bolt: 'translate(94 17) scale(.52)', by: horse, stand: rear, brush: 'M59 152L101 98' },
+  { who: 'Oxen', god: ox, at: 'translate(139 104) scale(1.66)', bolt: 'translate(94 17) scale(.52)', by: ox, stand: rear, brush: 'M59 152L101 98' },
+  { who: 'Lions', god: lion, at: 'translate(141 104) scale(1.62)', bolt: 'translate(158 17) scale(.52)', by: lion, stand: rear, brush: 'M59 152L101 98' },
+];
+---
+<VasePanel wide>
+  <ul class="pt">
+    {[...painters, null].map((p) => (
+      <li>
+        <svg viewBox="0 0 200 197" role="img" aria-label={p ? `${p.who} at an easel. The god in the painting has the same shape as the painter, and carries a thunderbolt.` : 'A man with a walking stick stands in front of an easel. The canvas is empty.'}>
+          <path class="pt-easel" d="M106 118L94 192M174 118L186 192M140 118V180" />
+          <rect class:list={['pt-panel', { 'is-empty': !p }]} x="88" y="10" width="104" height="108" />
+          {p && <><path class="pt-ink" d="M94 104H186V110H94Z" /><path class="pt-ink" d={p.god} transform={p.at} /><g class="pt-bolt" transform={p.bolt} set:html={emblems.Zeus} /></>}
+          <path class="pt-by" d={p?.by ?? reach} transform={p?.stand ?? 'translate(36 193) scale(2.05)'} />
+          <path class="pt-brush" d={p?.brush ?? 'M77 124V193'} />
+          <path class="pt-floor" d="M4 194H196" />
+        </svg>
+        <span>{!p ? 'Xenophanes leaves it blank.' : p.who === 'People' ? 'People paint people.' : `${p.who} would paint ${p.who.toLowerCase()}.`}</span>
+      </li>
+    ))}
+  </ul>
+  <Fragment slot="caption"><slot /></Fragment>
+</VasePanel>
+
+<style>
+  .pt { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.3rem 0.9rem; margin: 0; padding: 0; list-style: none; }
+  .pt li { display: grid; gap: 0.5rem; align-content: start; margin: 0; text-align: center; font-size: 1.02rem; line-height: 1.35; }
+  .pt li:last-child { grid-column: 1 / -1; justify-self: center; width: calc(50% - 0.45rem); }
+  .pt-easel { fill: none; stroke: var(--clay-deep); stroke-width: 4; stroke-linecap: round; }
+  .pt-panel { fill: var(--clay); stroke: var(--slip); stroke-width: 3; }
+  .pt-panel.is-empty { fill: var(--glaze); }
+  .pt-ink { fill: var(--glaze); }
+  .pt-bolt { color: var(--glaze); }
+  .pt-by { fill: var(--slip); stroke: var(--glaze); stroke-width: 0.5; }
+  .pt-brush { fill: none; stroke: var(--slip); stroke-width: 2.6; stroke-linecap: round; }
+  .pt-floor { stroke: var(--clay); stroke-width: 2; }
+
+  @container (min-width: 24rem) {
+    .pt { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .pt li { grid-column: span 2; }
+    .pt li:nth-child(4) { grid-column: 2 / span 2; }
+    .pt li:last-child { grid-column: 4 / span 2; justify-self: auto; width: auto; }
+  }
+  @container (min-width: 44rem) {
+    .pt { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .pt li:nth-child(n) { grid-column: auto; }
+  }
+</style>

@@ -1,0 +1,70 @@
+---
+/**
+ * The boast of Iliad 8.18-27, in its two halves: every god hauling on a golden
+ * rope and Zeus not moving, then Zeus hauling, with the earth and the sea left
+ * hanging from a peak of Olympos.
+ */
+import VasePanel from './VasePanel.astro';
+import { cheer, haul, haulWoman, man, reach, ship, mast, woman } from './glyphs';
+const team = [haul, haulWoman, haul, haul, haulWoman, haul, haulWoman, haul];
+---
+<VasePanel wide motion="golden rope">
+  <div class="gr">
+    <div>
+      <svg viewBox="0 0 360 330" role="img" aria-label="Zeus stands on the peak of Olympos and holds one end of a rope in one hand. Far below, eight gods and goddesses lean back and haul on the other end. He does not move.">
+        <path class="gr-hill" d="M-4 334V240C24 198 46 140 64 96L76 90H114L124 98C138 146 150 224 168 300H364V334Z" />
+        <path class="gr-snow" d="M64 96L76 90H114L124 98L128 114L116 106L104 120L92 104L80 118L70 106L58 112Z" />
+        <path class="gr-him" d={reach} transform="translate(94 91) scale(1.6)" />
+        <path class="gr-rope" d="M126 43L192 266H356" /><path class="gr-twist" d="M126 43L192 266H356" />
+        {team.map((d, i) => (
+          <g transform={`translate(${206 + i * 19.5} 301) scale(-1.05 1.05)`}><path class="gr-god" style={`--i:${i}`} d={d} /></g>
+        ))}
+      </svg>
+      <p class="vp-label">If they pull</p>
+      <p class="vp-say">Every god and every goddess on the rope, and Zeus stays where he is.</p>
+    </div>
+    <div>
+      <svg viewBox="0 0 360 330" role="img" aria-label="Zeus stands on a crag of Olympos with his hands on his hips. The rope is tied round the rock, and from it hangs a great clod of earth with a temple, a tree, small waving figures, and a patch of sea with a ship on it.">
+        <path class="gr-hill" d="M-4 334V150C22 118 44 96 70 84L106 78C146 80 200 84 252 96C260 99 260 107 252 110C206 116 158 126 136 156C116 186 108 240 104 334Z" />
+        <path class="gr-snow" d="M70 84L106 78C136 79 168 82 200 87L184 96L166 88L148 100L128 88L108 98L90 90L74 100L58 92Z" />
+        <path class="gr-him" d={man} transform="translate(104 79) scale(1.6)" />
+        <g class="gr-hang">
+          <path class="gr-rope" d="M238 108V170M238 168L166 214M238 168L312 214M238 168V210" />
+          <path class="gr-earth" d="M148 214H330C334 228 314 238 300 254C286 276 264 304 242 318C216 306 198 282 180 260C166 246 144 232 148 214Z" />
+          <path class="gr-sea" d="M246 214H330C334 228 314 238 300 254C290 268 276 288 262 302C268 270 250 244 246 214Z" />
+          <path class="gr-wave" d="M250 222q7-6 14 0t14 0t14 0t14 0t14 0M262 236q7-6 14 0t14 0t14 0" />
+          <path class="gr-house" d="M158 214V210H162V194H158V191L176 181L194 191V194H190V210H194V214ZM167 194V210H171V194ZM181 194V210H185V194Z" fill-rule="evenodd" />
+          <path class="gr-tree" d="M205 214V206C199 202 201 186 206 178C211 186 213 202 207 206V214Z" />
+          <path class="gr-small" d={cheer} transform="translate(220 214) scale(.62)" /><path class="gr-small" d={woman} transform="translate(236 214) scale(.62)" />
+          <g class="gr-small" transform="translate(288 218) rotate(-7) scale(.74)"><path d={ship} /><path d={mast} /></g>
+        </g>
+        <path class="gr-rope" d="M226 90L231 114M234 91L239 113M242 92L247 112" />
+      </svg>
+      <p class="vp-label">If he pulls</p>
+      <p class="vp-say">Up they come, with the earth and the sea, and he ties the rope to the mountain and leaves it all hanging.</p>
+    </div>
+  </div>
+  <Fragment slot="caption"><slot /></Fragment>
+</VasePanel>
+
+<style>
+  .gr { display: grid; gap: 1.8rem; }
+  .gr svg { overflow: hidden; margin-bottom: 0.7rem; }
+  .gr-hill, .gr-earth { fill: var(--clay); }
+  .gr-snow { fill: var(--slip); }
+  .gr-him, .gr-god, .gr-small, .gr-house { fill: var(--slip); }
+  .gr-god { stroke: var(--glaze); stroke-width: 0.4; transform: rotate(-14deg); }
+  .gr-rope { fill: none; stroke: var(--slip); stroke-width: 3.4; stroke-linejoin: round; stroke-linecap: round; }
+  .gr-twist { fill: none; stroke: var(--glaze); stroke-width: 1; stroke-dasharray: 2 6; }
+  .gr-sea { fill: var(--clay-deep); }
+  .gr-wave { fill: none; stroke: var(--slip); stroke-width: 1.6; }
+  .gr-tree { fill: var(--clay); }
+  .gr-hang { transform-origin: 238px 106px; }
+
+  @container (min-width: 24rem) { .gr { grid-template-columns: 1fr 1fr; gap: 1.4rem; } }
+
+  :global([data-motion='running']:not([data-motion-visible='false'])) .gr-god { animation: gr-heave 3.2s var(--ease-ink) calc(var(--i) * 45ms) infinite both; }
+  :global([data-motion='running']:not([data-motion-visible='false'])) .gr-hang { animation: gr-sway 6s ease-in-out infinite alternate; }
+  @keyframes gr-heave { 0%, 100% { transform: rotate(-9deg); } 34%, 58% { transform: rotate(-21deg); } }
+  @keyframes gr-sway { from { transform: rotate(3.4deg); } to { transform: rotate(-3.4deg); } }
+</style>

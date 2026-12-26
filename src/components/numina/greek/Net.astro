@@ -1,0 +1,72 @@
+---
+/**
+ * Odyssey 8.266-343. Hephaistos hangs a net over his own bed, and the gods who
+ * come to look cannot stop laughing, except Poseidon, who stands still here
+ * too. The Greek is asbestos gelos, "unquenchable laughter", from line 326. The
+ * resting drawing is the moment after the net has fallen.
+ */
+import VasePanel from './VasePanel.astro';
+import { cheer, dancer, man, reach, woman } from './glyphs';
+const crest = 'M0.4 -40.6C-3 -45.4 -8.6 -44 -10 -39.4C-7 -41.6 -3.4 -41.2 -1.8 -38.8Z';
+const laugh = [...'ΑΣΒΕΣΤΟΣ'].map((c, i) => ({ c, x: 62 + i * 25, y: 98 })).concat([...'ΓΕΛΩΣ'].map((c, i) => ({ c, x: 100 + i * 25, y: 130 })));
+---
+<VasePanel wide motion="net">
+  <div class="nt">
+    <div>
+      <svg viewBox="0 0 300 280" role="img" aria-label="A bedroom. A fine net has dropped from the roof beam over a couch. Ares, in a crested helmet, and Aphrodite sit up under the blanket with their arms in the air.">
+        <defs><pattern id="nt-mesh" width="11" height="11" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0H11M0 0V11" fill="none" stroke="var(--slip)" stroke-width="1.5" /></pattern></defs>
+        <path class="nt-room" d="M8 12H292V26H280V262H292V272H8V262H20V26H8Z M34 26V262H266V26Z" fill-rule="evenodd" />
+        {[['nt-calm', man, woman], ['nt-caught', cheer, dancer]].map(([k, him, her]) => (
+          <g class={k}><g transform="translate(122 211) scale(1.75)"><path d={him} /><path d={crest} /></g><path d={her} transform="translate(182 211) scale(1.75)" /></g>
+        ))}
+        <path class="nt-bed" d="M52 186H60V198H240V186H248V262H238V212H62V262H52Z" />
+        <path class="nt-quilt" d="M68 201C66 184 82 178 100 180C130 174 176 174 206 180C224 178 234 186 232 201Z" />
+        <path class="nt-stripe" d="M84 199L88 183M104 199L106 181M126 199V178M148 199V177M170 199V178M192 199L190 181M212 199L208 182" />
+        <path class="nt-net" fill="url(#nt-mesh)" d="M146 26C138 84 74 96 56 206H244C226 96 172 84 164 26Z" />
+      </svg>
+      <p class="vp-label">On the couch</p>
+      <p class="vp-say">Ares and Aphrodite, under a net as fine as a spider’s web.</p>
+    </div>
+    <div>
+      <svg viewBox="0 0 300 280" role="img" aria-label="The doorway of the same room. Hephaistos leans on a crutch and points at the bed. Behind him stand Poseidon with a trident, Hermes with a hat and staff, and Apollo holding a lyre out towards Hermes. Above them in Greek letters are the words for unquenchable laughter.">
+        <path class="nt-room" d="M8 262H292V272H8ZM14 262V52H8V38L150 8L292 38V52H286V262H272V52H28V262Z" />
+        {laugh.map((l, i) => <text class="nt-ha" x={l.x} y={l.y} text-anchor="middle" style={`--i:${i}`}>{l.c}</text>)}
+        <g class="nt-god is-laughing" style="--i:0"><g transform="translate(66 262) scale(-1.62 1.62)"><path d={reach} /><path class="nt-tool" d="M-6.5 -19.5L-13 0M-10 -21L-3.6 -18.4" /></g></g>
+        <g class="nt-god"><g transform="translate(118 262) scale(-1.62 1.62)"><path d={man} /><path class="nt-tool" d="M12 0V-50M7.4 -50V-45Q7.4 -42 12 -42Q16.6 -42 16.6 -45V-50" /></g></g>
+        <g class="nt-god is-laughing" style="--i:1"><g transform="translate(173 262) scale(1.62)"><path d={man} /><path d="M-7.6 -39.6L7.8 -40.6L4 -42.4Q0.6 -45.6 -3.4 -41.8Z" /><path class="nt-tool" d="M-12 0V-34M-12 -34a3 3 0 1 1 .01 -6a3 3 0 1 1 -.01 6M-15.6 -45Q-15.6 -40 -12 -40Q-8.4 -40 -8.4 -45" /></g></g>
+        <g class="nt-god is-laughing" style="--i:2"><g transform="translate(238 262) scale(-1.62 1.62)"><path d={reach} /><path class="nt-tool" d="M16 -32Q14 -41 18.6 -47M24 -32Q26 -41 21.4 -47M14.8 -44H25.2M18.4 -44V-33M20 -44V-33M21.6 -44V-33" /><path d="M14.6 -33H25.4Q25 -26.6 20 -26.6Q15 -26.6 14.6 -33Z" /></g></g>
+      </svg>
+      <p class="vp-label">At the door</p>
+      <p class="vp-say">From the left: Hephaistos, Poseidon, Hermes and Apollo. The goddesses have stayed at home.</p>
+    </div>
+  </div>
+  <Fragment slot="caption"><slot /></Fragment>
+</VasePanel>
+
+<style>
+  .nt { display: grid; gap: 1.8rem; }
+  .nt svg { overflow: hidden; margin-bottom: 0.7rem; }
+  .nt-room { fill: var(--glaze-high); stroke: var(--clay); stroke-width: 1.4; }
+  .nt-bed { fill: var(--clay); }
+  .nt-quilt { fill: var(--clay-deep); stroke: var(--glaze); stroke-width: 1.4; }
+  .nt-stripe { fill: none; stroke: var(--slip); stroke-width: 1.4; opacity: 0.55; }
+  .nt-calm, .nt-caught, .nt-god { fill: var(--clay); }
+  .nt-calm { opacity: 0; }
+  .nt-net { stroke: var(--slip); stroke-width: 1.8; transform-origin: 155px 26px; }
+  .nt-tool { fill: none; stroke: var(--slip); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .nt-ha { fill: var(--slip); font-size: 26px; font-weight: 700; transform-box: fill-box; transform-origin: center; }
+
+  @container (min-width: 24rem) { .nt { grid-template-columns: 1fr 1fr; gap: 1.4rem; } }
+
+  /* Ten seconds: a quiet room, the net, a long laugh, and out. */
+  :global([data-motion='running']:not([data-motion-visible='false'])) .nt-calm { animation: nt-calm 10s linear infinite; }
+  :global([data-motion='running']:not([data-motion-visible='false'])) .nt-caught { animation: nt-caught 10s linear infinite; }
+  :global([data-motion='running']:not([data-motion-visible='false'])) .nt-net { animation: nt-net 10s linear infinite; }
+  :global([data-motion='running']:not([data-motion-visible='false'])) .is-laughing { animation: nt-laugh 10s linear calc(var(--i) * 70ms) infinite both; }
+  :global([data-motion='running']:not([data-motion-visible='false'])) .nt-ha { animation: nt-ha 10s linear calc(var(--i) * 80ms) infinite both; }
+  @keyframes nt-calm { 0%, 15% { opacity: 1; } 16%, 97% { opacity: 0; } 100% { opacity: 1; } }
+  @keyframes nt-caught { 0%, 15% { opacity: 0; } 16%, 95% { opacity: 1; } 97%, 100% { opacity: 0; } }
+  @keyframes nt-net { 0%, 11% { transform: scale(0.35, 0.03); opacity: 1; animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.5); } 16% { transform: scale(1, 1.03); } 18%, 95% { transform: none; opacity: 1; } 97% { transform: none; opacity: 0; } 97.1% { transform: scale(0.35, 0.03); opacity: 0; } 100% { transform: scale(0.35, 0.03); opacity: 1; } }
+  @keyframes nt-laugh { 0%, 24%, 26.8%, 29.6%, 32.4%, 35.2%, 38%, 44%, 46.8%, 49.6%, 52.4%, 55.2%, 64%, 66.8%, 69.6%, 72.4%, 100% { transform: none; } 25.4%, 28.2%, 31%, 33.8%, 36.6%, 45.4%, 48.2%, 51%, 53.8%, 65.4%, 68.2%, 71% { transform: translateY(-4.5px); } }
+  @keyframes nt-ha { 0%, 22% { opacity: 0; transform: scale(0.2); } 25% { opacity: 1; transform: scale(1.25); } 27%, 91% { opacity: 1; transform: none; } 94%, 100% { opacity: 0; transform: none; } }
+</style>

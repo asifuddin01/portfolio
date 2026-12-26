@@ -1,0 +1,87 @@
+---
+/**
+ * Three ancient lists of "the Twelve", one at a time. The number never moves
+ * and the names do. Radio buttons and CSS, no script. The chapter gives the
+ * source of each list: the frieze, the relief, and Herodoros in a commentary on
+ * Pindar.
+ */
+import VasePanel from './VasePanel.astro';
+import { emblems, type Emblem } from './emblems';
+
+const lists: { key: string; tab: string; say: string; seats: Emblem[] }[] = [
+  {
+    key: 'frieze',
+    tab: 'Athens',
+    say: 'The gods seated on the east frieze of the Parthenon, about 440 BCE, from left to right.',
+    seats: ['Hermes', 'Dionysos', 'Demeter', 'Ares', 'Hera', 'Zeus', 'Athena', 'Hephaistos', 'Poseidon', 'Apollo', 'Artemis', 'Aphrodite'],
+  },
+  {
+    key: 'altars',
+    tab: 'Olympia',
+    say: 'The six altars of Olympia, two gods to an altar, as they were listed about 400 BCE.',
+    seats: ['Zeus', 'Poseidon', 'Hera', 'Athena', 'Hermes', 'Apollo', 'Graces', 'Dionysos', 'Artemis', 'Alpheios', 'Kronos', 'Rhea'],
+  },
+  {
+    key: 'relief',
+    tab: 'Baltimore',
+    say: 'The marble in Plate V.2b, first century BCE or CE, from left to right.',
+    seats: ['Hestia', 'Hermes', 'Aphrodite', 'Ares', 'Demeter', 'Hephaistos', 'Hera', 'Poseidon', 'Athena', 'Zeus', 'Artemis', 'Apollo'],
+  },
+];
+const names = Object.keys(emblems) as Emblem[];
+const always = (n: Emblem) => lists.every((l) => l.seats.includes(n));
+---
+<VasePanel wide>
+  <form class="ts" method="dialog">
+    <fieldset>
+      <legend class="vp-label">Whose twelve?</legend>
+      {lists.map((l, i) => <label><input type="radio" name="twelve" value={l.key} checked={i === 0} /><span>{l.tab}</span></label>)}
+    </fieldset>
+    {lists.map((l) => (
+      <div class:list={['ts-list', `is-${l.key}`]}>
+        <p class="vp-say">{l.say}</p>
+        <ol>
+          {l.seats.map((n) => (
+            <li class:list={[{ 'is-sometimes': !always(n) }]}>
+              <svg viewBox="-32 -32 64 64" aria-hidden="true"><circle r="31" /><circle class="ts-ring" r="28" /><g transform="translate(-22.5 -22.5) scale(.9375)" set:html={emblems[n]} /></svg>
+              <span>{n === 'Graces' ? 'the Graces' : n}</span>
+            </li>
+          ))}
+        </ol>
+        <p class="ts-out"><b>Not on this list:</b> {names.filter((n) => !l.seats.includes(n)).map((n) => (n === 'Graces' ? 'the Graces' : n)).join(', ')}.</p>
+      </div>
+    ))}
+    <p class="ts-key"><span><i aria-hidden="true"></i>on all three lists</span><span><i class="is-pale" aria-hidden="true"></i>missing from one or two</span></p>
+  </form>
+  <Fragment slot="caption"><slot /></Fragment>
+</VasePanel>
+
+<style>
+  .ts fieldset { display: flex; gap: 0.4rem; max-width: 22rem; margin: 0 0 1.1rem; padding: 0; border: 0; min-width: 0; }
+  .ts legend { padding: 0; margin-bottom: 0.5rem; }
+  .ts label { position: relative; display: flex; flex: 1 1 auto; }
+  .ts input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .ts label span { flex: 1; min-height: 2.75rem; display: grid; place-items: center; padding: 0.35rem 0.5rem; border: 1px solid var(--clay); font-size: 1rem; line-height: 1.3; }
+  .ts input:hover + span { background: var(--glaze-high); }
+  .ts input:checked + span { background: var(--clay); color: var(--glaze); }
+  .ts input:focus-visible + span { outline: 2px solid var(--slip); outline-offset: 2px; }
+
+  .ts-list { display: none; }
+  .ts:has([value='frieze']:checked) .is-frieze,
+  .ts:has([value='altars']:checked) .is-altars,
+  .ts:has([value='relief']:checked) .is-relief { display: block; }
+  .ts ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem 0.5rem; margin: 1.1rem 0; padding: 0; list-style: none; }
+  .ts li { display: grid; justify-items: center; gap: 0.35rem; margin: 0; text-align: center; font-size: 1rem; line-height: 1.25; }
+  .ts li svg { --cut: var(--clay); width: min(100%, 6.4rem); color: var(--glaze); }
+  .ts li circle { fill: var(--cut); }
+  .ts li .ts-ring { fill: none; stroke: var(--glaze); stroke-width: 1; }
+  .ts li.is-sometimes svg { --cut: var(--slip); }
+  .ts-out { line-height: 1.5; }
+  .ts-out b { font-weight: 600; color: var(--clay); }
+  .ts-key { display: flex; flex-wrap: wrap; gap: 0.2rem 1.5rem; margin-top: 0.8rem !important; line-height: 1.5; }
+  .ts-key i { display: inline-block; width: 0.85rem; height: 0.85rem; margin-right: 0.5rem; border-radius: 50%; background: var(--clay); }
+  .ts-key .is-pale { background: var(--slip); }
+
+  @container (min-width: 22rem) { .ts ol { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  @container (min-width: 29rem) { .ts ol { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+</style>
