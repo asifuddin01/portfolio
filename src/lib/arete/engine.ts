@@ -25,7 +25,10 @@ export interface Entry {
   r: (number | null)[];
   /** The weight of each set done at one of its own, by its place in `r`; null where it was `kg`. */
   k?: (number | null)[];
-  /** What followed the last set with no rest: each drop at its weight, or a rest-pause at the set's own (null). */
+  /**
+   * What followed the last set with no rest: each drop at its weight, or a rest-pause at the set's own (null). Those the card
+   * asks for first, then any the owner added, kept here even while they are empty.
+   */
   dr?: { kg: number | null; r: number | null }[];
   /** A note for this exercise in this session. */
   n?: string;
@@ -342,10 +345,32 @@ const nearest = (kg: number, step: number): number => Math.max(step, Math.round(
 export function afterSets(x: Exercise, w?: number): { label: string; n: number } | null {
   const ph = w && phaseOf(w);
   if (KINDS[x.k].sec || ph === 'deload') return null;
-  const pause = /rest-pause/i.test(x.t);
-  const n = pause ? 1 : /run the rack/i.test(x.t) ? 3 : /double drop/i.test(x.t) ? 2 : /drop set|drop the weight/i.test(x.t) ? 1 : 0;
+  const pause = /rest[- ]pause/i.test(x.t);
+  const n = pause ? 1 : /run the rack/i.test(x.t) ? 3 : /double drop/i.test(x.t) ? 2 : /drop[- ]?set|drop the weight/i.test(x.t) ? 1 : 0;
   return n ? { label: pause ? 'Rest-pause' : 'Drop', n: n + (ph === 'limit' ? 1 : 0) } : null;
 }
+
+/** What a card can ask for straight after its last set: the words its note says it with (afterSets), and the name on a menu. */
+export const AFTER = [['a drop set', 'A drop set'], ['a double drop', 'A double drop'], ['run the rack', 'Three drops, down the rack'], ['rest-pause', 'A rest-pause']] as const;
+/** Which of them a card asks for, '' for none. */
+export const askedAfter = (x: Exercise): string => {
+  const a = afterSets(x);
+  return !a ? '' : a.label === 'Drop' ? AFTER[a.n - 1][0] : 'rest-pause';
+};
+const ASKS = '(?:an? )?(?:rest[- ]pause|run the rack|double drop(?:[- ]?sets?)?|drop[- ]?sets?|drop the weight[^;.]*)';
+/** A note that asks for one of them, or for none (''), in place of what it asked for. The rest of it stays as it is. */
+export function askAfter(t: string, what: string): string {
+  const rest = t
+    .replace(new RegExp(`,? *\\bthen ${ASKS}`, 'gi'), '')
+    .replace(new RegExp(`: *${ASKS}`, 'gi'), ': to failure')
+    .replace(new RegExp(`(?:^|[;,.] *)[^;,.]*${ASKS}[^;,.]*`, 'gi'), '') // in the owner's own words: all that says it
+    .replace(/^[\s,;.]+|[\s,;.]+$/g, '');
+  if (!what) return rest;
+  if (/last set|failure|all out/i.test(rest)) return `${rest}, then ${what}`;
+  return rest ? `${rest}; last set to failure, then ${what}` : `Last set to failure, then ${what}`;
+}
+/** What was done after the last set is called, where it has no weight of its own: what the card asks for, or else a drop. */
+export const afterName = (x: Exercise): string => (afterSets(x)?.label ?? 'Drop').toLowerCase();
 
 /**
  * The weight to drop to: 25–30% less, at the nearest step. Running the rack it
@@ -410,8 +435,7 @@ export function logText(x: Exercise, L: Entry): string {
   const done = { ...L, k: L.k?.filter((_, i) => L.r[i] != null), r: (L.r ?? []).filter((v) => v != null) };
   const out = runs(done).map((s) => at(s.kg) + s.r.join(' · ') + unitOf(x));
   if (!out.length) out.push(at(L.kg) + (L.d ? 'done, reps not counted' : 'no reps logged'));
-  const then = (afterSets(x)?.label ?? 'Rest-pause').toLowerCase();
-  for (const s of L.dr ?? []) if (s.r != null) out.push(s.kg == null ? `${then} + ${s.r}` : `drop to ${at(s.kg)}${s.r}`);
+  for (const s of L.dr ?? []) if (s.r != null) out.push(s.kg == null ? `${afterName(x)} + ${s.r}` : `drop to ${at(s.kg)}${s.r}`);
   return out.join(', ');
 }
 

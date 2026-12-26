@@ -193,9 +193,45 @@ export function grouped(list: readonly Exercise[]): Exercise[][] {
   return out;
 }
 
-/** The same exercises numbered by where they stand: 1, 2, 3A and 3B. What is left of a superset counts on its own. */
-export const numbered = (list: readonly Exercise[]): Exercise[] =>
-  grouped(list).flatMap((g, i) => g.map((x, j) => ({ ...x, n: `${i + 1}${g.length > 1 ? 'ABCDEFGH'[j] : ''}` })));
+/** One for each exercise of a superset: as many as it can hold. */
+const LETTERS = 'ABCDEFGH';
+export const MAX_ROW = LETTERS.length;
+
+/** A note without what it says of the exercise before or after it in a superset: beside another, or on its own, that is wrong. */
+export const alone = (t = ''): string => {
+  const kept = t.split(/; */).filter((part) => !/straight (?:into|from|on)\b|sit up for/i.test(part)).join('; ');
+  return kept.charAt(0).toUpperCase() + kept.slice(1);
+};
+const paired = (x: Exercise): boolean => /[A-Z]$/.test(x.n);
+
+/** Groups of exercises as one list, numbered by where they stand: 1, 2, 3A and 3B. What is left of a superset counts on its own. */
+const inOrder = (groups: readonly (readonly Exercise[])[]): Exercise[] =>
+  groups.flatMap((g, i) => g.map((x, j) => (g.length > 1 ? { ...x, n: `${i + 1}${LETTERS[j]}` } : { ...x, n: String(i + 1), ...(paired(x) ? { t: alone(x.t) } : {}) })));
+
+/** The same exercises numbered by where they stand. */
+export const numbered = (list: readonly Exercise[]): Exercise[] => inOrder(grouped(list));
+
+/**
+ * A list in which an exercise, a new one or one it has, is done straight after the one with this id: the two are a superset,
+ * or it is the last of the superset that one is in. Where that is not there, or is full, it stands on its own at the end.
+ */
+export function pairWith(list: readonly Exercise[], x: Exercise, id: string): Exercise[] {
+  const groups = grouped(list.filter((y) => y.id !== x.id));
+  const g = groups.find((g) => g.length < MAX_ROW && g.some((y) => y.id === id));
+  // It may come out of another superset, with a note about the exercise it stood beside there.
+  const own = paired(x) ? { ...x, t: alone(x.t) } : x;
+  if (g) g.push(own);
+  else groups.push([own]);
+  return inOrder(groups);
+}
+
+/** The exercise of another week's list that is this one, or that stands in its place there, as one was swapped for the other. */
+export const placeOf = (list: readonly Exercise[], x: Exercise): Exercise | undefined =>
+  list.find((y) => y.id === x.id) ?? list.find((y) => (y.of || y.id) === (x.of || x.id));
+
+/** A list with the superset of the exercise with this id taken apart: each of its exercises stands on its own, where it was. */
+export const unpaired = (list: readonly Exercise[], id: string): Exercise[] =>
+  inOrder(grouped(list).flatMap((g) => (g.some((y) => y.id === id) ? g.map((y) => [y]) : [g])));
 
 /** A list with one more exercise in it, straight after the one with this id: first where there is none, last where it is not there. */
 export function insertAfter(list: readonly Exercise[], x: Exercise, id: string): Exercise[] {

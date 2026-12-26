@@ -891,6 +891,7 @@ test('a set can have a weight of its own, and a drop its weight and reps', async
   const { docs } = await (await call('/artifacts/private/api/arete')).json();
   assert.deepEqual(docs['s:c1-w2-d2'].x['A2-2'], { kg: 10, r: [8, 8, 12], ...mine });
   assert.equal((await put({ r: [8] })).status, 200, 'fewer sets than the plan');
+  assert.equal((await put({ dr: [{ kg: 7.5, r: 9 }, { kg: null, r: null }] })).status, 200, 'a drop added and not done yet');
   assert.equal((await putDoc('s:c1-w2-d2', { u, x: { 'A2-999': { kg: 10, r: [8] } } })).status, 200, 'an exercise the owner added');
   for (const bad of [{ k: 10 }, { k: ['heavy'] }, { k: Array(9).fill(1) }, { dr: { kg: 1, r: 1 } }, { dr: [null] }, { dr: [9] }, { dr: [{ kg: -5, r: 9 }] }, { dr: [{ kg: 5, r: '9' }] }]) {
     assert.equal((await put(bad)).status, 400, JSON.stringify(bad));

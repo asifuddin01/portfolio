@@ -13,12 +13,12 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import {
-  EX, CYCLES, KINDS, sessionKey, loadProgram, applyEdits, cycleOf, dayList, editKey, idFor, phaseOf, exercise, grouped, numbered, insertAfter, changeDay,
+  EX, CYCLES, KINDS, sessionKey, loadProgram, applyEdits, cycleOf, dayList, editKey, idFor, phaseOf, exercise, grouped, numbered, insertAfter, pairWith, unpaired, placeOf, alone, changeDay, MAX_ROW,
 } from '../src/lib/arete/program.ts';
 import { MOVES, TOOLS, altsOf, swapsFor, groupsOf, restOf, restText } from '../src/lib/arete/moves.ts';
 import {
   plan, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, metricOf, e1rm, bestBefore, sessionSets, daysDone, logged, cell,
-  logText, lastLog, tonnage, afterSets, dropTo, warmUp, dayMinutes, weekOrder, weekWords, trend, cardioWeek, liftTrend, verdict, heavier, stranded,
+  logText, lastLog, tonnage, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp, dayMinutes, weekOrder, weekWords, trend, cardioWeek, liftTrend, verdict, heavier, stranded,
 } from '../src/lib/arete/engine.ts';
 
 let passed = 0;
@@ -347,10 +347,14 @@ check('a log reads back with each weight and what followed the last set', () => 
   assert.deepEqual(said(press, { kg: 60, r: [8, 8, 8] }), ['60 kg × 8 · 8 · 8', '60 × 8/8/8']);
   assert.deepEqual(said(pull, { kg: 10, r: [8, 8, 12], k: [null, null, 0] }), ['+10 kg × 8 · 8, bodyweight × 12', '+10 × 8/8, BW × 12']);
   assert.deepEqual(said(press, { kg: 60, r: [8, 8, 8], dr: [{ kg: 42.5, r: 9 }, { kg: 30, r: null }] }), ['60 kg × 8 · 8 · 8, drop to 42.5 kg × 9', '60 × 8/8/8, ↓ 42.5 × 9']);
-  assert.deepEqual(said(press, { kg: 60, r: [8, 8, 8], dr: [{ kg: null, r: 7 }] }), ['60 kg × 8 · 8 · 8, rest-pause + 7', '60 × 8/8/8, +7']);
+  const at = (t, dr) => said({ ...press, t }, { kg: 60, r: [8, 8, 8], dr });
+  assert.deepEqual(at('one rest-pause to end', [{ kg: null, r: 7 }]), ['60 kg × 8 · 8 · 8, rest-pause + 7', '60 × 8/8/8, +7']);
+  // A drop the owner added, on a card that asks for nothing after the last set: with no weight typed it is still a drop.
+  assert.deepEqual(at('Slowly', [{ kg: null, r: 7 }, { kg: null, r: null }]), ['60 kg × 8 · 8 · 8, drop + 7', '60 × 8/8/8, +7']);
   assert.deepEqual(said(press, { kg: 60, r: [8, null, 6], k: [null, null, 55] }), ['60 kg × 8, 55 kg × 6', '60 × 8/–, 55 × 6']);
   assert.equal(logged({ kg: null, r: [null, null, null], k: [null, null, 50] }), false, 'a weight set out for a set is no work yet');
   assert.equal(logged({ kg: null, r: [null, null, null], dr: [{ kg: 30, r: 9 }] }), true);
+  assert.equal(logged({ kg: null, r: [null, null, null], dr: [{ kg: null, r: null }] }), false, 'nor is a drop added and not done yet');
 });
 
 check('the technique says what follows the last set, and the weights are worked out', () => {
@@ -390,6 +394,25 @@ check('the technique says what follows the last set, and the weights are worked 
   const three = (ns, t = '') => dayMinutes(ns.map((n) => ({ ...day[0], n, t })), 2);
   assert.deepEqual([three(['1', '2', '3']) - three(['1', '2A', '2B']), three(['1', '2', '3']) - three(['1A', '1B', '1C'])], [10, 15], 'nine minutes of rest less for each that goes straight into the next, in steps of five');
   assert.ok(three(['1', '2', '3'], 'run the rack') > three(['1', '2', '3']), 'the drops take their time');
+});
+
+check('a note is made to ask for a drop set, or for none, and keeps the rest of what it says', () => {
+  const x = (t, k = 'mc') => ({ ...EX['A1-3'], k, t });
+  const drop = (t) => askAfter(t, 'a drop set');
+  assert.equal(drop(''), 'Last set to failure, then a drop set');
+  assert.equal(drop('Elbows in'), 'Elbows in; last set to failure, then a drop set');
+  assert.equal(drop('Elbows in; last set to failure'), 'Elbows in; last set to failure, then a drop set');
+  assert.equal(drop('Stop 3 short, never to failure'), 'Stop 3 short, never to failure, then a drop set', 'and is not sent to failure by it');
+  assert.equal(drop('Elbows in. Last set: drop the weight and go again'), 'Elbows in. Last set: to failure, then a drop set');
+  assert.equal(askAfter('Elbows in; last set to failure, then a double drop', 'rest-pause'), 'Elbows in; last set to failure, then rest-pause');
+  assert.equal(askAfter('Half reps to end, then drop the weight and do them again', ''), 'Half reps to end');
+  assert.equal(askAfter('Dropset on the last one', 'a double drop'), 'Last set to failure, then a double drop', "the owner's own words go whole");
+  for (const t of ['', 'Elbows in', 'Last set: rest-pause', 'Drop sets, then a double drop set', 'Slow. Run the rack to end.']) {
+    for (const what of ['', ...AFTER.map(([words]) => words)]) assert.equal(askedAfter(x(askAfter(t, what))), what, `"${t}" asked for "${what}"`);
+  }
+  // However it is spelled, the card gets its box.
+  for (const t of ['dropset', 'Drop-set to end', 'two drop sets']) assert.deepEqual(afterSets(x(t)), { label: 'Drop', n: 1 }, t);
+  assert.deepEqual([afterName(x('rest pause')), afterName(x('Slowly')), afterSets(x('dropset', 'sec'))], ['rest-pause', 'drop', null]);
 });
 
 check('the goals: how fast the body changes, and whether the heavy lifts go up', () => {
@@ -526,6 +549,34 @@ check('exercises are numbered by where they stand, a superset together', () => {
   assert.deepEqual([into(''), into('a'), into('c'), into('gone')], ['xabc', 'axbc', 'abcx', 'abcx']);
 });
 
+check('a superset is made of two exercises, grows by one, and comes apart', () => {
+  const day = (...ns) => ns.map((n, i) => ({ id: 'abcdefghijkl'[i], n, t: 'Slowly' }));
+  const by = (xs) => xs.map((x) => x.n + x.id).join(' ');
+  const [own, x] = [day('1', '2', '3'), { id: 'x', n: '', t: '' }];
+  assert.equal(by(pairWith(own, x, 'a')), '1Aa 1Bx 2b 3c', 'a new one goes straight after');
+  assert.equal(by(pairWith(own, own[2], 'a')), '1Aa 1Bc 2b', "one of the day's own moves there");
+  const pair = day('1', '2A', '2B', '3');
+  assert.equal(by(pairWith(pair, x, 'b')), '1a 2Ab 2Bc 2Cx 3d', 'a third goes last, whichever of the two is named');
+  assert.equal(by(pairWith(pair, pair[1], 'd')), '1a 2c 3Ad 3Bb', 'half of one makes another');
+  assert.equal(by(pairWith(own, x, 'gone')), '1a 2b 3c 4x', 'with nothing to stand beside, it stands alone');
+  assert.equal(by(unpaired(pair, 'c')), '1a 2b 3c 4d');
+  assert.equal(by(unpaired(pair, 'a')), by(pair), 'what is none stays as it is');
+  assert.equal(by(numbered(pairWith(own, x, 'a'))), by(pairWith(own, x, 'a')), 'numbering them again changes nothing');
+  const full = day(...'ABCDEFGH'.slice(0, MAX_ROW).split('').map((l) => `1${l}`));
+  assert.equal(pairWith(full, x, 'a').at(-1).n, '2', 'a full one takes no more');
+  // What a note says of the exercise beside it is gone with that one; the rest stays.
+  const told = [{ id: 'a', n: '1A', t: 'Slowly, then straight into the rows; last set to failure' }, { id: 'b', n: '1B', t: 'Straight from the press' }, { id: 'c', n: '2', t: 'Straight on from there' }];
+  const t = (xs) => xs.map((y) => y.t);
+  assert.deepEqual(t(unpaired(told, 'a')), ['Last set to failure', '', 'Straight on from there'], 'the third was never in it');
+  assert.deepEqual(t(pairWith(told, told[1], 'c')), ['Last set to failure', 'Straight on from there', '']);
+  assert.deepEqual(t(pairWith(told, x, 'a')).slice(0, 2), t(told).slice(0, 2), 'they are still side by side');
+  assert.equal(alone('Arms straight, one at a time'), 'Arms straight, one at a time');
+  // In a later week another exercise may stand in its place, or the program's own where this one is the stand-in.
+  const [theirs, mine, added] = [{ id: 'a', n: '1' }, { id: 'z', n: '1', of: 'a' }, { id: 'y', n: '2', of: '' }];
+  const place = (list, x) => placeOf(list, x)?.id;
+  assert.deepEqual([place([added, mine], theirs), place([added, theirs], mine), place([mine, theirs], theirs), place([mine], added), place([theirs], added)], ['z', 'a', 'a', undefined, undefined]);
+});
+
 check('a day is changed for the rest of its six weeks, or for one of them', () => {
   const dip = exercise(at('A1-999', 3, 8, 12, 'dip'));
   const add = (id) => (list) => insertAfter(list, dip, id);
@@ -558,6 +609,12 @@ check('a day is changed for the rest of its six weeks, or for one of them', () =
   assert.deepEqual([day(4), day(5), day(6)], ['1 Press, 2 Dip, 3 Row', '1 Dip, 2 Row', '1 Press, 2 Dip, 3 Row']);
   assert.deepEqual(change(6, drop('A1-2'), true), ['p:A1-c1-w6'], 'Version B begins the week after');
   assert.equal(day(6), '1 Press, 2 Dip');
+  // A superset of the day's own two, for good, and apart again for one week.
+  const pair = (list) => pairWith(list, list.find((x) => x.mv === 'row') ?? dip, 'A1-1');
+  change(4, pair);
+  assert.deepEqual([day(3), day(4), day(5), day(6)], [own, '1A Press, 1B Row, 2 Dip', '1 Dip, 2 Row', '1A Press, 1B Dip']);
+  change(4, (list) => unpaired(list, 'A1-2'), true);
+  assert.deepEqual([day(4), day(6)], ['1 Press, 2 Row, 3 Dip', '1A Press, 1B Dip']);
   assert.ok(docs['p:A1-c1-w4'].list.every((x) => !('v' in x) && !('day' in x)), 'the id says those');
   applyEdits({});
 });
