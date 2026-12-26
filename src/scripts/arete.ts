@@ -2266,10 +2266,10 @@ function musclePanel(k: Ctx): HTMLElement {
     states.push(Object.fromEntries(Object.keys(goal).map((m) => [m, goal[m] ? sum[m] / goal[m] : 0])));
     names.push(`Day ${d}: ${DAYS[d - 1].name.toLowerCase()}`);
   }
-  const all = [1, 2, 3, 4, 5].map((d) => sessionSets(k, c, w, d)).reduce((a, x) => ({ done: a.done + x.done + x.extra, planned: a.planned + x.planned }), { done: 0, planned: 0 });
+  const all = [1, 2, 3, 4, 5].map((d) => sessionSets(k, c, w, d)).reduce((a, x) => ({ done: a.done + x.done, planned: a.planned + x.planned, extra: a.extra + x.extra }));
 
   const now = h('p', { class: 'pl-now' });
-  const rest = () => now.replaceChildren(h('b', {}, `${all.done} of ${all.planned} sets`), ' done this week. Tap a muscle for its own.');
+  const rest = () => now.replaceChildren(h('b', {}, `${all.done} of ${all.planned} sets`), ` done this week${all.extra ? `, and ${all.extra} extra` : ''}. Tap a muscle for its own.`);
   const left = (a: number, b: number) => (b ? `${a} of ${b} sets${a < b ? `, ${b - a} to go` : ', the plan is met'}` : a ? `${a} ${a === 1 ? 'set' : 'sets'}, none planned` : 'none planned this week');
   const latin = (m: Muscle) => [...new Set([...bodyMap('front').parts, ...bodyMap('back').parts].filter((p) => p.m === m).map((p) => p.n.split(',')[0].toLowerCase()))].join(', ');
   const figures = h('div', { class: 'pl-map' }, ...(['front', 'back'] as const).map((v) => bodySvg(v, () => '', (m) => (asked[m] ? `${did[m] ?? 0}/${asked[m]}${(did[m] ?? 0) >= asked[m] ? ' ✓' : ''}` : '–'))));
