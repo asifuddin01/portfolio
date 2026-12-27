@@ -20,9 +20,9 @@
  * top of the range, `rnd` the plate step a start weight is rounded down to,
  * `rir` the reps left in reserve unless the exercise says otherwise.
  */
-import { MOVES, type Media, type Move, type Shared } from './moves.ts';
+import { MOVES, MUSCLE_NAMES, TOOLS, movesChanged, type Media, type Move, type Muscle, type Shared, type Tool } from './moves.ts';
 
-export type Kind = 'bb' | 'bl' | 'dl' | 'db' | 'ds' | 'mc' | 'm5' | 'bw' | 'bx' | 'sec' | 'st';
+export type Kind = 'bb' | 'bl' | 'dl' | 'db' | 'ds' | 'mc' | 'm5' | 'bw' | 'bx' | 'as' | 'sec' | 'st';
 export interface KindSpec {
   inc: number;
   rnd: number;
@@ -42,6 +42,7 @@ export const KINDS: Record<Kind, KindSpec> = {
   m5: { inc: 5, rnd: 5, rir: 0 }, // hack squat, leg press, calf machines
   bw: { inc: 0, rnd: 0, rir: 0, bw: true },
   bx: { inc: 2.5, rnd: 2.5, rir: 1 }, // weighted pull-ups: added weight
+  as: { inc: 2.5, rnd: 2.5, rir: 0 }, // assisted pull-ups: weight taken off, so its kilograms are kept as less than none
   sec: { inc: 0, rnd: 0, rir: 0, sec: true },
   st: { inc: 2.5, rnd: 2.5, rir: 0 }, // walking lunges, counted in steps
 };
@@ -271,8 +272,46 @@ export function changeDay(week: number, day: number, cycle: number, op: (list: E
   return [doc(week, done(now)), ...(alone ? [] : [doc(week + 1, now)])];
 }
 
-/** Reads the owner's changes from the log's documents into EDITS and EX. */
+/** An exercise the owner made on the page, as the log keeps it: `m:own-<when>`. */
+export interface Own {
+  name: string;
+  tool: Tool;
+  k: Kind;
+  /** The muscle its sets count toward, and those that help. */
+  p: Muscle[];
+  s?: Muscle[];
+  /** How it is done, in the owner's words. */
+  setup?: string;
+  /** Names it had before. */
+  was?: string[];
+  gone?: boolean;
+}
+/** The owner's own exercises as they were last put in MOVES. */
+let owned = '[]';
+/** Puts the owner's own exercises in MOVES, beside the program's. */
+function applyOwn(docs: Record<string, unknown>): void {
+  const mine = Object.entries(docs).flatMap(([key, doc]) => {
+    const [, mv] = /^m:(own-\w+)$/.exec(key) ?? [];
+    const { name, tool, k, p, s, setup, was, gone } = (doc ?? {}) as Partial<Own>;
+    const known = (of?: Muscle[]) => (of ?? []).filter((m) => m in MUSCLE_NAMES);
+    return mv && !gone && name && KINDS[k!] && known(p).length ? [[mv, { name, tool, k, p: known(p), s: known(s), setup, was }] as const] : [];
+  });
+  const now = JSON.stringify(mine);
+  if (now === owned) return;
+  owned = now;
+  for (const mv of Object.keys(MOVES)) if (mv.startsWith('own-')) delete MOVES[mv];
+  for (const [mv, m] of mine) {
+    MOVES[mv] = {
+      ...m, k: m.k!, setup: m.setup ?? '', avoid: [], gear: TOOLS.find(([t]) => t === m.tool)?.[1] ?? '',
+      ...(m.s.length ? {} : { iso: true }), ...(m.tool === 'dumbbell' ? { hint: 'Weight is per dumbbell.' } : {}),
+    };
+  }
+  movesChanged();
+}
+
+/** Reads the owner's own exercises and their changes to the days from the log's documents, into MOVES, EDITS and EX. */
 export function applyEdits(docs: Record<string, unknown>): void {
+  applyOwn(docs);
   for (const k of Object.keys(EDITS)) delete EDITS[k];
   for (const k of Object.keys(EX)) delete EX[k];
   Object.assign(EX, BASE);
@@ -282,9 +321,12 @@ export function applyEdits(docs: Record<string, unknown>): void {
     const v = m[1] as 'A' | 'B';
     const day = +m[2];
     const raw = (doc as { list?: unknown }).list;
-    // Only what the page can draw: a movement it knows and a kind of progression.
+    // Only what the page can draw: a movement it knows and a kind of progression. Both may have changed since.
     const list = Array.isArray(raw)
-      ? (raw as Exercise[]).filter((x) => x && MOVES[x.mv] && KINDS[x.k] && x.id?.startsWith(`${v}${day}-`)).map((x) => ({ ...x, name: MOVES[x.mv].was?.includes(x.name) ? MOVES[x.mv].name : x.name, v, day }))
+      ? (raw as Exercise[]).filter((x) => x && MOVES[x.mv] && KINDS[x.k] && x.id?.startsWith(`${v}${day}-`)).map((x) => {
+          const m = MOVES[x.mv];
+          return { ...x, name: m.was?.includes(x.name) ? m.name : x.name, k: m.k ?? x.k, v, day };
+        })
       : null;
     (EDITS[`${v}${day}`] ??= []).push({ c: +m[3], w: +m[4], list });
   }
@@ -349,7 +391,8 @@ export function loadProgram(p: Program): void {
   Object.assign(DRILLS, p.drills);
   Object.assign(PHASES, { limit: { label: '', how: '' } }, p.phases);
   for (const k of Object.keys(MOVES)) delete MOVES[k];
-  Object.assign(MOVES, p.moves);
+  // A page left open from before there was a kind for it would stop at one it does not know: the program says `help` beside one it does.
+  for (const [mv, m] of Object.entries(p.moves)) MOVES[mv] = m.help ? { ...m, k: 'as' } : m;
   const half = ({ focus, days }: Half<Stored>): Half => ({ focus, days: days.map((d) => d.map(exercise)) });
   const cycles = p.cycles ?? [{ name: '', goal: '', ...p.versions! }];
   CYCLES.splice(0, CYCLES.length, ...cycles.map((c) => ({ ...c, A: half(c.A), B: half(c.B) })));

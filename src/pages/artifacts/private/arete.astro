@@ -126,6 +126,11 @@ const VIEWS = [
         out: tap it again for one more. To have one every week, choose it in Edit day, under After
         the last set. It is written into the exercise's note, and the card then brings its box.
       </p>
+      <p class="pl-note">
+        On a machine that takes some of your weight off, the box is the kilos of help. Less help is
+        the harder set: when every set reaches the top of its range, next week asks for a little
+        less of it. Check in your weight under Progress, and it counts in your records as well.
+      </p>
 
       <h3 class="pl-h3">Changing a day</h3>
       <p class="pl-note">
@@ -139,6 +144,14 @@ const VIEWS = [
         Each change asks how long it is for: the rest of the six weeks, or this week only, after
         which the day is as it was. An exercise with sets logged stays until you clear
         them.
+      </p>
+      <p class="pl-note">
+        Did something the list does not have? Add your own, under Alternatives, in the Add window
+        and under Exercises, takes its name, what it is done with and the muscle it works. From then
+        on it is like any other: its sets are counted, it has a target every week, and it stands
+        first among the alternatives for that muscle. Its guide has Change it and Delete it. A note
+        you typed on a card goes along when another exercise takes its place, and shows
+        again the next time beside what you lifted.
       </p>
 
       <h3 class="pl-h3">How this page keeps your log</h3>
@@ -409,7 +422,8 @@ const VIEWS = [
   .pl-up:empty { display: none; }
   .pl-up .pl-btn { margin: 0.15rem 0; }
   .pl-cnote { grid-column: 2; }
-  .pl-cnote textarea { width: 100%; min-height: 2.6rem; font-size: var(--t-sm); }
+  .pl textarea { width: 100%; field-sizing: content; } /* as tall as what is in it: grow() where a browser cannot */
+  .pl-cnote textarea { min-height: 3.6rem; font-size: var(--t-sm); }
   /* What can stand in for an exercise: folded under its card, and in its guide. */
   .pl-fold { grid-column: 2; min-width: 0; }
   .pl .pl-fold > summary { margin-top: 0.3rem; color: var(--ink); }
@@ -448,7 +462,7 @@ const VIEWS = [
     .pl-field.kg input { width: 4.8rem; }
   }
   .pl-end { margin: 1.4rem 0 0; display: grid; gap: 1rem; }
-  .pl-end textarea { width: 100%; min-height: 4.5rem; }
+  .pl-end textarea { min-height: 4.5rem; }
   .pl-summary { display: flex; flex-wrap: wrap; gap: 0.6rem 1.6rem; align-items: center; }
   .pl-summary div { font-size: var(--t-sm); color: var(--ink-soft); }
   .pl-summary strong { display: block; font-family: var(--font-display); font-weight: 500; font-size: var(--t-lg); color: var(--ink); }
@@ -743,6 +757,14 @@ const VIEWS = [
   .pl-add .pl-altc { grid-template-columns: minmax(0, 1fr) auto; align-content: center; align-items: center; gap: 0.6rem; }
   .pl-add .pl-altc > .pl-note { max-width: 5.5rem; }
   .pl-add .pl-ask { grid-column: 1 / -1; }
+  /* An exercise of the owner's own: its form, and the way to it. */
+  .pl-mine { min-height: 2.6rem; }
+  button + .pl-mine { margin-left: 0.9rem; }
+  .pl-owndlg { width: min(40rem, calc(100vw - 2rem)); }
+  .pl-ownform { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 0.9rem; margin-top: 0.9rem; }
+  .pl-ownform > :is(.pl-ename, .pl-fold, .pl-ownhow) { grid-column: 1 / -1; }
+  .pl-ownform > .pl-btn { justify-self: start; height: 2.6rem; grid-column: 1 / -1; }
+  .pl-ownform .pl-ename input { padding-inline: 0.5rem; }
   @media (max-width: 40rem) { .pl-add-in { padding: 1.1rem 1rem 1.6rem; } }
   @media (max-width: 30rem) { /* a smaller picture, so that no name runs under its button */
     .pl-add .pl-altc-open { grid-template-columns: 4rem minmax(0, 1fr); gap: 0.5rem; }

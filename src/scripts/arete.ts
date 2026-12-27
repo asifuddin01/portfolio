@@ -15,13 +15,13 @@
  */
 import {
   DAYS, DRILLS, KINDS, LIFTS, PHASES, WEEKS, MAX_CYCLE, EX, CYCLES, cycleOf, phaseOf, programDay, dayList, idFor, sessionKey, blockStart, versionOf,
-  loadProgram, applyEdits, exercise, grouped, numbered, insertAfter, pairWith, unpaired, placeOf, alone, changeDay, MAX_ROW, type Exercise, type Kind, type Lifts, type Program,
+  loadProgram, applyEdits, exercise, grouped, numbered, insertAfter, pairWith, unpaired, placeOf, alone, changeDay, MAX_ROW, type Exercise, type Kind, type Lifts, type Own, type Program,
 } from '../lib/arete/program.ts';
-import { MOVES, GROUPS, TOOLS, MUSCLE_NAMES, altsOf, swapsFor, restOf, restText, tempoOf, groupsOf, musclesOf, type Muscle } from '../lib/arete/moves.ts';
+import { MOVES, GROUPS, TOOLS, MUSCLE_NAMES, isOwn, altsOf, swapsFor, restOf, restText, tempoOf, groupsOf, musclesOf, type Muscle } from '../lib/arete/moves.ts';
 import { bodyMap, TAGS, type Part, type View } from '../lib/arete/anatomy.ts';
 import { Player, timing, phase, type Timing } from '../lib/arete/figure.ts';
 import {
-  targetFor, tgtText, lastLog, cell, fmt, rng, unitOf, got, history, metricOf, volume, plannedVolume,
+  targetFor, tgtText, lastLog, cell, fmt, kgText, rng, unitOf, got, history, metricOf, volume, plannedVolume,
   tonnage, daysDone, sessionSets, recoveryFlag, nextUp, dayInfo, e1rm, logText, logged, lighter, kgAt, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp,
   weekOrder, weekWords, dayMinutes, MEASURES, bodyweightAt, readings, trend, cardioWeek, liftTrend, loggedMax, verdict, heavier, stranded,
   type Ctx, type Session, type Entry, type Check, type Docs, type Point,
@@ -181,7 +181,7 @@ async function pull(): Promise<void> {
       else if (stamp(docs[k]) < stamp(v) || !(k in docs)) {
         docs[k] = v;
         news = true;
-        if (k.startsWith('p:')) libraryOf = '';
+        if (/^[pm]:/.test(k)) libraryOf = '';
         dirty.delete(k);
       }
     }
@@ -613,7 +613,18 @@ function renderSession(): void {
   );
   renderEnd(end);
   attachFigures(root);
+  $$<HTMLTextAreaElement>('textarea', root).forEach(grow);
 }
+
+/** Shows all of a note, however long, where the browser does not by itself (`field-sizing`). */
+function grow(t: HTMLTextAreaElement): void {
+  if (CSS.supports('field-sizing', 'content')) return;
+  t.style.height = 'auto';
+  t.style.height = `${t.scrollHeight + t.offsetHeight - t.clientHeight}px`;
+}
+addEventListener('input', (e) => {
+  if (e.target instanceof HTMLTextAreaElement) grow(e.target);
+});
 
 /* ---- warm-up and stretches ---- */
 
@@ -737,6 +748,13 @@ function card(x: Exercise, into?: string): HTMLElement {
 
   // The fields: one weight for every set, then a box a set. Placeholders hold the target.
   const log = h('div', { class: 'pl-log' });
+  /** How much a machine helps is typed as its stack says it, and kept as a weight under none. */
+  const sign = x.k === 'as' ? -1 : 1;
+  const kgOf = (inp: HTMLInputElement | null | undefined): number | null => {
+    const v = typedNum(inp?.value ?? '');
+    return v == null ? null : v * sign || 0;
+  };
+  const kgSay = (kg: number | null | undefined, unit = ''): string => (kg == null ? '' : fmt(kg * sign || 0) + unit);
   /** A number's box. A click selects what is in it, so that typing replaces it. */
   const box = (name: string, value: string | number | null | undefined, attrs: Attrs): HTMLInputElement =>
     h('input', {
@@ -746,17 +764,17 @@ function card(x: Exercise, into?: string): HTMLElement {
     });
   const kgIn = k.bw || k.sec
     ? null
-    : box('weight', L?.kg != null ? fmt(L.kg) : '', {
-        inputmode: 'decimal', placeholder: t.kg != null ? fmt(t.kg) : '',
+    : box(sign < 0 ? 'help from the machine' : 'weight', kgSay(L?.kg), {
+        inputmode: 'decimal', placeholder: kgSay(t.kg),
         oninput: (e: Event) => edited(e.currentTarget as HTMLInputElement),
         onchange: () => {
           settle();
           commit();
         },
       });
-  if (kgIn) log.append(h('label', { class: 'pl-field kg' }, h('span', {}, x.k === 'bx' ? 'Added kg' : x.k === 'st' || x.hint?.includes('per dumbbell') ? 'kg each' : 'kg'), kgIn));
+  if (kgIn) log.append(h('label', { class: 'pl-field kg' }, h('span', {}, x.k === 'bx' ? 'Added kg' : sign < 0 ? 'kg of help' : x.k === 'st' || x.hint?.includes('per dumbbell') ? 'kg each' : 'kg'), kgIn));
   /** The weight the sets are at: the one typed, else the one asked for. */
-  const working = () => (kgIn ? (typedNum(kgIn.value) ?? t.kg) : null);
+  const working = () => (kgIn ? (kgOf(kgIn) ?? t.kg) : null);
   // A target with no number (max reps) is done as planned without one: the sets are ticked, a count is optional.
   const numeric = t.r.slice(0, planned).some((v) => v != null) || t.kg != null;
   let ticked = !!L?.d;
@@ -779,7 +797,7 @@ function card(x: Exercise, into?: string): HTMLElement {
    */
   const want = (i: number) => {
     const kg = working();
-    const was = t.kg ?? sets.map((q) => typedNum(q.kg?.value ?? '')).find((v) => v != null);
+    const was = t.kg ?? sets.map((q) => kgOf(q.kg)).find((v) => v != null);
     return was != null && kg != null && kg > was ? x.lo : t.r[Math.min(i, planned - 1)];
   };
   const hold = (i: number) => {
@@ -804,14 +822,14 @@ function card(x: Exercise, into?: string): HTMLElement {
     });
     const own = !weighted
       ? null
-      : box(`${name.toLowerCase()}, weight`, kg != null ? `${fmt(kg)} kg` : '', {
-          class: 'pl-own', inputmode: 'decimal', tabindex: -1, title: `The weight of ${name.toLowerCase()} alone`,
+      : box(`${name.toLowerCase()}, ${sign < 0 ? 'help' : 'weight'}`, kgSay(kg, ' kg'), {
+          class: 'pl-own', inputmode: 'decimal', tabindex: -1, title: `The ${sign < 0 ? 'help in' : 'weight of'} ${name.toLowerCase()} alone`,
           oninput: (e: Event) => edited(e.currentTarget as HTMLInputElement),
           onchange: (e: Event) => {
             const inp = e.currentTarget as HTMLInputElement;
-            const v = typedNum(inp.value);
+            const v = kgOf(inp);
             // What the other sets are at is not a weight of its own.
-            inp.value = v == null || (sets.some((q) => q.kg === inp) && v === working()) ? '' : `${fmt(v)} kg`;
+            inp.value = sets.some((q) => q.kg === inp) && v === working() ? '' : kgSay(v, ' kg');
             settle();
             commit();
           },
@@ -900,19 +918,19 @@ function card(x: Exercise, into?: string): HTMLElement {
     sets.forEach((q, i) => (q.r.placeholder = hold(i)));
     const kg = working();
     const grey = (inp: HTMLInputElement, v: number | null) => {
-      inp.placeholder = v != null ? `${fmt(v)} kg` : 'kg';
+      inp.placeholder = kgSay(v, ' kg') || 'kg';
       // Nothing to show until a weight is known; its place is kept, so nothing moves.
       inp.style.visibility = v == null && !inp.value ? 'hidden' : '';
     };
     for (const q of sets) if (q.kg) grey(q.kg, kg);
-    let from = typedNum(sets.at(-1)?.kg?.value ?? '') ?? kg;
+    let from = kgOf(sets.at(-1)?.kg) ?? kg;
     drops.forEach((q, i) => {
       if (!q.kg) return;
       // A pull-up with no weight on has none to drop: only a box the owner added stays.
       q.el.hidden = i < due && x.k === 'bx' && !from && q.r.value.trim() === '';
       const to = from != null ? dropTo(x, from) : null;
       grey(q.kg, to);
-      from = typedNum(q.kg.value) ?? to;
+      from = kgOf(q.kg) ?? to;
     });
     const ramp = kg ? warmUp(x, kg) : '';
     warm.hidden = !ramp;
@@ -946,11 +964,11 @@ function card(x: Exercise, into?: string): HTMLElement {
 
   const read = (): Entry | null => {
     const r = sets.map((q) => typedNum(q.r.value, true));
-    const own = sets.map((q) => (q.kg ? typedNum(q.kg.value) : null));
-    const dr = drops.map((q) => ({ kg: q.kg ? typedNum(q.kg.value) : null, r: typedNum(q.r.value, true) }));
+    const own = sets.map((q) => kgOf(q.kg));
+    const dr = drops.map((q) => ({ kg: kgOf(q.kg), r: typedNum(q.r.value, true) }));
     // What the technique asks for is there anyway. A drop the owner added stays, done or not, as an added set does.
     while (dr.length && dr.length <= due && dr.at(-1)!.kg == null && dr.at(-1)!.r == null) dr.pop();
-    const kg = kgIn ? typedNum(kgIn.value) : null;
+    const kg = kgOf(kgIn);
     const n = $<HTMLTextAreaElement>('textarea', note)?.value.trim() ?? '';
     const blank = [kg, ...r, ...own].every((v) => v == null) && !dr.length && !n && !ticked && r.length === planned;
     if (blank) return null;
@@ -974,7 +992,7 @@ function card(x: Exercise, into?: string): HTMLElement {
         ? []
         : [
             h('b', {}, 'Too light'), `${sets[last].r.value} reps is past ${x.hi}. `,
-            h('button', { type: 'button', class: 'pl-btn', onclick: () => goHeavier(kg) }, `Take ${x.k === 'bx' ? '+' : ''}${fmt(kg)} kg from here`),
+            h('button', { type: 'button', class: 'pl-btn', onclick: () => goHeavier(kg) }, `Take ${kgText(x, kg)} from here`),
           ]),
     );
     if (numeric) {
@@ -1006,8 +1024,8 @@ function card(x: Exercise, into?: string): HTMLElement {
   /** The sets still to do take a heavier weight, and those done keep the one they were done at. */
   const goHeavier = (kg: number) => {
     const was = working();
-    for (const q of sets) if (q.kg && !q.kg.value && was != null && q.r.value.trim()) q.kg.value = `${fmt(was)} kg`;
-    kgIn!.value = fmt(kg);
+    for (const q of sets) if (q.kg && !q.kg.value && was != null && q.r.value.trim()) q.kg.value = kgSay(was, ' kg');
+    kgIn!.value = kgSay(kg);
     wrote.delete(kgIn!);
     commit();
     sets.find((q) => q.r.value.trim() === '')?.r.focus();
@@ -1031,7 +1049,10 @@ function card(x: Exercise, into?: string): HTMLElement {
   $<HTMLTextAreaElement>('textarea', note)?.addEventListener('input', commit);
   noteBtn.addEventListener('click', () => {
     note.hidden = !note.hidden;
-    if (!note.hidden) $<HTMLTextAreaElement>('textarea', note)?.focus();
+    const t = $<HTMLTextAreaElement>('textarea', note);
+    if (note.hidden || !t) return;
+    grow(t);
+    t.focus();
   });
   fillBtn.addEventListener('click', () => {
     if (!numeric) {
@@ -1043,13 +1064,13 @@ function card(x: Exercise, into?: string): HTMLElement {
       for (const inp of filled) inp.value = '';
       filled = [];
     } else {
-      const put = (inp: HTMLInputElement | null, v: number | null | undefined) => {
-        if (!inp || inp.value || v == null) return;
-        inp.value = fmt(v);
+      const put = (inp: HTMLInputElement | null, v: string) => {
+        if (!inp || inp.value || !v) return;
+        inp.value = v;
         filled.push(inp);
       };
-      put(kgIn, t.kg);
-      sets.forEach((q, i) => put(q.r, i < planned ? want(i) : null));
+      put(kgIn, kgSay(t.kg));
+      sets.forEach((q, i) => put(q.r, i < planned ? fmt(want(i)) : ''));
     }
     commit();
   });
@@ -1140,6 +1161,7 @@ function altFold(x: Exercise): HTMLElement | null {
         const button = (mv: string) =>
           h('button', { type: 'button', class: 'pl-btn pl-btn-quiet', onclick: (e: Event) => takePlace(x, mv, e.currentTarget as HTMLElement) }, mv === ownOf(x)?.mv ? 'Put back' : 'Do this instead');
         for (const kid of swapList(keys, (mv) => altCard(mv, x, button(mv)))) if (kid) fold.append(kid as Node);
+        fold.append(ownButton(() => openOwn({ p: MOVES[x.mv].p[0], what: 'Swap', use: (mv, once) => swapped(x, mv, once) })));
       },
     },
     h('summary', {}, 'Alternatives', h('small', {}, [...keys.slice(0, 3).map((mv) => MOVES[mv].name), keys.length > 3 && `${keys.length - 3} more`].filter(Boolean).join(' · '))),
@@ -1147,17 +1169,16 @@ function altFold(x: Exercise): HTMLElement | null {
   return fold;
 }
 
-/** Puts a movement in an exercise's place. */
-const takePlace = (x: Exercise, mv: string, button: HTMLElement): void =>
-  ask(button, 'Swap', (once) =>
-    change((list) => {
-      const i = list.findIndex((y) => y.id === x.id);
-      // A day changed in a later week may have the movement already.
-      if (i >= 0 && list.some((y) => y.mv === mv)) list.splice(i, 1);
-      else if (i >= 0) swapIn(list, i, mv);
-      return list;
-    }, once, `${MOVES[mv].name} in`, mv),
-  );
+/** Puts a movement in an exercise's place, and says why where it cannot. */
+const swapped = (x: Exercise, mv: string, once: boolean): string =>
+  change((list) => {
+    const i = list.findIndex((y) => y.id === x.id);
+    // A day changed in a later week may have the movement already.
+    if (i >= 0 && list.some((y) => y.mv === mv)) list.splice(i, 1);
+    else if (i >= 0) swapIn(list, i, mv);
+    return list;
+  }, once, `${MOVES[mv].name} in`, mv);
+const takePlace = (x: Exercise, mv: string, button: HTMLElement): void => ask(button, 'Swap', (once) => swapped(x, mv, once));
 
 /** The bottom of a session: totals, the day's closing note, a note of your own. */
 function renderEnd(end: HTMLElement): void {
@@ -1242,7 +1263,15 @@ function change(op: (list: Exercise[]) => Exercise[], once: boolean, said: strin
   const made = changeDay(w, d, c, op, once);
   const lost = stranded(ctx(), c, w, d, Object.fromEntries(made));
   if (lost) return `${lost.x.name} has sets logged in week ${lost.w}: clear them first.`;
+  const was = dayList(w, d, c);
   for (const [key, doc] of made) save(key, doc);
+  applyEdits(docs);
+  // What was noted on a card goes along with its place when another exercise takes it: nothing would show it again.
+  const { x: xs = {}, ...sx } = sessOf(c, w, d);
+  const to = Object.fromEntries(was.map((x) => [x.id, placeOf(dayList(w, d, c), x)?.id]));
+  if (was.some((x) => xs[x.id] && to[x.id] && to[x.id] !== x.id)) {
+    save(sessionKey(c, w, d), { ...sx, x: Object.fromEntries(Object.entries(xs).map(([id, L]) => [to[id] ?? id, L])) });
+  }
   draft = null;
   libraryOf = '';
   for (const dlg of $$<HTMLDialogElement>('#pl dialog[open]')) dlg.close();
@@ -1335,13 +1364,20 @@ function openAdd(after?: string, superset = false): void {
       : { ...x, id, of: '', n: '', s: (pair && to.find((y) => y.id === at)?.s) || x.s, w: at ? undefined : x.w, rest: undefined, v: versionOf(w), day: d };
     return pair ? pairWith(to, made, at) : insertAfter(to, made, at);
   };
-  const add = (mv: string, button: HTMLElement) => {
+  /** Puts it in, and says why where it cannot. A day being changed is asked for how long when it is saved. */
+  const added = (mv: string, once: boolean): string => {
     const { name } = MOVES[mv];
-    const { pair } = where();
-    if (!draft) return ask(button, pair ? 'Superset' : 'Add', (once) => change(put(mv), once, pair ? `Superset with ${name.toLowerCase()}` : `${name} added`, mv));
+    if (!draft) return change(put(mv), once, where().pair ? `Superset with ${name.toLowerCase()}` : `${name} added`, mv);
     dlg.close();
     redraft(put(mv)(draft));
     show(mv);
+    return '';
+  };
+  const what = () => (draft ? undefined : where().pair ? 'Superset' : 'Add');
+  const add = (mv: string, button: HTMLElement) => {
+    const w2 = what();
+    if (w2) ask(button, w2, (once) => added(mv, once));
+    else added(mv, false);
   };
   /** What stands beside a movement: a button that puts it in, or that it is there already. */
   const beside = (mv: string): HTMLElement => {
@@ -1405,7 +1441,7 @@ function openAdd(after?: string, superset = false): void {
       h('button', { type: 'button', class: 'pl-x', 'aria-label': 'Close', onclick: () => dlg.close() }, '×'),
       title,
       h('label', { class: 'pl-field' }, h('span', {}, 'Where'), place),
-      h('p', { class: 'pl-search' }, q, tool, count),
+      h('p', { class: 'pl-search' }, q, tool, count, ownButton(() => openOwn({ name: q.value, tool: tool.value, p: GROUPS.find((g) => g.key === group)?.muscles[0], what: what(), use: added }))),
       chips,
       ul,
     ),
@@ -1414,6 +1450,135 @@ function openAdd(after?: string, superset = false): void {
   $('#pl')?.append(dlg);
   dlg.showModal();
   attachFigures(ul);
+}
+
+/* ---- an exercise of the owner's own ---- */
+
+/** What its sets are counted in; kilos go up by the step of what they are lifted with. */
+const COUNTED: readonly (readonly [Kind | 'kg', string])[] = [
+  ['kg', 'Kilos and reps'], ['bw', 'Reps only'], ['bx', 'Added kilos and reps'], ['as', 'Kilos of help and reps'], ['sec', 'Seconds'], ['st', 'Kilos and steps'],
+];
+const KILOS: Partial<Record<string, Kind>> = { dumbbell: 'db', barbell: 'bb', smith: 'bb' };
+
+const ownButton = (open: () => void): HTMLElement => h('button', { type: 'button', class: 'pl-link pl-mine', onclick: open }, 'Not here? Add your own');
+
+/**
+ * The window that makes an exercise the list does not have, or changes one made
+ * there (`mv`). `use` is what is done with it once it is kept, and says why
+ * where it cannot be; `what` names that, where it is asked for how many weeks.
+ */
+function openOwn(o: { mv?: string; name?: string; tool?: string; p?: Muscle; what?: string; use: (mv: string, once: boolean) => string | void }): void {
+  const mv = o.mv ?? `own-${Date.now().toString(36)}`;
+  const was = docs[`m:${mv}`] as Own | undefined;
+  const menu = (value: string | undefined, choices: readonly (readonly [string, string])[], attrs: Attrs = {}) => {
+    const el = h('select', attrs, attrs.required ? h('option', { value: '' }, 'Choose…') : '', ...choices.map(([v, say]) => h('option', { value: v }, say)));
+    el.value = value ?? '';
+    return el;
+  };
+  const muscles = GROUPS.flatMap((g) => g.muscles);
+  const typed = (o.name ?? '').trim();
+  const name = h('input', { type: 'text', required: true, maxlength: 120, autocomplete: 'off', autofocus: !was && !typed, placeholder: 'What you call it', value: was?.name ?? typed.charAt(0).toUpperCase() + typed.slice(1) });
+  // Bodyweight is counted in reps, unless the owner says otherwise.
+  const tool = menu(was?.tool ?? o.tool, TOOLS, {
+    required: true,
+    onchange: () => {
+      if (['kg', 'bw'].includes(counted.value)) counted.value = tool.value === 'body' ? 'bw' : 'kg';
+    },
+  });
+  const counted = menu(was ? (COUNTED.some(([k]) => k === was.k) ? was.k : 'kg') : o.tool === 'body' ? 'bw' : 'kg', COUNTED);
+  const main = menu(was?.p[0] ?? o.p, muscles.map((m) => [m, MUSCLE_NAMES[m]] as const), { required: true, onchange: () => notMain() });
+  const also = new Set(was?.s);
+  const said = h('small');
+  const sayAlso = () => (said.textContent = [...also].map((m) => MUSCLE_NAMES[m]).join(', ') || 'optional');
+  sayAlso();
+  const chips = muscles.map((m) => {
+    const b: HTMLElement = h('button', {
+      type: 'button', 'aria-pressed': String(also.has(m)),
+      onclick: () => {
+        if (!also.delete(m) && also.size < 8) also.add(m);
+        b.setAttribute('aria-pressed', String(also.has(m)));
+        sayAlso();
+      },
+    }, MUSCLE_NAMES[m]);
+    return b;
+  });
+  /** The muscle its sets count toward is not one that helps. */
+  const notMain = () => chips.forEach((b, i) => (b.hidden = muscles[i] === main.value));
+  notMain();
+  const how = h('textarea', { rows: 3, maxlength: 2000, placeholder: 'Seat, grip, and how you move' }, was?.setup ?? '');
+  const field = (label: string, el: HTMLElement, cls = '') => h('label', { class: `pl-field ${cls}` }, h('span', {}, label), el);
+
+  const keep = () => {
+    const title = name.value.trim();
+    const before = [...(was?.was ?? []), ...(was && was.name !== title ? [was.name] : [])].slice(-8);
+    save(`m:${mv}`, {
+      name: title, tool: tool.value, k: counted.value === 'kg' ? (KILOS[tool.value] ?? 'mc') : counted.value,
+      p: [main.value], s: [...also].filter((m) => m !== main.value),
+      ...(how.value.trim() ? { setup: how.value.trim() } : {}), ...(before.length ? { was: before } : {}),
+    });
+    applyEdits(docs);
+    libraryOf = '';
+  };
+  const act = (once: boolean): string => {
+    if (!form.reportValidity()) return '';
+    keep();
+    const no = o.use(mv, once) || '';
+    if (!no) dlg.close();
+    return no;
+  };
+  const form: HTMLFormElement = h(
+    'form',
+    {
+      class: 'pl-ownform',
+      onsubmit: (e: Event) => {
+        e.preventDefault();
+        name.value = name.value.trim();
+        if (!form.reportValidity()) return;
+        if (o.what && button.isConnected) ask(button, o.what, act);
+        else if (!o.what) act(false);
+      },
+    },
+    field('Name', name, 'pl-ename'),
+    field('Equipment', tool),
+    field('Main muscle', main),
+    field('Counted in', counted),
+    h('details', { class: 'pl-fold' }, h('summary', {}, 'Also works', said), h('div', { class: 'pl-chips', role: 'group', 'aria-label': 'Also works' }, ...chips)),
+    field('How you do it', how, 'pl-ownhow'),
+  );
+  const button = h('button', { type: 'submit', class: 'pl-btn' }, o.what ? 'Save and put it in' : 'Save');
+  form.append(button);
+  const dlg: HTMLDialogElement = h(
+    'dialog',
+    {
+      class: 'pl-dialog pl-add pl-owndlg', 'aria-labelledby': 'pl-own-h',
+      onclick: (e: Event) => { if (e.target === dlg) dlg.close(); },
+      onclose: () => dlg.remove(),
+    },
+    h(
+      'div',
+      { class: 'pl-add-in' },
+      h('button', { type: 'button', class: 'pl-x', 'aria-label': 'Close', onclick: () => dlg.close() }, '×'),
+      h('h2', { class: 'pl-h2', id: 'pl-own-h' }, was ? 'Change your exercise' : 'Your own exercise'),
+      was ? '' : h('p', { class: 'pl-note' }, 'It is counted, gets a target every week, and stands in the list like any other.'),
+      form,
+    ),
+  );
+  $('#pl')?.append(dlg);
+  dlg.showModal();
+  grow(how);
+}
+
+/** Takes an exercise of the owner's own out of the list, or says why it stays: a day has it. */
+function dropOwn(mv: string): string {
+  const [on] = Object.entries(docs).flatMap(([key, doc]) => ((doc as { list?: Exercise[] | null } | null)?.list?.some((x) => x.mv === mv) ? [/^p:.(\d)-c(\d+)-w(\d+)/.exec(key)!] : []));
+  if (on) return `Day ${on[1]} has it, from week ${on[3]} of cycle ${on[2]}: take it out there first.`;
+  const { name } = MOVES[mv];
+  save(`m:${mv}`, { ...(docs[`m:${mv}`] as Own), gone: true });
+  libraryOf = '';
+  $<HTMLDialogElement>('#pl-move')?.close();
+  render();
+  toast(`${name} deleted`);
+  return '';
 }
 
 /** The day being changed, a copy until it is saved; null when none is. */
@@ -2484,6 +2649,26 @@ function playBig(on: boolean): void {
   }
 }
 
+/** What can be done with an exercise of the owner's own, under its guide. */
+function yours(mv: string, from?: Exercise): HTMLElement {
+  const say = h('p', { class: 'pl-note', role: 'status' });
+  const changed = () => {
+    render();
+    openMove(mv, from);
+  };
+  return h(
+    'div',
+    {},
+    h(
+      'div',
+      { class: 'pl-acts' },
+      h('button', { type: 'button', class: 'pl-btn pl-btn-quiet', onclick: () => openOwn({ mv, use: changed }) }, 'Change it'),
+      h('button', { type: 'button', class: 'pl-link pl-del', onclick: () => (say.textContent = dropOwn(mv)) }, 'Delete it'),
+    ),
+    say,
+  );
+}
+
 /** A movement's guide. `from` is the exercise on the session's card it was opened from, which another can replace. */
 function openMove(mv: string, from?: Exercise): void {
   const m = MOVES[mv];
@@ -2514,13 +2699,14 @@ function openMove(mv: string, from?: Exercise): void {
     part('Muscles', table('pl-facts', [
       ['Primary', list(m.p) || 'The deep core'], ['Secondary', list(m.s)], ['Emphasis', m.aim], ['What you feel', m.feel], ['Also working', m.also],
     ])),
-    part('Set up', h('p', {}, m.setup)),
+    m.setup ? part('Set up', h('p', {}, m.setup)) : '',
     m.hold ? part(m.hold.of, h('p', {}, m.hold.use), m.hold.or?.length ? table('pl-facts', m.hold.or) : '') : '',
-    part('The rep', h('ol', { class: m.cues ? 'pl-rep' : null }, ...(m.cues?.map(([a, b]) => h('li', {}, h('b', {}, a), b)) ?? m.steps?.map((x) => h('li', {}, x)) ?? []))),
-    part('Avoid', h('ul', {}, ...m.avoid.map((x) => h('li', {}, x)))),
+    m.cues || m.steps ? part('The rep', h('ol', { class: m.cues ? 'pl-rep' : null }, ...(m.cues?.map(([a, b]) => h('li', {}, h('b', {}, a), b)) ?? m.steps!.map((x) => h('li', {}, x))))) : '',
+    m.avoid.length ? part('Avoid', h('ul', {}, ...m.avoid.map((x) => h('li', {}, x)))) : '',
     part('Alternatives', ...(alts.length ? swapList(alts, (a) => altCard(a, from)) : []), named.length ? h('p', { class: 'pl-note' }, named.join(' · ')) : ''),
-    part('In the program', uses.length ? table('pl-facts', uses) : h('p', { class: 'pl-note' }, 'On no day as the program stands: here as an alternative.')),
+    part('In the program', uses.length ? table('pl-facts', uses) : h('p', { class: 'pl-note' }, isOwn(mv) ? 'On no day of this round yet.' : 'On no day as the program stands: here as an alternative.')),
     part('Your log', pts.length ? chart(pts, { ...metricOf(mv, ctx()), small: true, best: true }) : ''),
+    isOwn(mv) ? part('Yours', yours(mv, from)) : '',
   );
 
   playBig(false);
@@ -2580,9 +2766,11 @@ function groupAt(mv: string): number {
   return i < 0 ? GROUPS.length : i;
 }
 const byGroup = (a: string, b: string): number => groupAt(a) - groupAt(b) || MOVES[a].name.localeCompare(MOVES[b].name);
-/** Every movement by muscle group, the ones you train before the rest. */
-const movesInOrder = (trained: { has(mv: string): boolean }): string[] =>
-  Object.keys(MOVES).sort((a, b) => Number(trained.has(b)) - Number(trained.has(a)) || byGroup(a, b));
+/** Every movement by muscle group, the ones you train and the ones you made before the rest. */
+const movesInOrder = (trained: { has(mv: string): boolean }): string[] => {
+  const late = (mv: string) => Number(!trained.has(mv) && !isOwn(mv));
+  return Object.keys(MOVES).sort((a, b) => late(a) - late(b) || byGroup(a, b));
+};
 
 /** The cycle the list below was built for; '' when the program or a day has changed since. */
 let libraryOf = '';
@@ -2600,7 +2788,7 @@ function buildLibrary(): void {
   trains(ui.c).forEach(put);
   for (const c of round()) for (const mv of new Set(trains(c).map((x) => x.mv))) ever.set(mv, [...(ever.get(mv) ?? []), c]);
   const at = (mv: string) =>
-    now.has(mv) ? `${CYCLES.length > 1 ? `Cycle ${ui.c}: ` : ''}${whenIn(now.get(mv)!)}` : ever.has(mv) ? `Cycle ${ever.get(mv)!.join(', ')}` : 'Alternative';
+    now.has(mv) ? `${CYCLES.length > 1 ? `Cycle ${ui.c}: ` : ''}${whenIn(now.get(mv)!)}` : ever.has(mv) ? `Cycle ${ever.get(mv)!.join(', ')}` : isOwn(mv) ? 'Your own' : 'Alternative';
 
   const lib = movesInOrder(ever);
   const chip = (g: string, name: string) => h('button', { type: 'button', 'aria-pressed': String(g === libraryGroup), 'data-g': g }, name);
@@ -2677,8 +2865,16 @@ function initLibrary(): void {
     for (const x of $$<HTMLButtonElement>('#pl-lib-filter button')) x.setAttribute('aria-pressed', String(x === b));
     narrow();
   });
-  $('#pl-lib-q')?.addEventListener('input', narrow);
-  $('#pl-lib-tool')?.addEventListener('change', narrow);
+  const [q, tool] = [$<HTMLInputElement>('#pl-lib-q'), $<HTMLSelectElement>('#pl-lib-tool')];
+  q?.addEventListener('input', narrow);
+  tool?.addEventListener('change', narrow);
+  q?.closest('p')?.append(ownButton(() => openOwn({
+    name: q.value, tool: tool?.value, p: GROUPS.find((g) => g.key === libraryGroup)?.muscles[0],
+    use: (mv) => {
+      render();
+      openMove(mv);
+    },
+  })));
 }
 
 /* -------------------------------------------------------- numbers ---- */

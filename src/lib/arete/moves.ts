@@ -71,6 +71,8 @@ export interface Media {
 export type Shared = Pick<Exercise, 'name' | 'k' | 'base' | 'hint' | 'each' | 'ref' | 'rir'>;
 
 export interface Move extends Shared {
+  /** A machine takes some of the body's weight off (kind `as`). */
+  help?: true;
   /** Names it had before. A day the owner changed stores the name it saw. */
   was?: readonly string[];
   gear: string;
@@ -111,15 +113,22 @@ export interface Move extends Shared {
  * Empty until the program arrives (program.ts, loadProgram).
  */
 export const MOVES: Record<string, Move> = {};
+/** Whether a movement is one the owner made on the page (program.ts, Own). */
+export const isOwn = (mv: string): boolean => mv.startsWith('own-');
 
 /** The movements its guide names to stand in for this one. */
 export const altsOf = (mv: string): string[] =>
   (MOVES[mv]?.alt ?? []).flatMap((a) => (MOVES[a] ? a : (Object.keys(MOVES).find((k) => MOVES[k].name.toLowerCase() === a.toLowerCase()) ?? [])));
 
-/** Worked out once for a movement, and again when another program brings its own. */
+let edition = 0;
+/** A movement came, changed or went without another program: what was worked out from all of them is stale. */
+export const movesChanged = (): void => void edition++;
+/** Worked out once for a movement, and again when another program, or the owner, brings other ones. */
 const once = <T>(work: (m: Move, mv: string) => T) => {
-  const kept = new WeakMap<Move, T>();
+  let kept = new WeakMap<Move, T>();
+  let of = edition;
   return (mv: string): T => {
+    if (of !== edition) [kept, of] = [new WeakMap(), edition];
     const m = MOVES[mv];
     if (!kept.has(m)) kept.set(m, work(m, mv));
     return kept.get(m)!;
@@ -134,9 +143,9 @@ const alike = <T>(a: readonly T[], b: readonly T[]): number => {
 };
 
 /**
- * Everything that can stand in for a movement, the closest first: what its
- * guide names, then the rest that train its main muscle, and lifts of the same
- * kind, several joints or one, whose own main muscle is among its others.
+ * Everything that can stand in for a movement, the closest first: the owner's
+ * own, what its guide names, then the rest that train its main muscle, and lifts
+ * of the same kind, several joints or one, whose own main muscle is among its others.
  * Closest is the same main muscle first of all, then the same muscles, the
  * same kind, and a name in common.
  */
@@ -150,8 +159,9 @@ export const swapsFor = once((m, mv): string[] => {
     return (main(x)[0] === main(m)[0] ? 2.5 : 0) + 3 * alike(main(m), main(x)) + (kind ? 1.5 : 0) + alike(all(m), all(x)) + [...wordsOf(mv)].filter((w) => wordsOf(k).has(w)).length;
   };
   const named = altsOf(mv);
-  const rest = Object.keys(MOVES).filter((k) => k !== mv && !named.includes(k)).map((k) => [k, score(k)] as const).filter(([, n]) => n);
-  return [...named, ...rest.sort((a, b) => b[1] - a[1] || MOVES[a[0]].name.localeCompare(MOVES[b[0]].name)).map(([k]) => k)];
+  const rest = Object.keys(MOVES).filter((k) => k !== mv && !named.includes(k)).map((k) => [k, score(k)] as const).filter(([, n]) => n)
+    .sort((a, b) => b[1] - a[1] || MOVES[a[0]].name.localeCompare(MOVES[b[0]].name)).map(([k]) => k);
+  return [...rest.filter(isOwn), ...named, ...rest.filter((k) => !isOwn(k))];
 });
 
 /** The muscles a movement's sets count toward. */

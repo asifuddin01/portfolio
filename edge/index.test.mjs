@@ -893,8 +893,22 @@ test('a set can have a weight of its own, and a drop its weight and reps', async
   assert.equal((await put({ r: [8] })).status, 200, 'fewer sets than the plan');
   assert.equal((await put({ dr: [{ kg: 7.5, r: 9 }, { kg: null, r: null }] })).status, 200, 'a drop added and not done yet');
   assert.equal((await putDoc('s:c1-w2-d2', { u, x: { 'A2-999': { kg: 10, r: [8] } } })).status, 200, 'an exercise the owner added');
-  for (const bad of [{ k: 10 }, { k: ['heavy'] }, { k: Array(9).fill(1) }, { dr: { kg: 1, r: 1 } }, { dr: [null] }, { dr: [9] }, { dr: [{ kg: -5, r: 9 }] }, { dr: [{ kg: 5, r: '9' }] }]) {
+  assert.equal((await put({ kg: -20, k: [null, -25, null], dr: [{ kg: -30, r: 9 }] })).status, 200, 'help from a machine is a weight under none');
+  for (const bad of [{ k: 10 }, { k: ['heavy'] }, { k: Array(9).fill(1) }, { dr: { kg: 1, r: 1 } }, { dr: [null] }, { dr: [9] }, { kg: -1e9 }, { r: [-5] }, { dr: [{ kg: 5, r: -9 }] }, { dr: [{ kg: 5, r: '9' }] }]) {
     assert.equal((await put(bad)).status, 400, JSON.stringify(bad));
+  }
+});
+
+test('the owner can keep an exercise of their own, within limits', async () => {
+  const u = new Date().toISOString();
+  const x = { name: 'My press', tool: 'cable', k: 'mc', p: ['chest'], s: ['triceps', 'front-delt'], setup: 'Seat on 4.', was: ['Press'] };
+  assert.equal((await putDoc('m:own-mj5k2x', { u, ...x })).status, 200);
+  assert.equal((await putDoc('m:own-2', { u, ...x, k: 'as', s: [], setup: undefined, was: undefined, gone: true })).status, 200, 'the least of it, and taken out again');
+  const { docs } = await (await call('/artifacts/private/api/arete')).json();
+  assert.deepEqual(docs['m:own-mj5k2x'], { u, ...x });
+  for (const key of ['m:press', 'm:own-', 'm:own-A1', 'm:own-1/2', `m:own-${'1'.repeat(13)}`]) assert.equal((await putDoc(key, { u, ...x })).status, 404, key);
+  for (const bad of [{ name: ' ' }, { name: 'x'.repeat(121) }, { tool: 'Two words' }, { k: 'zz' }, { p: [] }, { p: 'chest' }, { s: [1] }, { s: Array(9).fill('abs') }, { setup: 'x'.repeat(2001) }, { was: ['x'.repeat(121)] }, { gone: 'yes' }]) {
+    assert.equal((await putDoc('m:own-1', { u, ...x, ...bad })).status, 400, JSON.stringify(bad).slice(0, 60));
   }
 });
 

@@ -13,6 +13,8 @@
  *                                         each of the two rest days follows
  *   arete:p:<A|B><day>-c<cycle>-w<week>  the owner's change to a day: from that
  *                                         week of that cycle on, these exercises
+ *   arete:m:own-<when>                an exercise the owner made, for one the
+ *                                         program does not have
  *   arete:program                     the program itself, read only: written
  *                                         by `npm run arete -- push`, never here
  *   arete-media:<name>                its videos and drawings, a prefix apart so
@@ -31,10 +33,10 @@ const MEDIA_PREFIX = 'arete-media:';
 const MEDIA_NAME = /^(?:oe|rd|ek|wg|wv)-[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(mp4|jpg|webp|png|svg|gif)$/;
 const TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg', webp: 'image/webp', png: 'image/png', svg: 'image/svg+xml', gif: 'image/gif' };
 const WEEK = '(?:[1-9]|1[0-2])';
-const KEY = new RegExp(`^(s:c[1-9]\\d?-w${WEEK}-d[1-5]|p:[AB][1-5]-c[1-9]\\d?-w${WEEK}|b:\\d{4}-\\d{2}-\\d{2}|lifts|week)$`);
+const KEY = new RegExp(`^(s:c[1-9]\\d?-w${WEEK}-d[1-5]|p:[AB][1-5]-c[1-9]\\d?-w${WEEK}|m:own-[a-z0-9]{1,12}|b:\\d{4}-\\d{2}-\\d{2}|lifts|week)$`);
 /** An exercise's id: its version and day, and a number. */
 const ID = /^[AB][1-5]-\d{1,3}$/;
-const KINDS = new Set(['bb', 'bl', 'dl', 'db', 'ds', 'mc', 'm5', 'bw', 'bx', 'sec', 'st']);
+const KINDS = new Set(['bb', 'bl', 'dl', 'db', 'ds', 'mc', 'm5', 'bw', 'bx', 'as', 'sec', 'st']);
 /** Far more than a session needs; a cap so nothing unbounded is stored. */
 const MAX_BYTES = 32 * 1024;
 
@@ -103,6 +105,8 @@ function invalid(key, doc) {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return 'A document is a JSON object.';
   if (typeof doc.u !== 'string' || Number.isNaN(Date.parse(doc.u))) return 'A document says when it changed, as `u`.';
   const num = (v) => v == null || (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 10000);
+  // What a machine takes off the body, as help with a pull-up, is a weight under none.
+  const kilos = (v) => num(typeof v === 'number' ? Math.abs(v) : v);
   const flag = (v) => v == null || typeof v === 'boolean';
   const list = (v, ok) => Array.isArray(v) && v.length <= 8 && v.every(ok);
   if (key.startsWith('s:')) {
@@ -110,16 +114,25 @@ function invalid(key, doc) {
     if (!flag(doc.f)) return 'Complete or not, `f` is true or false.';
     for (const [id, e] of Object.entries(doc.x ?? {})) {
       if (!ID.test(id)) return `No exercise is called ${id}.`;
-      if (!e || typeof e !== 'object' || !num(e.kg) || !list(e.r, num) || !flag(e.d)) {
+      if (!e || typeof e !== 'object' || !kilos(e.kg) || !list(e.r, num) || !flag(e.d)) {
         return `${id} needs a weight and a list of reps.`;
       }
       // A set's own weight, by its place in `r`; and what followed the last set.
-      if ((e.k != null && !list(e.k, num)) || (e.dr != null && !list(e.dr, (s) => s && typeof s === 'object' && num(s.kg) && num(s.r)))) {
+      if ((e.k != null && !list(e.k, kilos)) || (e.dr != null && !list(e.dr, (s) => s && typeof s === 'object' && kilos(s.kg) && num(s.r)))) {
         return `${id}: a set's own weight is a number, and a drop is a weight and reps.`;
       }
     }
   } else if (key.startsWith('p:')) {
     return doc.list === null ? '' : badDay(key, doc.list);
+  } else if (key.startsWith('m:')) {
+    const text = (v, n) => typeof v === 'string' && v.length <= n;
+    const word = (v) => typeof v === 'string' && /^[a-z-]{1,20}$/.test(v);
+    if (!text(doc.name, 120) || !doc.name.trim() || !word(doc.tool) || !KINDS.has(doc.k) || !list(doc.p, word) || !doc.p.length) {
+      return 'An exercise has a name, what it is done with, a kind and the muscle it works.';
+    }
+    if ((doc.s != null && !list(doc.s, word)) || (doc.setup != null && !text(doc.setup, 2000)) || (doc.was != null && !list(doc.was, (v) => text(v, 120))) || !flag(doc.gone)) {
+      return 'Up to 8 muscles that help, up to 2,000 characters on how it is done, and up to 8 names it had.';
+    }
   } else if (key.startsWith('b:')) {
     if (!num(doc.bw) || !num(doc.wa) || !num(doc.ca)) return 'A check-in is a bodyweight, a waist and minutes of cardio, in numbers.';
   } else if (key === 'week') {

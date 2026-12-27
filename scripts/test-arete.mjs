@@ -18,7 +18,7 @@ import {
 import { MOVES, TOOLS, MUSCLE_NAMES, altsOf, swapsFor, groupsOf, musclesOf, restOf, restText } from '../src/lib/arete/moves.ts';
 import { bodyMap, TAGS } from '../src/lib/arete/anatomy.ts';
 import {
-  plan, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, metricOf, e1rm, bestBefore, sessionSets, daysDone, logged, cell,
+  plan, next, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, metricOf, e1rm, bestBefore, sessionSets, daysDone, logged, cell,
   logText, lastLog, tonnage, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp, dayMinutes, weekOrder, weekWords, trend, cardioWeek, liftTrend, verdict, heavier, stranded,
 } from '../src/lib/arete/engine.ts';
 
@@ -196,6 +196,41 @@ check('weighted pull-ups start at bodyweight and add weight at the top of the ra
   assert.equal(tgtText(EX['A2-2'], targetFor(ctxOf({}), EX['A2-2'], 1, 1)), 'Bodyweight × 6 · 6 · 6');
   const t = targetFor(ctxOf({ 'A2-2': { 2: [0, [10, 10, 10]] } }), EX['A2-2'], 1, 3);
   assert.equal(tgtText(EX['A2-2'], t), '+2.5 kg × 6 · 6 · 6');
+});
+
+check('a machine that helps: less help is more weight', () => {
+  const x = { ...EX['A2-2'], k: 'as', lo: 8, hi: 12 };
+  const after = (kg, r, body) => {
+    const t = next(x, { kg, r }, body);
+    return [tgtText(x, t), t.why];
+  };
+  assert.deepEqual(after(-20, [9, 8, 8], 80), ['20 kg of help × 10 · 9 · 9', 'Same help, 1 more rep a set']);
+  assert.deepEqual(after(-20, [12, 12, 12], 80), ['17.5 kg of help × 8 · 8 · 8', 'Every set hit 12: take 2.5 kg of help off, back to 8']);
+  assert.deepEqual(after(-20, [12, 12, 12], null), after(-20, [12, 12, 12], 80), 'with no bodyweight on record too');
+  assert.deepEqual(after(-1, [12, 12, 12], 80), ['No help × 8 · 8 · 8', 'Every set hit 12: take 1 kg of help off, back to 8']);
+  assert.match(after(0, [12, 12, 12], 80)[1], /^You need no help any more/);
+  // 60 kg of the body for 4 is a max of 68: for 8 with 1 in hand 52.3, so 27.5 kg of the 80 are the machine's.
+  assert.deepEqual(after(-20, [4, 3, 3], 80), ['27.5 kg of help × 8 · 8 · 8', 'Too heavy for 8 reps, so worked out again, 1 rep short of failure']);
+  // One set with more help is the lighter one, and is left out.
+  assert.equal(next(x, { kg: -20, r: [12, 12, 12], k: [null, null, -30] }, 80).kg, -17.5);
+  assert.deepEqual([dropTo(x, -20), logText(x, { kg: -20, r: [9, 8], dr: [{ kg: -30, r: 5 }] })], [-30, '20 kg of help × 9 · 8, drop to 30 kg of help × 5']);
+  assert.equal(cell(x, { kg: -20, r: [9, 8, 8] }), '−20 × 9/8/8');
+  const ctx = (e, extra = {}) => ({ lifts: {}, docs: { 'p:A2-c1-w1': { list: [x] }, 's:c1-w2-d2': { t: '2026-01-02', x: { 'A2-2': e } }, ...extra } });
+  const was = MOVES['pull-up'].k;
+  MOVES['pull-up'].k = 'as';
+  const best = (e, extra) => {
+    const c = ctx(e, extra);
+    applyEdits(c.docs);
+    return history(c, 'pull-up')[0].m;
+  };
+  const weighed = { 'b:2026-01-01': { bw: 80 } };
+  assert.equal(best({ kg: -20, r: [9, 8, 8] }, weighed), 78, '60 kg for 9');
+  assert.equal(best({ kg: null, r: [9, 8, 8] }, weighed), 0, 'help that was not written down says nothing of strength');
+  assert.equal(best({ kg: -20, r: [9, 8, 8] }), 25, 'with no bodyweight, the reps');
+  assert.equal(tonnage(ctx({ kg: -20, r: [9, 8, 8] }), 1, 2), 0);
+  assert.equal(tgtText(x, targetFor(ctx({ kg: null, r: [] }), x, 1, 1)), 'With help × 8 · 8 · 8');
+  MOVES['pull-up'].k = was;
+  applyEdits({});
 });
 
 check('holds grow by 5 seconds up to the top of the range', () => {
@@ -651,6 +686,45 @@ check('a day the owner changed follows a movement to its new name, and keeps a n
   MOVES[first.mv].was = ['Old press'];
   assert.deepEqual(['Old press', 'My press', first.name].map(named), [MOVES[first.mv].name, 'My press', first.name]);
   delete MOVES[first.mv].was;
+  // The way it is counted is the movement's too: the same sets read alike whichever week they are from.
+  applyEdits({ [editKey('A', 1, 1, 1)]: { list: [{ ...first, k: 'bw' }] } });
+  assert.equal(dayList(1, 1, 1)[0].k, MOVES[first.mv].k);
+  applyEdits({});
+});
+
+check('an exercise the owner made stands beside the program\'s: on a day, in the counts, first among the alternatives', () => {
+  const mine = { name: 'My press', tool: 'cable', k: 'mc', p: ['chest', 'no such muscle'], s: [] };
+  const [first] = dayList(1, 1, 1); // the program's press, for the chest
+  const day = { [editKey('A', 1, 1, 2)]: { list: [{ ...first, id: 'A1-999', mv: 'own-1', name: 'My press' }] } };
+  const others = swapsFor(first.mv);
+  applyEdits({ 'm:own-1': mine, ...day });
+  assert.deepEqual([MOVES['own-1'].gear, MOVES['own-1'].p, MOVES['own-1'].iso], ['Cable', ['chest'], true]);
+  assert.deepEqual(swapsFor(first.mv), ['own-1', ...others]);
+  assert.deepEqual(dayList(2, 1, 1).map((x) => x.name), ['My press']);
+  const log = { docs: { 's:c1-w2-d1': { x: { 'A1-999': { kg: 30, r: [7, 7, 6] } } } }, lifts: {} };
+  assert.equal(volume(log, 1, 2).chest, 3);
+  assert.equal(targetFor(log, dayList(3, 1, 1)[0], 1, 3).kg, 30, 'and it has a target the week after');
+  // Changed: the name and the muscles everywhere at once, a day that saved the old name too.
+  applyEdits({ 'm:own-1': { ...mine, name: 'My curl', p: ['biceps'], s: ['forearms'], was: ['My press'] }, ...day });
+  assert.deepEqual([dayList(2, 1, 1)[0].name, MOVES['own-1'].iso, swapsFor(first.mv)], ['My curl', undefined, others]);
+  // Taken out again, or not one the page can draw.
+  for (const doc of [{ ...mine, gone: true }, { ...mine, k: 'zz' }, { ...mine, p: ['no such muscle'] }, null]) {
+    applyEdits({ 'm:own-1': doc });
+    assert.ok(!('own-1' in MOVES), JSON.stringify(doc));
+  }
+  applyEdits({ 'm:press': { ...mine, name: 'Not mine to change' } });
+  assert.notEqual(MOVES[first.mv].name, 'Not mine to change');
+  applyEdits({});
+});
+
+check('an exercise put in after the first week starts there, and goes on from it', () => {
+  const x = { ...dayList(1, 1, 1)[1], id: 'A1-999', of: 'A1-2', mv: 'walk', k: 'mc', base: undefined, lo: 12, hi: 15 };
+  const list = [dayList(1, 1, 1)[0], x];
+  const why = (docs, w) => targetFor({ docs, lifts: {} }, x, 1, w).why;
+  applyEdits({ [editKey('A', 1, 1, 3)]: { list } });
+  assert.match(why({}, 3), /^Find a weight you could do 13 times/);
+  assert.equal(why({}, 4), 'Same weight, 1 more rep a set', 'the week after, as if that one were done');
+  assert.equal(why({ 's:c1-w3-d1': { x: { 'A1-999': { kg: 30, r: [15, 15, 15] } } } }, 4).slice(0, 16), 'Every set hit 15');
   applyEdits({});
 });
 
@@ -701,6 +775,7 @@ check('an exercise starts from the last time its movement was trained, on any da
   // Last time, whichever cycle that was.
   assert.equal(lastLog(pressed, on(2, 7), 2, 7), 'cycle 1 week 6, 50 kg × 6 · 6');
   assert.equal(lastLog(pressed, on(1, 6), 1, 6), 'week 5, 70 kg × 8 · 8 · 8');
+  assert.equal(lastLog(log({ 's:c1-w5-d1': { 'A1-1': { kg: 70, r: [8], n: 'Seat on 4' } } }), on(1, 6), 1, 6), 'week 5, 70 kg × 8 (Seat on 4)', 'and what was noted with it');
 });
 
 check('an exercise never trained starts from the strength in the log, where that is over the number typed', () => {
