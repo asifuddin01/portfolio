@@ -22,8 +22,8 @@ import { bodyMap, TAGS, type Part, type View } from '../lib/arete/anatomy.ts';
 import { Player, timing, phase, type Timing } from '../lib/arete/figure.ts';
 import {
   targetFor, tgtText, lastLog, cell, fmt, kgText, rng, unitOf, got, history, metricOf, volume, plannedVolume,
-  tonnage, daysDone, sessionSets, setsTyped, clock, lasted, recoveryFlag, nextUp, dayInfo, e1rm, logText, logged, lighter, kgAt, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp,
-  weekOrder, weekWords, dayMinutes, MEASURES, bodyweightAt, readings, trend, cardioWeek, liftTrend, loggedMax, verdict, heavier, stranded,
+  tonnage, daysDone, sessionSets, setsTyped, clock, lasted, recoveryFlag, nextUp, dayInfo, e1rm, logText, logged, kgAt, repsAt, fromHere, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp,
+  weekOrder, weekWords, dayMinutes, MEASURES, bodyweightAt, readings, trend, cardioWeek, liftTrend, loggedMax, verdict, stranded,
   type Ctx, type Session, type Entry, type Check, type Docs, type Point,
 } from '../lib/arete/engine.ts';
 
@@ -775,6 +775,10 @@ function card(x: Exercise, into?: string): HTMLElement {
   if (kgIn) log.append(h('label', { class: 'pl-field kg' }, h('span', {}, x.k === 'bx' ? 'Added kg' : sign < 0 ? 'kg of help' : x.k === 'st' || x.hint?.includes('per dumbbell') ? 'kg each' : 'kg'), kgIn));
   /** The weight the sets are at: the one typed, else the one asked for. */
   const working = () => (kgIn ? (kgOf(kgIn) ?? t.kg) : null);
+  /** The weight asked of a set where that is one of its own, as long as the weight box is left as asked. One added past the plan is asked for what the last planned one is. */
+  const askedKg = (i: number): number | null => (working() === t.kg ? t.k?.[Math.min(i, planned - 1)] : null) ?? null;
+  /** The card as it stands: a set's own weight is the one typed, else the one asked of it. */
+  const now = () => ({ kg: working(), k: sets.map((q, i) => kgOf(q.kg) ?? askedKg(i)), r: sets.map((q) => typedNum(q.r.value, true)) });
   // A target with no number (max reps) is done as planned without one: the sets are ticked, a count is optional.
   const numeric = t.r.slice(0, planned).some((v) => v != null) || t.kg != null;
   let ticked = !!L?.d;
@@ -790,16 +794,7 @@ function card(x: Exercise, into?: string): HTMLElement {
   const drops: Col[] = [];
   /** The sets asked for today: the planned ones, less any taken off. */
   const asked = () => Math.min(planned, sets.length);
-  /**
-   * The reps asked of a set. One added past the plan is asked for what the last
-   * planned one was. At a heavier weight than the target's, or than the sets
-   * before it where the target has none, they start from the bottom of the range.
-   */
-  const want = (i: number) => {
-    const kg = working();
-    const was = t.kg ?? sets.map((q) => kgOf(q.kg)).find((v) => v != null);
-    return was != null && kg != null && kg > was ? x.lo : t.r[Math.min(i, planned - 1)];
-  };
+  const want = (i: number) => repsAt(ctx(), x, t, now(), i);
   const hold = (i: number) => {
     const n = want(i);
     return n != null ? `${n}${t.up && i >= asked() - 1 ? '+' : ''}` : ticked && i < planned ? '✓' : k.bw ? 'max' : '';
@@ -828,8 +823,9 @@ function card(x: Exercise, into?: string): HTMLElement {
           onchange: (e: Event) => {
             const inp = e.currentTarget as HTMLInputElement;
             const v = kgOf(inp);
-            // What the other sets are at is not a weight of its own.
-            inp.value = sets.some((q) => q.kg === inp) && v === working() ? '' : kgSay(v, ' kg');
+            // What was asked of it is not a weight of its own.
+            const i = sets.findIndex((q) => q.kg === inp);
+            inp.value = i >= 0 && v === (askedKg(i) ?? working()) ? '' : kgSay(v, ' kg');
             settle();
             commit();
           },
@@ -847,7 +843,9 @@ function card(x: Exercise, into?: string): HTMLElement {
   const undropped: Col[] = [];
   const addSet = () => {
     const i = sets.length;
-    const s2 = off.pop() ?? column(`Set ${i + 1}`, L?.r?.[i], L?.k?.[i], !!kgIn);
+    // Done at the weight box's where another was asked of it: said, or it would read as done at that.
+    const own = L?.k?.[i] ?? (t.k?.[i] != null && L?.r?.[i] != null ? L.kg : null);
+    const s2 = off.pop() ?? column(`Set ${i + 1}`, L?.r?.[i], own, !!kgIn);
     sets.push(s2);
     log.insertBefore(s2.el, drops[0]?.el ?? null);
   };
@@ -913,17 +911,16 @@ function card(x: Exercise, into?: string): HTMLElement {
   const ahead = h('p', { class: 'pl-next', hidden: true });
   const up = h('p', { class: 'pl-next pl-up', role: 'status' });
 
-  /** What is in grey: the reps asked of each set, its weight, which is the working weight, and each drop's, worked out from the weight before it. */
+  /** What is in grey: the reps asked of each set, its weight, and each drop's, worked out from the weight before it. */
   const hints = () => {
     sets.forEach((q, i) => (q.r.placeholder = hold(i)));
-    const kg = working();
     const grey = (inp: HTMLInputElement, v: number | null) => {
       inp.placeholder = kgSay(v, ' kg') || 'kg';
       // Nothing to show until a weight is known; its place is kept, so nothing moves.
       inp.style.visibility = v == null && !inp.value ? 'hidden' : '';
     };
-    for (const q of sets) if (q.kg) grey(q.kg, kg);
-    let from = kgOf(sets.at(-1)?.kg) ?? kg;
+    sets.forEach((q, i) => q.kg && grey(q.kg, askedKg(i) ?? working()));
+    let from = kgAt(now(), sets.length - 1);
     drops.forEach((q, i) => {
       if (!q.kg) return;
       // A pull-up with no weight on has none to drop: only a box the owner added stays.
@@ -932,7 +929,8 @@ function card(x: Exercise, into?: string): HTMLElement {
       grey(q.kg, to);
       from = kgOf(q.kg) ?? to;
     });
-    const ramp = kg ? warmUp(x, kg) : '';
+    const top = kgAt(now(), 0); // the warm-up leads to the first set
+    const ramp = top ? warmUp(x, top) : '';
     warm.hidden = !ramp;
     warm.replaceChildren(h('b', {}, 'Warm-up'), ramp);
   };
@@ -951,6 +949,11 @@ function card(x: Exercise, into?: string): HTMLElement {
       } else if (!done && wrote.delete(inp)) inp.value = '';
     };
     put(kgIn, sets.some((q) => q.r.value.trim() !== ''));
+    // A set's own weight only where one was asked of it; once written it stays, whatever the weight box says after.
+    sets.forEach((q, i) => {
+      const done = q.r.value.trim() !== '';
+      if (!done || askedKg(i) != null) put(q.kg, done);
+    });
     for (const q of drops) put(q.kg, q.r.value.trim() !== '');
   };
   /** The boxes "As planned" filled, until something is typed: a second tap empties them. */
@@ -976,23 +979,24 @@ function card(x: Exercise, into?: string): HTMLElement {
   };
   const mark = () => {
     hints();
-    const e = { ...(read() ?? { r: [] }), kg: working() };
     sets.forEach((q, i) => {
       const v = typedNum(q.r.value, true);
       const goal = i < planned ? want(i) : null;
-      const easy = lighter(e, i); // a lighter set is not held to the target
-      q.r.classList.toggle('met', v != null && goal != null && v >= goal && !easy);
-      q.r.classList.toggle('miss', i < planned && v != null && x.lo != null && !k.sec && v < x.lo && ph !== 'deload' && !easy);
+      q.r.classList.toggle('met', v != null && goal != null && v >= goal);
+      q.r.classList.toggle('miss', v != null && goal != null && x.lo != null && !k.sec && v < Math.min(x.lo, goal) && ph !== 'deload');
     });
-    // Past the top of the range with sets still to do: the weight was too light, so the rest go heavier.
-    const last = sets.findLastIndex((q) => q.r.value.trim() !== '');
-    const kg = ph === 'deload' || last === sets.length - 1 ? null : heavier(ctx(), x, e);
+    // Out of the range with sets still to do: the rest go heavier, or lighter.
+    const { r } = now();
+    const last = r.findLastIndex((v) => v != null);
+    const kg = ph === 'deload' || last === r.length - 1 ? null : fromHere(ctx(), x, now());
+    const over = kg != null && r[last]! > x.hi!;
     up.replaceChildren(
-      ...(kg == null || kg <= working()!
+      ...(kg == null
         ? []
         : [
-            h('b', {}, 'Too light'), `${sets[last].r.value} reps is past ${x.hi}. `,
-            h('button', { type: 'button', class: 'pl-btn', onclick: () => goHeavier(kg) }, `Take ${kgText(x, kg)} from here`),
+            h('b', {}, over ? 'Too light' : 'Too heavy'),
+            `${r[last]} ${r[last] === 1 ? 'rep' : 'reps'} is ${over ? `past ${x.hi}` : `under ${x.lo}`}. `,
+            h('button', { type: 'button', class: 'pl-btn', onclick: () => take(kg) }, `Take ${kgText(x, kg)} from here`),
           ]),
     );
     if (numeric) {
@@ -1021,8 +1025,8 @@ function card(x: Exercise, into?: string): HTMLElement {
       ahead.replaceChildren(h('b', {}, 'Next week'), tgtText(nx, t2), ' ', h('span', { class: 'pl-why' }, `· ${t2.why}`));
     }
   };
-  /** The sets still to do take a heavier weight, and those done keep the one they were done at. */
-  const goHeavier = (kg: number) => {
+  /** The sets still to do take another weight, and those done keep the one they were done at. */
+  const take = (kg: number) => {
     const was = working();
     for (const q of sets) if (q.kg && !q.kg.value && was != null && q.r.value.trim()) q.kg.value = kgSay(was, ' kg');
     kgIn!.value = kgSay(kg);
@@ -1072,7 +1076,10 @@ function card(x: Exercise, into?: string): HTMLElement {
         filled.push(inp);
       };
       put(kgIn, kgSay(t.kg));
-      sets.forEach((q, i) => put(q.r, i < planned ? fmt(want(i)) : ''));
+      sets.forEach((q, i) => {
+        put(q.kg, kgSay(askedKg(i), ' kg'));
+        put(q.r, i < planned ? fmt(want(i)) : '');
+      });
     }
     commit();
   });
