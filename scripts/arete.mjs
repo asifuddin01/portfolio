@@ -444,7 +444,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   const [cmd, ...rest] = process.argv.slice(2);
   if (cmd === 'find') await find(rest);
   else if (cmd === 'index') await index();
-  else if (cmd === 'push') await push(rest.includes('--dry-run'));
+  // Any other word after it is a mistake, and a mistake must not upload.
+  else if (cmd === 'push' && rest.every((a) => a === '--dry-run')) await push(rest.length > 0);
   else if (cmd === 'library') {
     await mkdir(path.join(ROOT, 'tmp'), { recursive: true });
     await openExercises();
