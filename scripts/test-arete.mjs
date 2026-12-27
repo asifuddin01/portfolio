@@ -18,7 +18,7 @@ import {
 import { MOVES, TOOLS, MUSCLE_NAMES, altsOf, swapsFor, groupsOf, musclesOf, restOf, restText } from '../src/lib/arete/moves.ts';
 import { bodyMap, TAGS } from '../src/lib/arete/anatomy.ts';
 import {
-  plan, next, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, metricOf, e1rm, bestBefore, sessionSets, daysDone, logged, cell,
+  plan, next, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, metricOf, e1rm, bestBefore, sessionSets, setsTyped, clock, lasted, daysDone, logged, cell,
   logText, lastLog, tonnage, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp, dayMinutes, weekOrder, weekWords, trend, cardioWeek, liftTrend, verdict, heavier, stranded,
 } from '../src/lib/arete/engine.ts';
 
@@ -726,6 +726,21 @@ check('an exercise put in after the first week starts there, and goes on from it
   assert.equal(why({}, 4), 'Same weight, 1 more rep a set', 'the week after, as if that one were done');
   assert.equal(why({ 's:c1-w3-d1': { x: { 'A1-999': { kg: 30, r: [15, 15, 15] } } } }, 4).slice(0, 16), 'Every set hit 15');
   applyEdits({});
+});
+
+check('a workout lasts from its first set to its last, whatever is typed in later', () => {
+  /** A session with a set done at each of these hours. */
+  const day = (hours, from = {}) => hours.reduce((s, h) => ({ ...s, ...clock(s, Date.UTC(2026, 0, 5) + h * 3_600_000) }), from);
+  const long = day([16, 16.5, 17.6]);
+  assert.equal(lasted(long), 96);
+  assert.equal(lasted(day([22], long)), 96, 'a forgotten set, typed in at night');
+  assert.equal(lasted(day([18], { ...long, f: true })), 96, 'a complete day keeps its length');
+  assert.equal(lasted(day([18], long)), 120, 'and one that goes on does not');
+  assert.equal(lasted(day([-18, -17.99, 16, 17, 17.5])), 90, 'the page was tried the day before');
+  assert.deepEqual([day([]), day([16]), { a: 1, b: 358 * 60_000 }].map(lasted), [0, 0, 0], 'nothing yet, one set, and hours no workout takes');
+  // What moves it is one set more, not a weight, a note, or another number in its place.
+  const typed = [{ kg: 50, r: [null, null], n: 'Easy' }, { kg: 50, r: [8, null] }, { kg: 50, r: [9, null] }, { kg: 50, r: [9, 7], dr: [{ kg: 40, r: 6 }, { kg: 30, r: null }] }, { kg: null, r: [], d: true }];
+  assert.deepEqual([null, ...typed].map(setsTyped), [0, 0, 1, 1, 3, 1]);
 });
 
 check('no exercise with sets logged leaves its day', () => {

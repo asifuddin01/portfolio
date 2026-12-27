@@ -47,7 +47,7 @@ export interface Session {
   x?: Record<string, Entry>;
   /** A note for the whole session. */
   n?: string;
-  /** First and last set logged, ms since epoch: the session's length. */
+  /** When the first set and the last were done, ms since epoch (`clock`). */
   a?: number;
   b?: number;
   /** Marked complete. */
@@ -143,6 +143,29 @@ const setsDone = (L: Entry | null, n: number): number => {
   const r = L?.r ?? [];
   return L?.d ? n + typed(r.slice(n)) : typed(r);
 };
+
+/** Reps typed on a card, those of its drops and a tick for "as planned" among them: one more is a set done, as many as before a correction. */
+export const setsTyped = (L: Entry | null | undefined): number => typed([...(L?.r ?? []), ...(L?.dr ?? []).map((s) => s.r)]) + (L?.d ? 1 : 0);
+
+const MIN = 60_000;
+/** Minutes a workout can last: less is the page being tried, more is a set typed in long after it. */
+const LASTS = [10, 240] as const;
+/**
+ * When a session's first set and its last were done, now that one more is
+ * typed. On a day marked complete, or over two hours after the last, that one
+ * was done before and only typed now, so the times stay; but where nothing is
+ * there yet that could be a workout, it starts here.
+ */
+export function clock({ a, b, f }: Session, now: number): Pick<Session, 'a' | 'b'> {
+  if (f) return { a, b };
+  if (a != null && b != null && now - b <= 120 * MIN) return { a, b: now };
+  return a != null && b != null && b - a >= LASTS[0] * MIN ? { a, b } : { a: now, b: now };
+}
+/** Minutes from a session's first set to its last; 0 where that cannot be one workout. */
+export function lasted({ a, b }: Session): number {
+  const min = a != null && b != null ? Math.round((b - a) / MIN) : 0;
+  return min >= LASTS[0] && min <= LASTS[1] ? min : 0;
+}
 
 /**
  * The most a lift's own movement has been logged at since the owner last saved

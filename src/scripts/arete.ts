@@ -22,7 +22,7 @@ import { bodyMap, TAGS, type Part, type View } from '../lib/arete/anatomy.ts';
 import { Player, timing, phase, type Timing } from '../lib/arete/figure.ts';
 import {
   targetFor, tgtText, lastLog, cell, fmt, kgText, rng, unitOf, got, history, metricOf, volume, plannedVolume,
-  tonnage, daysDone, sessionSets, recoveryFlag, nextUp, dayInfo, e1rm, logText, logged, lighter, kgAt, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp,
+  tonnage, daysDone, sessionSets, setsTyped, clock, lasted, recoveryFlag, nextUp, dayInfo, e1rm, logText, logged, lighter, kgAt, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp,
   weekOrder, weekWords, dayMinutes, MEASURES, bodyweightAt, readings, trend, cardioWeek, liftTrend, loggedMax, verdict, heavier, stranded,
   type Ctx, type Session, type Entry, type Check, type Docs, type Point,
 } from '../lib/arete/engine.ts';
@@ -1030,6 +1030,8 @@ function card(x: Exercise, into?: string): HTMLElement {
     commit();
     sets.find((q) => q.r.value.trim() === '')?.r.focus();
   };
+  /** The most sets this card has held since it was drawn: one cleared and typed again is no set more. */
+  let most = setsTyped(L);
   const commit = () => {
     const key = sessionKey(c, w, d);
     const cur = sessOf(c, w, d);
@@ -1037,9 +1039,9 @@ function card(x: Exercise, into?: string): HTMLElement {
     const e = read();
     if (e) xs[x.id] = e;
     else delete xs[x.id];
-    const now = Date.now();
-    const did = logged(e); // a set added and not done yet starts no clock
-    save(key, { ...cur, x: xs, t: cur.t ?? (did ? today() : undefined), a: cur.a ?? (did ? now : undefined), b: did ? now : cur.b });
+    const n = setsTyped(e);
+    save(key, { ...cur, x: xs, t: cur.t ?? (logged(e) ? today() : undefined), ...(n > most ? clock(cur, Date.now()) : {}) });
+    most = Math.max(most, n);
     mark();
     renderFigs();
     renderBar();
@@ -1187,7 +1189,7 @@ function renderEnd(end: HTMLElement): void {
   const sx = sessOf(c, w, d);
   const ss = sessionSets(k, c, w, d);
   const tons = tonnage(k, c, w, d);
-  const mins = sx.a && sx.b ? Math.round((sx.b - sx.a) / 60000) : 0;
+  const mins = lasted(sx);
   const recs = records().filter((p) => p.c === c && p.w === w && p.day === d).length;
   if (end.contains(document.activeElement) && document.activeElement?.matches('input, textarea')) {
     // Keep what is being typed; only the totals move.
