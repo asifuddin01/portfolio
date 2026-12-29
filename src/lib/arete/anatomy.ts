@@ -171,6 +171,18 @@ export const TAGS: Record<View, readonly [m: Muscle, at: number, x: number, y: n
   ],
 };
 
+/**
+ * Where a tape goes round the body seen from the front: how far down, from
+ * where to where, and where its name stands: beside it, or for the thigh under
+ * the hand.
+ */
+export const TAPES = [
+  { key: 'ch', y: 118, from: -51, to: 51, x: -86, at: 118, where: 'at the nipples' },
+  { key: 'wa', y: 191, from: -37, to: 37, x: -88, at: 191, where: 'at the navel' },
+  { key: 'ar', y: 150, from: 52.5, to: 77, x: 88, at: 150, where: 'at its widest' },
+  { key: 'th', y: 284, from: 5.5, to: 50.4, x: 88, at: 334, where: 'halfway down' },
+] as const;
+
 const drawn: Partial<Record<View, Body>> = {};
 const draw = (view: View): Body => ({
   head: outline(HEAD),

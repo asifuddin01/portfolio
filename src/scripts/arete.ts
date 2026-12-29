@@ -18,14 +18,14 @@ import {
   loadProgram, applyEdits, exercise, grouped, numbered, insertAfter, pairWith, unpaired, placeOf, alone, changeDay, MAX_ROW, type Exercise, type Kind, type Lifts, type Own, type Program,
 } from '../lib/arete/program.ts';
 import { MOVES, GROUPS, TOOLS, MUSCLE_NAMES, isOwn, altsOf, swapsFor, restOf, restText, tempoOf, groupsOf, musclesOf, type Muscle } from '../lib/arete/moves.ts';
-import { bodyMap, TAGS, type Part, type View } from '../lib/arete/anatomy.ts';
+import { bodyMap, TAGS, TAPES, type Part, type View } from '../lib/arete/anatomy.ts';
 import { Player, timing, phase, type Timing } from '../lib/arete/figure.ts';
 import {
   targetFor, tgtText, lastLog, cell, fmt, kgText, rng, unitOf, got, history, metricOf, volume, plannedVolume,
   tonnage, daysDone, sessionSets, setsTyped, clock, lasted, recoveryFlag, nextUp, dayInfo, e1rm, logText, logged, kgAt, repsAt, fromHere, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp,
-  weekOrder, weekWords, dayMinutes, MEASURES, bodyweightAt, readings, trend, cardioWeek, liftTrend, verdict, stranded,
+  weekOrder, weekWords, dayMinutes, MEASURES, TAPE, TAPE_DAYS, bodyweightAt, readings, trend, still, leaner, tapeDay, tapeSteps, cardioWeek, liftTrend, verdict, stranded,
   fit, strength, plannedAt, nextSet, upNow, lastDone, setText, wasText, versus, against, ahead, blockGoal, record, liftGoal, inGym, advice, measure, openAt, comesBack,
-  type Ctx, type Session, type Entry, type Check, type Docs, type Point, type Ahead, type Aims, type LiftGoal, type Row,
+  type Ctx, type Session, type Entry, type Check, type Measure, type Docs, type Point, type Ahead, type Aims, type LiftGoal, type Row,
 } from '../lib/arete/engine.ts';
 
 const API = '/artifacts/private/api/arete';
@@ -84,8 +84,9 @@ const today = (): string => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
+/** A day in words, with its year once that is ten months ago. */
 const nice = (iso?: string): string =>
-  iso ? new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
+  iso ? new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(Date.now() - Date.parse(iso) > 300 * 864e5 ? { year: 'numeric' } : {}) }) : '';
 const where = (c: number, w: number, d: number): string => `C${c} · W${w} · D${d}`;
 
 /** Reads the log kept on this device. Until December 2026 the program was among its documents: it is handed back. */
@@ -1311,20 +1312,20 @@ const tally = (all: readonly { d: number }[]): string =>
   ([[1, 'up'], [0, 'the same'], [-1, 'down']] as const).map(([d, word]) => [all.filter((v) => v.d === d).length, word] as const).filter(([n]) => n).map(([n, word]) => `${n} ${word}`).join(' · ');
 
 /** Days since a measure was last checked in; many where it never was. */
-const since = (key: 'bw' | 'wa'): number => {
+const since = (key: Measure): number => {
   const last = readings(ctx(), key).at(-1)?.[0];
   return last ? Math.round((Date.parse(today()) - Date.parse(last)) / 864e5) : 99;
 };
 
-/** What a day has besides its sets: the walk, in one tap for the minutes asked for, and the weigh-in and the waist where they are due. */
-function dayChecks(day: string, min: number): HTMLElement {
+/** What a day has besides its sets: the walk, in one tap for the minutes asked for, and the weigh-in and the waist where they are due; with `rested`, the tape too, which a worked muscle would mislead. */
+function dayChecks(day: string, min: number, rested = false): HTMLElement {
   const key = `b:${day}`;
   const has = (): Check => (docs[key] as Check | undefined) ?? {};
   const put = (part: Check): void => {
     save(key, { ...has(), ...part });
     fill();
   };
-  const field = (name: string, k: 'ca' | 'bw' | 'wa', unit: string) => {
+  const field = (name: string, k: Measure, unit: string) => {
     const inp: HTMLInputElement = h('input', {
       type: 'text', inputmode: k === 'ca' ? 'numeric' : 'decimal', autocomplete: 'off', placeholder: k === 'ca' ? min || '' : unit,
       onchange: () => put({ [k]: typedNum(inp.value, k === 'ca') || null }),
@@ -1335,6 +1336,7 @@ function dayChecks(day: string, min: number): HTMLElement {
     field('Cardio, minutes', 'ca', 'min'),
     ...(has().bw || since('bw') > 2 ? [field('Weight, kg', 'bw', 'kg')] : []),
     ...(has().wa || since('wa') > 6 ? [field('Waist, cm', 'wa', 'cm')] : []),
+    ...MEASURES.filter(([m]) => rested && TAPE.includes(m) && (has()[m] || since(m) >= TAPE_DAYS)).map(([m, name, unit]) => field(`${name}, ${unit}`, m, unit)),
   ];
   const walk = h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-fill', onclick: () => put({ ca: has().ca ? null : min }) });
   const fill = (): void => {
@@ -1355,7 +1357,8 @@ function restBlock(): HTMLElement | null {
   return h('section', { class: 'pl-panel pl-restcard' },
     h('h3', {}, trained ? 'Done for today' : 'Rest day'),
     h('p', { class: 'pl-note' }, `Your next workout is ${dayWords(next.t)}: this one.${min ? ` Today, walk ${min} minutes.` : ''}`),
-    trained ? '' : dayChecks(today(), min));
+    trained ? '' : dayChecks(today(), min, true),
+    trained || TAPE.every((m) => since(m) < TAPE_DAYS) ? '' : h('details', { class: 'pl-fold' }, h('summary', {}, 'Where the tape goes'), h('p', { class: 'pl-note' }, TAPE_HOW), tapeFigure(ctx())));
 }
 /** A day ahead in words: "today", "tomorrow", "Thu 31 Dec". */
 function dayWords(iso: string): string {
@@ -2208,8 +2211,10 @@ function ticks(lo: number, hi: number, n: number): number[] {
   return out;
 }
 
+/** How a chart is drawn; `least` is the least its scale covers, so that a wobble looks like one. */
+interface Look { unit: string; label: string; bars?: boolean; small?: boolean; best?: boolean; least?: number }
 /** A line or bar chart with a hover readout; the same numbers are in a table under it. */
-function chart(pts: Pt[], o: { unit: string; label: string; bars?: boolean; small?: boolean; best?: boolean }): HTMLElement {
+function chart(pts: Pt[], o: Look): HTMLElement {
   const wrap = h('div', { class: 'pl-chart' });
   if (!pts.length) {
     wrap.append(h('p', { class: 'pl-empty' }, 'Nothing logged yet.'));
@@ -2237,7 +2242,7 @@ function chart(pts: Pt[], o: { unit: string; label: string; bars?: boolean; smal
   return wrap;
 }
 
-function drawChart(pts: Pt[], o: { unit: string; label: string; bars?: boolean; small?: boolean; best?: boolean }, W: number): Node[] {
+function drawChart(pts: Pt[], o: Look, W: number): Node[] {
   const H = o.small ? 120 : Math.round(Math.min(260, Math.max(180, W * 0.34)));
   const m = { l: o.small ? 30 : 42, r: 12, t: 14, b: o.small ? 18 : 26 };
   const ys = pts.map((p) => p.y);
@@ -2245,10 +2250,9 @@ function drawChart(pts: Pt[], o: { unit: string; label: string; bars?: boolean; 
   const top = Math.max(...done.map((p) => p.y));
   let lo = o.bars ? 0 : Math.min(...ys);
   let hi = Math.max(...ys);
-  if (hi === lo) {
-    hi += 1;
-    lo = o.bars ? 0 : lo - 1;
-  }
+  const spare = Math.max(0, (o.least ?? (hi === lo ? 2 : 0)) - (hi - lo)) / 2;
+  hi += spare;
+  if (!o.bars) lo -= spare;
   if (!o.bars) lo -= (hi - lo) * 0.15;
   hi += (hi - lo) * 0.12;
   const tk = ticks(lo, hi, o.small ? 2 : 4);
@@ -2427,20 +2431,108 @@ function grown(k: Ctx, g: LiftGoal): string {
   return by && pts[0].t ? `${by > 0 ? '+' : '−'}${fmt(Math.abs(by))} kg since ${nice(pts[0].t)}. ` : '';
 }
 
-/** The weight and the waist: where they stand, how fast they move, and the owner's goal for them. */
-function bodyGoals(k: Ctx): HTMLElement[] {
-  return MEASURES.filter(([key]) => key !== 'ca').flatMap(([key, name, unit]) => {
-    const last = readings(k, key).at(-1);
+/** A change with its sign. */
+const signed = (n: number, digits = 1): string => {
+  const v = +n.toFixed(digits);
+  return `${v < 0 ? '−' : v > 0 ? '+' : ''}${fmt(Math.abs(v))}`;
+};
+
+/** What is measured on the body: where it stands, how fast it moves, the owner's goal for it and what that takes, or a muscle's next round numbers, and from the second time on its line. */
+function bodyGoals(k: Ctx, keys: readonly Measure[]): HTMLElement[] {
+  const now = today();
+  return MEASURES.filter(([key]) => keys.includes(key)).flatMap(([key, name, unit]) => {
+    const all = readings(k, key);
+    const last = all.at(-1);
     if (!last) return [];
-    const aim = aims()[key];
-    const rate = trend(k, key, today());
-    const weeks = aim && rate ? (aim.v - last[1]) / rate : null;
-    const eta = weeks != null && weeks > 0 && weeks < 150 ? `about ${dayWords(new Date(Date.now() + weeks * 6048e5).toISOString().slice(0, 10))} at this pace` : '';
-    const says = rate == null
-      ? 'Three check-ins over two weeks show how fast it moves.'
-      : `${rate < 0 ? '−' : '+'}${fmt(Math.abs(+rate.toFixed(2)))} ${unit} a week over the last four weeks.${aim && !eta && Math.abs(aim.v - last[1]) > 0.4 ? ' It is not moving towards your goal yet.' : ''}`;
-    return [goalRow(key, name, [[`${fmt(last[1])} ${unit}`, nice(last[0])], ...(aim ? [[`${fmt(aim.v)} ${unit}`, aim.by ? `by ${dayWords(aim.by)}` : eta || 'your goal'] as const] : [])], `${says}${aim?.by && eta ? ` You get there ${eta}.` : ''}`, { label: `Goal, ${unit}`, step: '0.5' })];
+    const [tape, aim, rate] = [TAPE.includes(key), aims()[key], trend(k, key, now)];
+    const by = last[1] - all[0][1];
+    const gap = aim ? aim.v - last[1] : 0;
+    const there = tape && !!aim && gap <= 0;
+    // The day the goal is reached: a muscle's at the pace of its next numbers, the others' at their own.
+    const weeks = rate ? gap / rate : 0;
+    const eta = !aim || there ? '' : tape ? tapeDay(k, key, now, aim.v) : weeks > 0 && weeks < 150 ? new Date(Date.now() + weeks * 6048e5).toISOString().slice(0, 10) : '';
+    const about = eta && `about ${dayWords(eta)} at this pace`;
+    const left = aim?.by ? (Date.parse(aim.by) - Date.parse(now)) / 6048e5 : 0;
+    const again = new Date(Date.parse(last[0]) + TAPE_DAYS * 864e5).toISOString().slice(0, 10);
+    const says = [
+      !tape && (rate == null ? 'Three check-ins over two weeks show how fast it moves.' : `${signed(rate, 2)} ${unit} a week over the last four weeks.`),
+      tape && all.length > 1 && `${+by.toFixed(1) ? `${signed(by)} ${unit}` : 'No change'} since ${nice(all[0][0])}${rate == null || still(k, key, now) ? '' : `, ${signed(rate * 4.35)} ${unit} a month`}.`,
+      tape && still(k, key, now) && leaner(k, now) && (by > -0.3 ? 'It holds while fat comes off, so the muscle stays.' : 'Fat comes off here too: as long as your lifts go up, the muscle stays.'),
+      there && 'You are at your goal: set the next one.',
+      !there && left > 0 && `Your goal takes ${signed((gap / left) * (tape ? 4.35 : 1), 2)} ${unit} a ${tape ? 'month' : 'week'}.`,
+      aim && !there && !eta && rate != null && Math.abs(gap) > 0.4 && 'It is not moving towards your goal yet.',
+      aim?.by && eta && `You get there ${about}.`,
+      tape && (again > now ? `Take it again about ${dayWords(again).replaceAll(' ', '\u00a0')}.` : 'It is time to take it again.'),
+    ].filter(Boolean).join(' ');
+    const row = goalRow(key, name, [
+      [`${fmt(last[1])} ${unit}`, nice(last[0])],
+      ...(aim ? [[`${fmt(aim.v)} ${unit}`, aim.by ? `by ${dayWords(aim.by)}` : about || 'your goal'] as const]
+        : tape ? tapeSteps(k, key, now).map((st) => [`${fmt(st.v)} ${unit}`, st.t ? dayWords(st.t) : 'not at this pace'] as const) : []),
+    ], says, { label: `Goal, ${unit}`, step: '0.5' });
+    if (all.length > 1) row.append(chart(all.map(([t, y]) => ({ x: nice(t), y, tip: nice(t) })), { unit, label: name, least: 2 }));
+    return [row];
   });
+}
+
+/** A day's check-in to fill in: the date and these measures. What else that day holds stays as it is. */
+function checkForm(keys: readonly Measure[]): HTMLElement {
+  const dateIn = h('input', { type: 'date', value: today(), max: today(), 'aria-label': 'Date' });
+  const boxes = MEASURES.filter(([key]) => keys.includes(key)).map(([key, name, unit]) => ({ key, name, inp: h('input', { type: 'text', inputmode: 'decimal', placeholder: unit, 'aria-label': `${name}, ${unit}` }) }));
+  const has = () => docs[`b:${dateIn.value}`] as Check | undefined;
+  const fill = () => boxes.forEach(({ key, inp }) => (inp.value = fmt(has()?.[key])));
+  dateIn.addEventListener('change', fill);
+  fill();
+  return h(
+    'form',
+    {
+      class: 'pl-check',
+      onsubmit: (e: Event) => {
+        e.preventDefault();
+        const read = boxes.map(({ key, inp }) => [key, typedNum(inp.value) || null] as const);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIn.value) || read.every(([key, v]) => v == null && !has()?.[key])) return;
+        save(`b:${dateIn.value}`, { ...has(), ...Object.fromEntries(read) });
+        renderProgress();
+        toast('Check-in saved');
+      },
+    },
+    h('label', { class: 'pl-field' }, h('span', {}, 'Date'), dateIn),
+    ...boxes.map(({ name, inp }) => h('label', { class: 'pl-field' }, h('span', {}, name), inp)),
+    h('button', { type: 'submit', class: 'pl-btn' }, 'Save'),
+  );
+}
+
+const TAPE_HOW = 'Once a month, in the morning before you train: a muscle you have worked stays swollen for a day or two. Stand relaxed with your arms hanging, breathe out, and lay the tape flat and snug without pressing it in. Always on the same side.';
+/** Where the tape goes: the body down to the knees with the tape round it, and what each measure last was. */
+function tapeFigure(k: Ctx): SVGSVGElement {
+  const fig = bodySvg('front', (m) => MUSCLE_NAMES[m]);
+  const nameOf = (key: Measure) => MEASURES.find(([m]) => m === key)![1];
+  fig.setAttribute('viewBox', '-170 0 340 360');
+  fig.setAttribute('aria-label', `Where the tape goes: ${TAPES.map((t) => `${nameOf(t.key).toLowerCase()} ${t.where}`).join(', ')}`);
+  fig.classList.add('pl-tapefig');
+  for (const t of TAPES) {
+    const [out, near] = t.x < 0 ? [-1, t.from] : [1, t.to];
+    const round = `M${t.from} ${t.y}Q${(t.from + t.to) / 2} ${t.y + 5 + (t.to - t.from) / 25} ${t.to} ${t.y}`;
+    const last = readings(k, t.key).at(-1)?.[1];
+    const text = (dy: number, cls: string, words: string) => s('text', { x: t.x, y: t.at + dy, class: cls, 'text-anchor': out < 0 ? 'end' : 'start' }, words);
+    fig.append(
+      ...['halo', 'lead'].map((c) => s('path', { class: c, d: `M${near} ${t.y}L${near + (t.at === t.y ? 0 : out * 16)} ${t.at}H${t.x - out * 5}` })),
+      ...['edge', 'band', 'marks'].map((c) => s('path', { class: c, d: round })),
+      text(last ? -14 : -3, 'name', nameOf(t.key)),
+      ...(last ? [text(6, 'value', `${fmt(last)} cm`)] : []),
+      text(last ? 21 : 13, 'where', t.where),
+    );
+  }
+  return fig;
+}
+/** Arm, chest and thigh, once a month: where the tape goes, what it said, and what is ahead. */
+function tapePanel(k: Ctx): HTMLElement {
+  const theirs = TAPE.some((key) => readings(k, key).length && trend(k, key, today()) == null);
+  return h('section', { class: 'pl-panel' },
+    h('h2', {}, 'Tape measure'),
+    h('p', { class: 'pl-note' }, TAPE_HOW),
+    checkForm(TAPE),
+    h('ul', { class: 'pl-goals pl-tapes' }, h('li', {}, tapeFigure(k)), ...bodyGoals(k, TAPE)),
+    theirs && h('p', { class: 'pl-note', style: 'margin-top:1.2rem' }, 'The days ahead are for a gain of 0.5% a month, a good pace for a trained lifter. After three times over two months your own pace is used.'));
 }
 
 /** Which of the record is shown: those that went up, stayed or went down the last time, or all; and whether every one of them. */
@@ -2524,41 +2616,14 @@ function renderProgress(): void {
   const tons = Array.from({ length: WEEKS }, (_, i) => ({ x: `W${i + 1}`, y: tonnage(k, ui.c, i + 1), tip: `Week ${i + 1}, cycle ${ui.c}` }));
   const tonPanel = h('section', { class: 'pl-panel' }, h('h2', {}, `Weight lifted, cycle ${ui.c}`), h('p', { class: 'pl-note' }, 'Weight × reps over every working set of the week. The deloads should dip.'), tons.some((t) => t.y) ? chart(tons, { unit: 'kg', label: 'Weight lifted', bars: true }) : h('p', { class: 'pl-empty' }, 'Nothing logged in this cycle yet.'));
 
-  // The body: what was checked in, each measure on its own scale.
-  const points = (key: 'bw' | 'wa'): Pt[] => readings(k, key).map(([t, y]) => ({ x: nice(t), y, tip: nice(t) }));
-  const dateIn = h('input', { type: 'date', value: today(), max: today(), 'aria-label': 'Date' });
-  const boxes = MEASURES.map(([key, name, unit]) => ({ key, name, inp: h('input', { type: 'text', inputmode: 'decimal', placeholder: unit, 'aria-label': `${name}, ${unit}` }) }));
-  const checkOf = () => docs[`b:${dateIn.value}`] as Check | undefined;
-  const fillCheck = () => boxes.forEach(({ key, inp }) => (inp.value = fmt(checkOf()?.[key])));
-  dateIn.addEventListener('change', fillCheck);
-  fillCheck();
-  const body = h(
-    'section',
-    { class: 'pl-panel' },
+  // The body: what is checked in, and once a month the tape.
+  const body = h('section', { class: 'pl-panel' },
     h('h2', {}, 'Check in'),
     h('p', { class: 'pl-note' }, 'Weigh in the morning before eating, two or three times a week. Waist at the navel, once a week. Cardio on the days you do it: a walk on a rest day counts.'),
-    h(
-      'form',
-      {
-        class: 'pl-check',
-        onsubmit: (e: Event) => {
-          e.preventDefault();
-          const read = boxes.map(({ key, inp }) => [key, typedNum(inp.value) || null] as const);
-          if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIn.value) || (!checkOf() && read.every(([, v]) => v == null))) return;
-          save(`b:${dateIn.value}`, Object.fromEntries(read));
-          renderProgress();
-          toast('Check-in saved');
-        },
-      },
-      h('label', { class: 'pl-field' }, h('span', {}, 'Date'), dateIn),
-      ...boxes.map(({ name, inp }) => h('label', { class: 'pl-field' }, h('span', {}, name), inp)),
-      h('button', { type: 'submit', class: 'pl-btn' }, 'Save'),
-    ),
-    h('ul', { class: 'pl-goals' }, ...bodyGoals(k)),
-    h('div', { class: 'pl-grid2', style: 'margin-top:1.4rem' }, h('div', {}, h('h3', {}, 'Bodyweight'), chart(points('bw'), { unit: 'kg', label: 'Bodyweight' })), h('div', {}, h('h3', {}, 'Waist'), chart(points('wa'), { unit: 'cm', label: 'Waist' }))),
-  );
+    checkForm(['bw', 'wa', 'ca']),
+    h('ul', { class: 'pl-goals' }, ...bodyGoals(k, ['bw', 'wa'])));
 
-  root.replaceChildren(nextPanel(k, days), goalPanel(k, days) ?? '', recordPanel(k, days), lift, goals(k), body, musclePanel(k), tonPanel);
+  root.replaceChildren(nextPanel(k, days), goalPanel(k, days) ?? '', recordPanel(k, days), lift, goals(k), body, tapePanel(k), musclePanel(k), tonPanel);
 }
 
 /** The goals: what shows each of them, what the numbers say together, and what to do about it. */
@@ -2567,8 +2632,8 @@ function goals(k: Ctx): HTMLElement {
   const bw = bodyweightAt(k, now);
   const [strong, grown] = [liftTrend(k, true), liftTrend(k, false)];
   const [kg, cm] = [trend(k, 'bw', now), trend(k, 'wa', now)];
+  const arm = readings(k, 'ar');
   const share = kg != null && bw ? (kg / bw) * 100 : null;
-  const signed = (n: number) => `${+n.toFixed(1) < 0 ? '−' : +n.toFixed(1) > 0 ? '+' : ''}${fmt(Math.abs(+n.toFixed(1)))}`;
   const tile = (name: string, main: string | null, small: string) => h('div', {}, h('dt', {}, name), h('dd', {}, main ?? '—', h('small', {}, small)));
   const lifts = (t: ReturnType<typeof liftTrend>, what: string) => (t ? `on ${t.lifts} ${what}, cycle ${t.c}${t.v}` : 'shows from week 3 of a version');
   const { head, say } = verdict(share, cm, strong?.pct ?? null);
@@ -2582,7 +2647,7 @@ function goals(k: Ctx): HTMLElement {
       'dl',
       { class: 'pl-figs' },
       tile('Strength', strong && `${signed(strong.pct)}%`, lifts(strong, 'heavy lifts')),
-      tile('Muscle', grown && `${signed(grown.pct)}%`, lifts(grown, 'other lifts')),
+      tile('Muscle', grown && `${signed(grown.pct)}%`, `${lifts(grown, 'other lifts')}${arm.length > 1 ? `. Arm ${signed(arm.at(-1)![1] - arm[0][1])} cm since ${nice(arm[0][0])}` : ''}`),
       tile('Fat loss', kg != null ? `${signed(kg)} kg` : null, share != null ? `a week, ${fmt(Math.abs(+share.toFixed(1)))}% of your weight` : 'needs three weigh-ins over two weeks'),
       tile('Definition', cm != null ? `${signed(cm * 4)} cm` : null, cm != null ? 'at the waist, in four weeks' : 'needs three waist readings over two weeks'),
     ),

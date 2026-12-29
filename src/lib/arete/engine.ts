@@ -57,9 +57,12 @@ export interface Session {
 }
 /** What a check-in can hold, in the order it is asked for: its letters in the document, its name and unit. */
 export const MEASURES = [
-  ['bw', 'Bodyweight', 'kg'], ['wa', 'Waist', 'cm'], ['ca', 'Cardio', 'min'],
+  ['bw', 'Bodyweight', 'kg'], ['wa', 'Waist', 'cm'], ['ca', 'Cardio', 'min'], ['ar', 'Arm', 'cm'], ['ch', 'Chest', 'cm'], ['th', 'Thigh', 'cm'],
 ] as const;
 export type Measure = (typeof MEASURES)[number][0];
+/** Those a tape goes round once in so many days: a muscle grows too slowly to look more often. */
+export const TAPE: readonly Measure[] = ['ar', 'ch', 'th'];
+export const TAPE_DAYS = 28;
 /** A day's check-in, filed as `b:YYYY-MM-DD`: any of the measures, and none of them needed. */
 export type Check = { u?: string } & { [K in Measure]?: number | null };
 export type Docs = Record<string, unknown>;
@@ -1151,12 +1154,40 @@ const slope = (pts: readonly (readonly [number, number])[]): number => {
  * How fast a measure is changing, a week: the straight line through its
  * check-ins of the last four weeks. Water and food move a day's weight by a
  * kilo either way, so it says nothing of fewer than three of them, or of less
- * than two weeks.
+ * than two weeks. A muscle's go by the last half year, and by eight weeks at
+ * least: what one grows in a month, a tape can be wrong by.
  */
 export function trend(ctx: Ctx, key: Measure, now: string): number | null {
-  const pts = readings(ctx, key).map(([d, v]) => [dayNo(d) - dayNo(now), v] as const).filter(([d]) => d > -28 && d <= 0);
-  if (pts.length < 3 || pts.at(-1)![0] - pts[0][0] < 13) return null;
+  const [back, least] = TAPE.includes(key) ? [183, 55] : [28, 13];
+  const pts = readings(ctx, key).map(([d, v]) => [dayNo(d) - dayNo(now), v] as const).filter(([d]) => d > -back && d <= 0);
+  if (pts.length < 3 || pts.at(-1)![0] - pts[0][0] < least) return null;
   return 7 * slope(pts);
+}
+
+/** Whether a muscle has not grown in two months, by the tape. */
+export const still = (ctx: Ctx, key: Measure, now: string): boolean => (trend(ctx, key, now) ?? 1) < 0.02;
+/** Whether fat is coming off, by the scale or the waist: a tape round a muscle can hold then while the muscle grows. */
+export const leaner = (ctx: Ctx, now: string): boolean => (trend(ctx, 'bw', now) ?? 0) < -0.1 || (trend(ctx, 'wa', now) ?? 0) <= -0.125;
+
+/**
+ * The day a muscle's tape says so much, about: at its own pace once that is
+ * known, held to between 0.25% and 1.5% a month, and until then at 0.5%, a
+ * little under the 1.5% trained men put on their arms in eight supervised
+ * weeks (de França 2015). None for a muscle that does not grow.
+ */
+export function tapeDay(ctx: Ctx, key: Measure, now: string, v: number): string {
+  if (still(ctx, key, now)) return '';
+  const [day, at] = readings(ctx, key).at(-1)!;
+  const own = trend(ctx, key, now);
+  const month = at * (own == null ? 0.005 : Math.min(0.015, Math.max(0.0025, (own * 4.35) / at)));
+  return isoOf(Math.max(dayNo(now), Math.round(dayNo(day) + (30.4 * (v - at)) / month)));
+}
+/** Its next round numbers and their days: the first at least 1% away, the second where it is due within a year. */
+export function tapeSteps(ctx: Ctx, key: Measure, now: string): { v: number; t: string }[] {
+  const at = readings(ctx, key).at(-1)![1];
+  const step = [0.5, 1].find((v) => v >= at * 0.012) ?? 2;
+  const first = step * Math.ceil((at * 1.01) / step);
+  return [first, first + step].map((v) => ({ v, t: tapeDay(ctx, key, now, v) })).filter((st, i) => !i || (st.t && dayNo(st.t) - dayNo(now) < 365));
 }
 
 /** Minutes of cardio in the seven days up to this one. */
@@ -1385,6 +1416,12 @@ export function advice(ctx: Ctx, now: string, days: readonly Ahead[], cardio: nu
     const seen = Math.max(bw > 4 ? bw : 0, wa > 10 ? wa : 0);
     out.push({ head: `${what} tomorrow morning`, say: `${seen < 99 ? `The last time was ${seen} days ago. ` : ''}Two or three weigh-ins a week and the waist once: without them nobody can say if the fat is coming off.` });
   }
+  // The tape: when it is due, and a muscle it does not see grow, unless fat coming off hides it.
+  const tape = Math.min(...TAPE.map((k) => ago(readings(ctx, k).at(-1)?.[0])));
+  if (tape >= TAPE_DAYS) out.push({ head: 'Tape your arm, chest and thigh tomorrow morning', say: `${tape < 99 ? `The last time was ${tape} days ago. ` : ''}Once a month, before you train: it shows the muscle you build, which the scale cannot.` });
+  const slow = leaner(ctx, now) ? [] : MEASURES.filter(([k]) => TAPE.includes(k) && still(ctx, k, now));
+  const feeds: Partial<Record<Measure, string>> = { ar: 'biceps and triceps', ch: 'chest and lats', th: 'quads and hamstrings' };
+  if (slow.length) out.push({ head: `${upper(slow.map(([, name]) => name.toLowerCase()).join(', ').replace(/, (?=[^,]*$)/, ' and '))}: no growth in two months`, say: `Do one hard set more a week for ${slow.map(([k]) => feeds[k]).join(', ')}, eat your protein every day and sleep eight hours. The tape says in a month if it works.` });
   const did = cardioWeek(ctx, now);
   if (cardio && did < cardio * 0.7) out.push({ head: `Cardio: ${did} of ${cardio} minutes in seven days`, say: 'Walk on the next rest day too: it takes fat off and costs you no strength.' });
   return out;

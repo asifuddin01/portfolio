@@ -136,7 +136,7 @@ function invalid(key, doc) {
       return 'Up to 8 muscles that help, up to 2,000 characters on how it is done, and up to 8 names it had.';
     }
   } else if (key.startsWith('b:')) {
-    if (!num(doc.bw) || !num(doc.wa) || !num(doc.ca)) return 'A check-in is a bodyweight, a waist and minutes of cardio, in numbers.';
+    if (!['bw', 'wa', 'ca', 'ar', 'ch', 'th'].every((k) => num(doc[k]))) return 'A check-in is numbers: a bodyweight, minutes of cardio, and the waist, an arm, the chest and a thigh in centimetres.';
   } else if (key === 'goals') {
     const all = Object.entries(doc).filter(([k]) => k !== 'u');
     if (all.length > 40 || !all.every(([k, g]) => /^[a-z0-9-]{1,60}$/.test(k) && g && typeof g === 'object' && g.v > 0 && num(g.v) && (g.by == null || /^\d{4}-\d{2}-\d{2}$/.test(g.by)))) {

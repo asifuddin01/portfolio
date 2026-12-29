@@ -688,6 +688,22 @@ const VIEWS = [
   .pl-body .hue { stop-color: var(--hue); }
   .pl-body .top { stop-color: color-mix(in oklab, var(--hue) 45%, #fff); }
   .pl-body .rest { stop-color: color-mix(in oklab, var(--hue) 34%, var(--body-none)); }
+  /* Where the tape goes: the body down to the knees. With room it stands beside the three it measures, or, once each has its line, is one of four. */
+  .pl-body.pl-tapefig { display: block; overflow: hidden; width: 100%; max-width: 24rem; height: auto; margin: 0 auto; }
+  .pl .pl-fold .pl-tapefig { margin-top: 1rem; }
+  .pl-tapefig :is(.halo, .lead, .edge, .band, .marks) { fill: none; }
+  .pl-tapefig .halo { stroke: var(--pl-card); stroke-width: 2.6; stroke-opacity: 0.6; }
+  .pl-tapefig .lead { stroke: var(--ink-soft); stroke-width: 0.8; }
+  .pl-tapefig .edge { stroke: var(--body-rim); stroke-width: 7; }
+  .pl-tapefig .band { stroke: #d9ab3a; stroke-width: 5.4; }
+  .pl-tapefig .marks { stroke: #2b2110; stroke-width: 5.4; stroke-dasharray: 0.55 2.45; stroke-opacity: 0.75; }
+  .pl-tapefig text { fill: var(--ink-soft); font-size: 13px; }
+  .pl-tapefig .name { font-family: var(--font-mono); font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; }
+  .pl-tapefig .value { fill: var(--ink); font-family: var(--font-display); font-size: 20px; font-variant-numeric: lining-nums; }
+  @media (min-width: 52rem) {
+    .pl .pl-tapes:has(.pl-goal) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .pl-tapes:has(.pl-goal):not(:has(.pl-chart)) > :first-child { grid-row: span 3; }
+  }
   .pl-stage g[data-m] { cursor: pointer; transition: opacity 0.2s var(--ease-out); }
   .pl-stage .picked g[data-m]:not(.on) { opacity: 0.3; }
   .pl-stage .flash .mu { animation: pl-full 0.9s var(--ease-out); }

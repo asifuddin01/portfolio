@@ -19,7 +19,7 @@ import { MOVES, TOOLS, MUSCLE_NAMES, altsOf, swapsFor, groupsOf, musclesOf, move
 import { bodyMap, TAGS } from '../src/lib/arete/anatomy.ts';
 import {
   plan, next, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, metricOf, e1rm, bestBefore, sessionSets, setsTyped, clock, lasted, daysDone, logged, cell,
-  logText, lastLog, tonnage, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp, dayMinutes, weekOrder, weekWords, trend, cardioWeek, liftTrend, verdict, fromHere, repsAt, stranded, fit, strength,
+  logText, lastLog, tonnage, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp, dayMinutes, weekOrder, weekWords, trend, tapeDay, tapeSteps, cardioWeek, liftTrend, verdict, fromHere, repsAt, stranded, fit, strength,
   nextSet, upNow, setText, wasText, versus, against, ahead, blockGoal, record, pace, liftGoal, inGym, advice, openAt,
 } from '../src/lib/arete/engine.ts';
 
@@ -683,18 +683,40 @@ check('the goals of a lift: the round numbers ahead, by the pace it goes, and an
   assert.deepEqual(of(pulled({ 'b:2026-01-04': { bw: 80 } }), { v: 7 }, 'pull-up').steps.map((x) => x.say), ['7 reps']);
 });
 
+check('the tape, once a month: how a muscle grows, what is ahead of it, and what to do when it does not', () => {
+  const on = (list, more = {}) => ({ lifts: LIFTS, docs: { ...Object.fromEntries(list.map(([d, ar]) => [`b:2026-${d}`, { ar }])), ...more } });
+  const grown = on([['01-05', 40], ['02-02', 40.2], ['03-02', 40.4]]);
+  assert.ok(Math.abs(4 * trend(grown, 'ar', '2026-03-02') - 0.2) < 1e-9, 'two millimetres in four weeks');
+  assert.equal(trend(on([['01-05', 40], ['03-02', 40.4]]), 'ar', '2026-03-02'), null, 'twice says nothing yet');
+  assert.equal(trend(on([['01-05', 40], ['01-19', 40.2], ['02-02', 40.4]]), 'ar', '2026-02-02'), null, 'nor do four weeks');
+  // Half a percent a month, 2 mm of 40 cm, until its own pace is known.
+  assert.deepEqual(tapeSteps(on([['01-05', 40]]), 'ar', '2026-01-05'), [{ v: 40.5, t: '2026-03-22' }, { v: 41, t: '2026-06-06' }]);
+  assert.deepEqual(tapeSteps(grown, 'ar', '2026-03-02').map((x) => x.v), [41, 41.5], 'the first at least 1% away');
+  const flat = [['01-05', 40], ['02-02', 40], ['03-02', 40]];
+  assert.deepEqual(tapeSteps(on(flat), 'ar', '2026-03-02'), [{ v: 40.5, t: '' }], 'no day for what does not grow');
+  assert.equal(tapeSteps(on([['01-05', 40], ['02-02', 40.1], ['03-02', 40.2]]), 'ar', '2026-03-02').length, 2);
+  assert.equal(tapeDay(on([['01-05', 40]]), 'ar', '2026-07-01', 40.5), '2026-07-01', 'never a day that has passed');
+
+  const say = (ctx, now) => advice(ctx, now, ahead(ctx, [2, 5], now), 0).map((t) => t.head).filter((t) => /tape|growth/i.test(t));
+  const due = 'Tape your arm, chest and thigh tomorrow morning';
+  assert.deepEqual([say(on([]), '2026-01-05'), say(grown, '2026-03-29'), say(grown, '2026-03-30')], [[due], [], [due]], 'four weeks after the last');
+  assert.deepEqual(say(on(flat), '2026-03-02'), ['Arm: no growth in two months']);
+  const slim = Object.fromEntries([['02-10', 82], ['02-18', 81], ['02-26', 80]].map(([d, bw]) => [`b:2026-${d}`, { bw }]));
+  assert.deepEqual(say(on(flat, slim), '2026-03-02'), [], 'not while the weight comes off');
+});
+
 check('what the log says to do next', () => {
   const say = (ctx, now, cardio = 0) => advice(ctx, now, ahead(ctx, [2, 5], now), cardio).map((t) => t.head);
-  const fresh = { 'b:2026-01-19': { bw: 80, wa: 90, ca: 40 } };
+  const fresh = { 'b:2026-01-19': { bw: 80, wa: 90, ca: 40, ar: 40 } };
   const log = (weeks, more = fresh) => ctxOf({ 'A3-1': weeks }, 1, more);
   const dated = (ctx) => { for (const [key, s2] of Object.entries(ctx.docs)) { const m = /w(\d)-d(\d)$/.exec(key); if (m) s2.t = `2026-01-${String(7 * (m[1] - 1) + 5).padStart(2, '0')}`; } return ctx; };
   const flat = dated(log({ 1: [60, [8, 8, 8]], 2: [60, [7, 7, 7]], 3: [60, [7, 7, 7]] }));
   assert.deepEqual(say(flat, '2026-01-20'), [], 'the intro week does not count: two sessions are no plateau');
-  const stuck = dated(log({ 2: [60, [7, 7, 7]], 3: [60, [7, 7, 7]], 4: [60, [7, 6, 6]] }, { 'b:2026-01-26': { bw: 80, wa: 90, ca: 40 } }));
+  const stuck = dated(log({ 2: [60, [7, 7, 7]], 3: [60, [7, 7, 7]], 4: [60, [7, 6, 6]] }, { 'b:2026-01-26': { bw: 80, wa: 90, ca: 40, ar: 40 } }));
   assert.deepEqual(say(stuck, '2026-01-27'), ['Exercise A3-1: no gain in three sessions'].map((t) => t.replace('Exercise A3-1', 'Test movement')));
   assert.deepEqual(say(flat, '2026-01-28', 100), ['9 days since your last workout', 'Weigh in tomorrow morning', 'Cardio: 0 of 100 minutes in seven days']);
   // Two exercises begun far too heavy, and one of the day left out.
-  const day = dated(ctxOf({ 'A1-1': { 2: [80, [3, 3, 3]] }, 'A1-4': { 2: [40, [5, 5]] }, 'A1-3': { 2: [40, [12, 12, 12]] } }, 1, { 'b:2026-01-12': { bw: 80, wa: 90 } }));
+  const day = dated(ctxOf({ 'A1-1': { 2: [80, [3, 3, 3]] }, 'A1-4': { 2: [40, [5, 5]] }, 'A1-3': { 2: [40, [12, 12, 12]] } }, 1, { 'b:2026-01-12': { bw: 80, wa: 90, ar: 40 } }));
   assert.deepEqual(say(day, '2026-01-13'), ['The first set was too heavy in 2 of 3 exercises', '1 exercise left out in ten days']);
   // Unless it has been taken out of that day since.
   applyEdits({ [editKey('A', 1, 1, 3)]: { list: dayList(3, 1, 1).filter((x) => x.id !== 'A1-2') } });
