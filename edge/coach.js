@@ -16,8 +16,8 @@
  */
 /** The words are all that is asked for: a model that thinks first takes a minute over them, and can spend its whole answer on it. */
 const still = { chat_template_kwargs: { enable_thinking: false } };
-/** The best of six first, as tried on a real log: it alone never took the date of another goal. */
-const MODELS = [['@cf/google/gemma-4-26b-a4b-it', still], ['@cf/mistralai/mistral-small-3.1-24b-instruct'], ['@cf/zai-org/glm-4.7-flash', still]];
+/** The best two of six, as tried on a real log: the first got every reason and number right, the others gave reasons of their own. */
+const MODELS = [['@cf/google/gemma-4-26b-a4b-it', still], ['@cf/mistralai/mistral-small-3.1-24b-instruct']];
 /** A question takes the whole log in short: near 40,000 characters once all nine cycles are in it. */
 const MAX_CHARS = 100_000;
 

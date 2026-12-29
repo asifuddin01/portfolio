@@ -22,7 +22,7 @@ import {
   logText, lastLog, tonnage, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp, dayMinutes, weekOrder, weekWords, trend, tapeDay, tapeSteps, cardioWeek, liftTrend, verdict, fromHere, repsAt, stranded, fit, strength,
   nextSet, upNow, setText, wasText, versus, against, ahead, blockGoal, record, pace, liftGoal, inGym, advice, openAt, taught, tenth, offBy, holds, measure,
 } from '../src/lib/arete/engine.ts';
-import { aheadFacts, invented, lastTrained, noteLines, recordFacts, sessionFacts } from '../src/lib/arete/coach.ts';
+import { aheadFacts, comesNext, invented, lastTrained, noteLines, recordFacts, sessionFacts } from '../src/lib/arete/coach.ts';
 
 let passed = 0;
 const check = (name, fn) => {
@@ -866,21 +866,29 @@ check('the coach is told what was done, counted and compared, and no number of i
   assert.match(line('A1-1'), /did 80 kg × 8 · 9 · 8; better than the last time, \+1 rep; next time /);
   assert.match(line('A1-3'), /did 40 kg × 6 · 6 · 6; worse than the last time.*; next time /);
   // What several exercises share is counted, with its reason and the one that shows it best, so that the model has none to find.
-  assert.ok(!said.includes('PATTERNS'), 'one of them is no pattern');
+  assert.match(said, new RegExp(`- Nothing went wrong in two exercises or more\\. 1 of 2 went better than the last time\\. ${EX['A1-1'].name} shows it best: 80 kg × 8 · 9 · 8 for [^.]+ reps, and next time `), 'one of them is no pattern');
   Object.assign(ctx.docs['s:c1-w2-d1'].x, { 'A1-2': { kg: 100, r: [2, 2, 2] } });
-  assert.match(sessionFacts(ctx, at, days), new RegExp(`- In 2 of 4 exercises no set came near the planned reps, so the weight was too heavy for them\\. ${EX['A1-2'].name} shows it best: 100 kg × 2 · 2 · 2 for [^.]+ reps\\. Also ${EX['A1-3'].name}\\.`));
+  assert.match(sessionFacts(ctx, at, days), new RegExp(`- In 2 of 4 exercises no set came near the planned reps, so the weight was too heavy for them\\. ${EX['A1-2'].name} shows it best: 100 kg × 2 · 2 · 2 for [^.]+ reps, and next time [^A]+ Also ${EX['A1-3'].name}\\.`));
   assert.ok(!said.includes('shoulder hurt'), "the owner's own notes stay on the page");
   const all = [said, aheadFacts(ctx, days, '2026-01-12'), recordFacts(ctx, days, '2026-01-12', 90)].join('\n');
   assert.ok(!/undefined|NaN|\[object|null/.test(all), all.match(/.{30}(undefined|NaN|\[object|null).{30}/)?.[0]);
   assert.match(all, /NEXT WORKOUT \(13 January\)/);
+  // What comes next is the page's own sentence, and so is the goal in it.
+  assert.match(comesNext(ctx, days, '2026-01-12'), /^Day 2, [^.]+, on 13 January\. Start with the .+\.$/);
   // What it says is held against that: a number that is nowhere in it was made up, and so is one of another exercise.
-  const facts = 'TODAY is 5 May.\n- Cable row: did 40 kg × 10; next time 42.5 kg × 11.\n- Leg curl: did 35 kg × 7.\nSETS THIS WEEK: chest 17 of 16.';
-  assert.deepEqual(invented('You did 40 kg × 10 on the cable row. Your chest has 17 sets.', facts), []);
+  const [kept, press, row] = [MOVES['press-a'].name, 'Cable row', 'Leg curl'];
+  [MOVES['press-a'].name, MOVES.curl.name] = [press, row];
+  const facts = `TODAY is 5 May.\n- ${press}: did 40 kg × 10; next time 42.5 kg × 11.\n- ${row}: did 35 kg × 7.\n- Up: 3.\nSETS THIS WEEK: chest 17 of 16.`;
+  assert.deepEqual(invented(`You did 40 kg × 10 on the ${press}. Your chest has 17 sets.`, facts), []);
   assert.deepEqual(invented('Try 47.5 kg, or 47,5 kg.', facts), ['47.5']);
-  assert.deepEqual(invented('Take the cable row to 35 kg.', facts), ['35'], 'that was the leg curl');
-  assert.deepEqual(invented('The cable row did 40 kg, the leg curl 35 kg.', facts), []);
+  assert.deepEqual(invented(`The ${press} is then 42.5 kg × 10.`, facts), ['42.5 kg × 10'], 'each number is there, the set is not');
+  assert.deepEqual(invented(`Take the ${press} to 35 kg.`, facts), ['35'], 'that was the other one');
+  assert.deepEqual(invented(`The ${press} did 40 kg, the ${row} 35 kg.`, facts), []);
   assert.deepEqual(invented('Next: 42.5 kg × 11+ on it.', facts), []);
-  assert.deepEqual(noteLines('I see: more reps.\n**Change:** start heavier.\n- Next: the squat.'), [['I see', 'more reps.'], ['Change', 'start heavier.'], ['Next', 'the squat.']]);
+  assert.deepEqual(invented('Step up to 42.5 kg in the superset.', facts), [], '"up" is no exercise');
+  assert.deepEqual(invented('You get there about 5 June.', facts), ['5 june'], 'nor is that day in it');
+  MOVES['press-a'].name = MOVES.curl.name = kept;
+  assert.deepEqual(noteLines('I see: more reps.\n**Change:** start heavier.\n- Next: the squat.'), [['I see', 'More reps.'], ['Change', 'Start heavier.']]);
   assert.equal(noteLines('Great job today!'), null);
 });
 

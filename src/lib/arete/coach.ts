@@ -4,15 +4,16 @@
  *
  * Every number is the engine's. Held against the owner's own sets, a language
  * model guessed the reps to come worse than the page does, so it is never
- * asked for one: it says what several of them have in common, and answers
- * questions. It runs in the account the log is kept in (edge/coach.js), and
+ * asked for one: it says what several of them have in common and what helps,
+ * and answers questions. What comes next is said by the page itself
+ * (`comesNext`). It runs in the account the log is kept in (edge/coach.js), and
  * is sent the facts below: what was lifted, without a name or a note of the
  * owner's. A number in its answer that is not among them was made up, and is
  * caught here (`invented`).
  */
 import {
-  advice, against, bestBefore, blockGoal, bodyweightAt, cameLate, comesBack, dayMinutes, fmt, history, kgAt, lasted, liftGoal, logText, lower, plannedVolume, record, rng, session, sessionSets, taught, targetFor, tenth, tgtText, trend, volume,
-  type Ahead, type Aims, type Ctx, type Entry, type LiftGoal, type Session,
+  advice, against, bestBefore, blockGoal, bodyweightAt, cameLate, comesBack, dayMinutes, fmt, history, kgAt, lasted, liftGoal, logText, lower, plannedVolume, record, rng, session, sessionSets, stuck, taught, targetFor, tenth, tgtText, trend, volume,
+  type Ahead, type Aims, type Ctx, type Entry, type LiftGoal, type Row, type Session, type Versus,
 } from './engine.ts';
 import { AIMS, DAYS, dayList, grouped, sessionKey, type Exercise } from './program.ts';
 import { GROUPS, MOVES } from './moves.ts';
@@ -25,6 +26,10 @@ export function lastTrained(ctx: Ctx): Place | null {
   const p = history(ctx).at(-1);
   return p ? { c: p.c, w: p.w, d: p.day, t: p.t } : null;
 }
+
+/** Every session trained, the first first. */
+const trained = (ctx: Ctx): Place[] =>
+  [...new Map(history(ctx).map((p) => [sessionKey(p.c, p.w, p.day), { c: p.c, w: p.w, d: p.day, t: p.t }])).values()];
 
 /** A day by its date: a note is read for days, and "tomorrow" is not. */
 const day = (iso?: string): string => (iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }) : 'some day');
@@ -71,6 +76,12 @@ function rightAfter(c: number, w: number, x: Exercise): Exercise | null {
   return row[row.findIndex((y) => y.id === x.id) - 1] ?? null;
 }
 
+/** A step up or down in a few words: the estimated max where it went that way too, else the weight or the reps. */
+const step = (v: Versus): string => {
+  const [, was, now] = /([\d.]+) → ([\d.]+)/.exec(v.max ?? '') ?? [];
+  return was && Math.sign(+now - +was) === v.d ? `estimated ${v.max}` : v.say;
+};
+
 /** The last session: each exercise as it was done, how that compares, and what it is asked for when it comes back. */
 export function sessionFacts(ctx: Ctx, at: Place, days: readonly Ahead[]): string {
   const { c, w, d } = at;
@@ -83,8 +94,14 @@ export function sessionFacts(ctx: Ctx, at: Place, days: readonly Ahead[]): strin
   const minutes = lasted(s);
   const best = history(ctx).filter((p) => p.c === c && p.w === w && p.day === d && p.m > (bestBefore(ctx, p.x.mv, c, w, d) ?? Infinity)).map((p) => p.x);
   const marks = marksOf(ctx, at);
+  const asked = (x: Exercise): string => {
+    const n = back.get(x.mv);
+    return n ? `next time ${tgtText(n.x, targetFor(ctx, n.x, n.c, n.w))}` : '';
+  };
+  /** An exercise as the example of a thing, with all that is to be said of it. */
+  const show = (x: Exercise): string => `${x.name} shows it best: ${plain(logText(x, s.x![x.id]))} for ${rng(x)} reps${asked(x) && `, and ${plain(asked(x))}`}.`;
   // The workouts before this one: whether a thing is a habit, and what this day was the last time.
-  const earlier = [...new Map(history(ctx).map((p) => [sessionKey(p.c, p.w, p.day), { c: p.c, w: p.w, d: p.day }])).values()].filter((p) => !(p.c === c && p.w === w && p.d === d));
+  const earlier = trained(ctx).filter((p) => !(p.c === c && p.w === w && p.d === d));
   const were = earlier.flatMap((p) => [...marksOf(ctx, p).values()]);
   const same = earlier.filter((p) => p.d === d).at(-1);
   const took = same && lasted((session(ctx, sessionKey(same.c, same.w, same.d)) ?? {}) as Session);
@@ -96,11 +113,14 @@ export function sessionFacts(ctx: Ctx, at: Place, days: readonly Ahead[]): strin
     .map(({ k, of: [x, ...others] }) => {
       const all = [x, ...others];
       const second = all.filter((y) => rightAfter(c, w, y)).length;
-      return `- In ${all.length} of ${marks.size} exercises ${SEEN[k][0]}. ${x.name} shows it best: ${plain(logText(x, s.x![x.id]))} for ${rng(x)} reps. Also ${others.map((y) => y.name).join(', ')}.`
+      return `- In ${all.length} of ${marks.size} exercises ${SEEN[k][0]}. ${show(x)} Also ${others.map((y) => y.name).join(', ')}.`
         + (second > 1 ? ` ${second === all.length ? 'All of them' : `${second} of the ${all.length}`} came second in a superset.` : '')
         + (were.length ? ` In the workouts before it was ${were.filter((m) => m.has(k)).length} of ${were.length}.` : '')
         + ` What helps: ${SEEN[k][1]}.`;
     });
+  // A day on which nothing went wrong twice has something to show too.
+  const top = best[0] ?? [...went.values()].find((v) => v.d > 0)?.x ?? [...marks.keys()][0];
+  if (!stood.length && top) stood.push(`- Nothing went wrong in two exercises or more.${went.size ? ` ${n(1)} of ${went.size} went better than the last time.` : ''} ${show(top)} What helps: go on like this, with the weight on the card and every rep there is on the last set.`);
   return [
     `LAST WORKOUT (${day(at.t)}): Day ${d}, ${DAYS[d - 1].name}, week ${w} of 12; ${done} of ${planned} sets done${minutes ? `, in ${minutes} minutes` : ''}.`,
     same ? `The same day the time before: ${sessionSets(ctx, same.c, same.w, same.d).done} sets${took ? `, in ${took} minutes` : ''}.` : '',
@@ -112,18 +132,43 @@ export function sessionFacts(ctx: Ctx, at: Place, days: readonly Ahead[]): strin
       const e = s.x?.[x.id];
       if (!e?.r?.some(Boolean)) return [`- ${x.name}: left out.`];
       const v = went.get(x.id);
-      const next = back.get(x.mv);
       // Fewer reps in a superset are no step back, and more reps out of one are no step up: say which it was.
       const after = rightAfter(c, w, x);
       const was = history(ctx, x.mv).filter((p) => !(p.c === c && p.w === w && p.day === d)).at(-1);
       const other = was && !!rightAfter(was.c, was.w, was.x) !== !!after;
       return [`- ${say(
         `${x.name}, for ${rng(x)} reps${after ? `, straight after ${after.name} with no rest` : ''}: did ${logText(x, e)}`,
-        v && `${v.d > 0 ? 'better than' : v.d < 0 ? 'worse than' : 'the same as'} the last time${other ? `, when it ${after ? 'stood alone, not in a superset' : 'came second in a superset'}` : ''}${v.max ? `, estimated ${v.max}` : v.d ? `, ${v.say}` : ''}`,
-        next && `next time ${tgtText(next.x, targetFor(ctx, next.x, next.c, next.w))}`,
+        v && `${v.d > 0 ? 'better than' : v.d < 0 ? 'worse than' : 'the same as'} the last time${other ? `, when it ${after ? 'stood alone, not in a superset' : 'came second in a superset'}` : ''}${v.d ? `, ${step(v)}` : ''}`,
+        asked(x),
       )}.`];
     }),
   ].filter(Boolean).join('\n');
+}
+
+/** The goals of the lifts, the closest first. */
+const goalsAhead = (ctx: Ctx, days: readonly Ahead[], now: string, aims: Aims): LiftGoal[] =>
+  [...new Set([...AIMS, ...Object.keys(aims)])]
+    .flatMap((mv) => (MOVES[mv] && liftGoal(ctx, mv, now, days, aims[mv])) || [])
+    .sort((a, b) => a.steps[0].t.localeCompare(b.steps[0].t));
+const toward = (g: LiftGoal): string => `${g.steps[0].say}, about ${day(g.steps[0].t)}`;
+
+/** The workout that comes next: where to start, and which goal it brings closer. In the page's own words, as a model took the day of another goal, or gave a goal to the wrong lift. */
+export function comesNext(ctx: Ctx, days: readonly Ahead[], now: string, aims: Aims = {}): string {
+  const { c, w, d, t } = days[0];
+  const list = dayList(w, d, c);
+  const goals = goalsAhead(ctx, days, now, aims);
+  /** The goal a lift of this workout moves: its own, or that of the lift it stands in for. */
+  const goal = (x: Exercise): LiftGoal | undefined => goals.find(({ next: n }) => n && n.x.id === x.id && n.c === c && n.w === w && n.d === d);
+  const main = list.find((x) => goal(x));
+  const g = main ? goal(main) : goals[0];
+  const at = (x: Exercise): string => `${lower(x.name)} at ${lower(tgtText(x, targetFor(ctx, x, c, w)))}`;
+  return [
+    `Day ${d}, ${DAYS[d - 1].name}, on ${day(t)}.`,
+    `Start with the ${at(list[0])}.`,
+    g && (main
+      ? `${main === list[0] ? 'That' : `The ${at(main)}`} brings your goal for the ${lower(MOVES[g.mv].name)} closer: ${toward(g)}.`
+      : `No lift of that day moves a goal. The closest is your ${lower(MOVES[g.mv].name)}: ${toward(g)}.`),
+  ].filter(Boolean).join(' ');
 }
 
 /** What comes next: the workout and its targets, the goals and their days, and how the week and the body stand. */
@@ -134,29 +179,15 @@ export function aheadFacts(ctx: Ctx, days: readonly Ahead[], now: string, aims: 
   const me = taught(ctx);
   const body = bodyweightAt(ctx, now);
   const [kg, cm] = [trend(ctx, 'bw', now), trend(ctx, 'wa', now)];
-  const goals = [...new Set([...AIMS, ...Object.keys(aims)])]
-    .flatMap((mv) => (MOVES[mv] && liftGoal(ctx, mv, now, days, aims[mv])) || [])
-    .sort((a, b) => a.steps[0].t.localeCompare(b.steps[0].t));
-  const toward = (g: LiftGoal): string => `${g.steps[0].say}, about ${day(g.steps[0].t)}`;
-  /** The goals a lift of this workout moves: its own, or that of the lift it stands in for. */
-  const moved = (x: Exercise): LiftGoal[] => goals.filter(({ next: n }) => n && n.x.id === x.id && n.c === c && n.w === w && n.d === d);
-  // Where to start and which goal it brings closer, in one line: a model that has to look for them takes the date of another goal.
-  const main = list.find((x) => moved(x).length);
-  const at = (x: Exercise): string => `the ${lower(x.name)} at ${tgtText(x, targetFor(ctx, x, c, w))}`;
-  const short = [
-    `start with ${at(list[0])}`,
-    main ? `${main === list[0] ? 'that' : at(main)} moves the goal of the ${lower(MOVES[moved(main)[0].mv].name)}, ${toward(moved(main)[0])}`
-      : goals[0] ? `no lift of this day moves a goal, and the closest is the ${lower(MOVES[goals[0].mv].name)}, ${toward(goals[0])}` : '',
-  ];
   return [
     `NEXT WORKOUT (${day(t)}): Day ${d}, ${DAYS[d - 1].name}, week ${w}, about ${dayMinutes(list, w)} minutes. Its targets, set by set (a + after the last: as many as possible, at least that):`,
     ...list.map((x) => {
       const by = blockGoal(ctx, x, c, w);
       return `- ${say(`${x.name}: ${tgtText(x, targetFor(ctx, x, c, w))}`, by && by.t.kg != null && `by week ${by.w} ${tgtText(x, by.t)}`)}.`;
     }),
-    `IN SHORT: ${say(...short)}.`,
-    'GOALS, the most that could be lifted once, the closest first:',
-    ...goals.map((g) => `- ${say(`${MOVES[g.mv].name}: ${g.say} now`, `next ${toward(g)}`, g.need != null && g.need > 1.05 && 'later than the day the lifter set')}.`),
+    `IN SHORT: ${plain(comesNext(ctx, days, now, aims))}`,
+    'GOALS, the most that could be lifted once, the closest first (for any other weight, "Set your own" under "Goals for your lifts" gives the day):',
+    ...goalsAhead(ctx, days, now, aims).map((g) => `- ${say(`${MOVES[g.mv].name}: ${g.say} now`, `next ${toward(g)}`, ...g.steps.slice(1).map((s) => `then ${s.say}, about ${day(s.t)} ${s.t.slice(0, 4)}`), g.need != null && g.need > 1.05 && 'later than the day the lifter set')}.`),
     `SETS THIS WEEK so far, of those planned: ${GROUPS.filter((g) => plan[g.key]).map((g) => `${g.name.toLowerCase()} ${did[g.key] ?? 0} of ${plan[g.key]}`).join(', ')}.`,
     body ? `BODY: ${say(`${fmt(body)} kg`, kg != null && `${fmt(Math.abs(+kg.toFixed(2)))} kg a week ${kg < 0 ? 'down' : 'up'}`, cm != null && `waist ${fmt(Math.abs(+cm.toFixed(2)))} cm a week ${cm < 0 ? 'down' : 'up'}`)}.` : '',
     me.n >= 30 ? `LEARNED from the log: 10% more weight takes about ${fmt(+tenth(me)[0].toFixed(1))} reps from a set of ten.` : '',
@@ -165,10 +196,35 @@ export function aheadFacts(ctx: Ctx, days: readonly Ahead[], now: string, aims: 
 
 /** For a question, which can be about anything: every exercise trained, with why it is asked for what comes next, and what the page advises. */
 export function recordFacts(ctx: Ctx, days: readonly Ahead[], now: string, cardio: number): string {
+  const rows = record(ctx, days);
+  const gain = ({ pts }: Row): number => pts.at(-1)!.m / pts.at(-2)!.m;
+  /** The exercises that went one way since the time before. The one that went furthest has a line of its own: a model does not go by the order of a list. */
+  const moved = (sign: number, went: string): string[] => {
+    const [most, ...rest] = rows.filter((r) => r.was?.d === sign).sort((a, b) => sign * (gain(b) - gain(a))).map((r) => `${MOVES[r.mv].name} (${step(r.was!)})`);
+    return [`- The exercise that ${went} most: ${most ?? 'none'}.`, ...(rest.length ? [`- Others that ${went}: ${rest.join(', ')}.`] : [])];
+  };
+  const flat = rows.filter((r) => stuck(ctx, r.mv)).map((r) => MOVES[r.mv].name);
+  const latest = [...new Map(trained(ctx).map((p) => [p.d, p])).values()].sort((a, b) => a.t!.localeCompare(b.t!));
   return [
     `TODAY is ${day(now)}.`,
+    'HOW THE EXERCISES STAND, the last time against the time before:',
+    `- Stuck: ${flat.join(', ') || 'no exercise so far'}. One is stuck when three sessions in a row bring no gain.`,
+    ...moved(1, 'grew'),
+    ...moved(-1, 'fell'),
+    `- Done only once, so with nothing to compare: ${rows.filter((r) => !r.was).length} exercises.`,
+    'THE LAST WORKOUT OF EACH DAY (the sets are under each exercise):',
+    ...latest.map((p) => {
+      const { done, planned } = sessionSets(ctx, p.c, p.w, p.d);
+      const minutes = lasted((session(ctx, sessionKey(p.c, p.w, p.d)) ?? {}) as Session);
+      const went = against(ctx, p.c, p.w, p.d);
+      return `- ${say(
+        `${day(p.t)}, Day ${p.d}, ${DAYS[p.d - 1].name}, week ${p.w}: ${done} of ${planned} sets${minutes ? ` in ${minutes} minutes` : ''}`,
+        went.length ? `${went.filter((v) => v.d > 0).length} exercises better than the time before, ${went.filter((v) => v.d < 0).length} worse` : 'the first time, so nothing to compare',
+        [...marksOf(ctx, p).keys()].map((x) => x.name).join(', '),
+      )}.`;
+    }),
     'EVERY EXERCISE TRAINED, its last sessions and its next target:',
-    ...record(ctx, days).map((r) => `- ${say(
+    ...rows.map((r) => `- ${say(
       `${MOVES[r.mv].name}: ${r.pts.slice(-3).map((p) => `${day(p.t)}: ${logText(p.x, p.e)}`).join('; ')}`,
       r.back && `next ${day(r.back.t)}: ${tgtText(r.back.x, r.back.to)}, because: ${r.back.to.why}`,
     )}.`),
@@ -186,36 +242,45 @@ const COACH =
 export const TASKS = {
   note:
     COACH +
-    'Write exactly three lines, each of one or two short sentences:\n' +
-    'I see: the first of the patterns with its reason, said simply, and the exercise that shows it best with its sets.\n' +
-    'Change: what helps against that, as one clear order for the next time, and what it gains.\n' +
-    'Next: the day that comes next and when, then what stands after IN SHORT, said simply.\n\n' +
+    'Write exactly two lines, each of two short sentences:\n' +
+    'I see: the first of the patterns, said simply: in how many exercises, the reason, and the exercise that shows it best with its sets.\n' +
+    'Change: what helps against that, as one clear order, and what that exercise is asked for the next time.\n\n' +
     'This is how it reads for another lifter:\n' +
     'I see: You left out the last set in 3 of 12 exercises, because the time ran out. The leg curl shows it best: 30 kg × 11 · 10, then nothing.\n' +
-    'Change: Do the exercise you cut short first the next time. What comes first gets your best work.\n' +
-    'Next: Day 2, back, on 4 May. Start with the barbell row at 70 kg × 6 · 6 · 6. It moves you to 90 kg, about 3 June.',
+    'Change: Do the exercise you cut short first, while there is time. The leg curl is then 30 kg × 12 · 11 · 11.',
   ask:
     COACH +
-    'Answer the question at the end in two to four sentences, from the facts alone, with the numbers that show it. If the facts do not hold the answer, say so in one sentence.',
+    'Answer the question at the end in two to four sentences, from the facts alone: the answer first, then the numbers that show it, then what to do about it where the facts say so. ' +
+    'Speak as a coach who knows the lifter, never of facts, lists or sections.\n\n' +
+    'This is how it reads for another lifter:\n' +
+    'QUESTION: Is my front squat stuck?\n' +
+    'No, it grew by 3 reps since the time before. Stay at 70 kg until every set has 8 reps, then take the next weight.\n' +
+    'QUESTION: Do I sleep enough?\n' +
+    'Your log does not show how you sleep. It has your lifts, your weight and your tape.',
 } as const;
 
 const numbers = (s: string): string[] => (s.match(/\d+(?:[.,]\d+)?/g) ?? []).map((n) => String(+n.replace(',', '.')));
-/** The numbers of an answer that are nowhere in the facts, and those said of an exercise that are in no line about it. */
+/** What has to stand in the facts as a whole: a weight with its reps, and a day. */
+const WHOLE = /[\d.]+ kg(?: of help)? × \d+(?: · \d+)*|\d+ (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*/g;
+/** The numbers of an answer that are nowhere in the facts, those said of an exercise that are in no line about it, and sets and days put together from two others. */
 export function invented(answer: string, facts: string): string[] {
-  const lines = facts.toLowerCase().split('\n');
-  const names = [...new Set(lines.flatMap((l) => /^- ([^:,]+)[:,]/.exec(l)?.[1] ?? []))];
-  return [...new Set(answer.toLowerCase().replace(/([.!?;])\s/g, '$1\n').split('\n').flatMap((said) => {
+  // "11+" is 11 or more: a plus left out or put in changes no number.
+  const lines = facts.toLowerCase().replaceAll('+', '').split('\n');
+  const names = Object.values(MOVES).map((m) => m.name.toLowerCase()).filter((n) => lines.some((l) => l.includes(n)));
+  return [...new Set(answer.toLowerCase().replaceAll('+', '').replace(/([.!?;])\s/g, '$1\n').split('\n').flatMap((said) => {
     const of = names.filter((n) => said.includes(n));
-    const known = new Set(numbers((of.length ? lines.filter((l) => !l.startsWith('- ') || of.some((n) => l.includes(n))) : lines).join(' ')));
-    return numbers(said).filter((n) => !known.has(n));
+    const about = (of.length ? lines.filter((l) => !l.startsWith('- ') || of.some((n) => l.includes(n))) : lines).join('\n');
+    const known = new Set(numbers(about));
+    return [...numbers(said).filter((n) => !known.has(n)), ...(said.match(WHOLE) ?? []).filter((s) => !about.includes(s))];
   }))];
 }
 
 /** A note taken apart into its lines, each with its label; null where it is not in the shape asked for. */
 export function noteLines(text: string): [label: string, say: string][] | null {
   const out = text.split('\n').flatMap((l): [string, string][] => {
-    const m = /^\W*(I see|Change|Next)\W*:\W*(.+)$/i.exec(l.trim());
-    return m ? [[m[1], m[2].replaceAll('**', '').trim()]] : [];
+    const m = /^\W*(I see|Change)\W*:\W*(.+)$/i.exec(l.trim());
+    const said = m?.[2].replaceAll('**', '').trim();
+    return m && said ? [[m[1], said.charAt(0).toUpperCase() + said.slice(1)]] : [];
   });
-  return out.length === 3 ? out : null;
+  return out.length === 2 ? out : null;
 }

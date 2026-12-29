@@ -1581,6 +1581,12 @@ export function inGym(ctx: Ctx, mv: string, e: number): string {
 export const cameLate = (x: Exercise, e: Entry): boolean =>
   e.r.filter(Boolean).length <= x.s && e.r.some((r, i) => r && r >= least(x) && kgAt(e, i)! > kgAt(e, 0)!);
 
+/** Whether a movement has not gone up in its last three full sessions. */
+export function stuck(ctx: Ctx, mv: string): boolean {
+  const m = full(ctx, mv).filter((p) => hard(p.w) && p.m > 0).slice(-3).map((p) => p.m);
+  return m.length === 3 && Math.max(m[1], m[2]) <= m[0];
+}
+
 /** Something the log says to do: what was seen, what to do about it, and the movement to look at. */
 export interface Tip { head: string; say: string; mv?: string }
 
@@ -1607,12 +1613,8 @@ export function advice(ctx: Ctx, now: string, days: readonly Ahead[], cardio: nu
     ? dayList(next.w, next.d, next.c).filter((x) => best.get(x.mv) && measure(ctx, x, targetFor(ctx, x, next.c, next.w)) > best.get(x.mv)!)
     : [];
   if (reach.length) out.push({ head: `${reach.length} ${reach.length === 1 ? 'record' : 'records'} within reach`, say: `Hit the targets in your next workout and these go past your best: ${lower(names(reach.map((x) => x.mv), 4))}.` });
-  // A movement that has not gone up in its last three full sessions.
-  const stuck = [...new Set(all.map((p) => p.x.mv))].filter((mv) => {
-    const m = all.filter((p) => p.x.mv === mv && hard(p.w) && p.m > 0).slice(-3).map((p) => p.m);
-    return m.length === 3 && Math.max(m[1], m[2]) <= m[0] && recent.some((p) => p.x.mv === mv);
-  });
-  if (stuck.length) out.push({ head: `${names(stuck)}: no gain in three sessions`, say: 'Do one set less of it next time and give every one of them all you have. If that does not move it, swap it for one under Alternatives.', mv: stuck[0] });
+  const flat = [...new Set(all.map((p) => p.x.mv))].filter((mv) => stuck(ctx, mv) && recent.some((p) => p.x.mv === mv));
+  if (flat.length) out.push({ head: `${names(flat)}: no gain in three sessions`, say: 'Do one set less of it next time and give every one of them all you have. If that does not move it, swap it for one under Alternatives.', mv: flat[0] });
   // The first set under its range: what it costs is every set after it.
   const latest = [...new Map(recent.filter((p) => estimates(p.x, 0)).map((p) => [p.x.mv, p])).values()];
   const heavy = latest.filter((p) => (p.e.r?.[0] ?? 99) < least(p.x));

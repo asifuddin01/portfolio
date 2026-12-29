@@ -28,7 +28,7 @@ import {
   type Ctx, type Session, type Entry, type Check, type Measure, type Docs, type Point, type Ahead, type Aims, type LiftGoal, type Row,
 } from '../lib/arete/engine.ts';
 
-import { aheadFacts, invented, lastTrained, noteLines, recordFacts, sessionFacts, TASKS } from '../lib/arete/coach.ts';
+import { aheadFacts, comesNext, invented, lastTrained, noteLines, recordFacts, sessionFacts, TASKS } from '../lib/arete/coach.ts';
 
 const API = '/artifacts/private/api/arete';
 const MEDIA = `${API}/media/`;
@@ -252,9 +252,22 @@ let readAt = 0;
 /** Sends what waits here; after a lost connection, or a while away, once the server's copy has been read: another device may have saved since. */
 const again = (): void => void (mode === 'offline' || (mode === 'live' && Date.now() - readAt > 300_000) ? pull() : flush());
 addEventListener('online', again);
+const SCRIPT = 'script[src*="arete.astro"]';
+/**
+ * A page left open stays the version it was opened as, on a phone's home screen for days. Coming back to it brings the new one,
+ * but not while something is typed or waits here to be saved.
+ */
+async function renew(): Promise<void> {
+  const html = await fetch(location.pathname, { cache: 'no-cache' }).then((r) => r.text()).catch(() => '');
+  const src = new DOMParser().parseFromString(html, 'text/html').querySelector(SCRIPT)?.getAttribute('src');
+  const busy = dirty.size || document.querySelector('dialog[open]') || document.activeElement?.matches('input, textarea, select');
+  if (src && src !== document.querySelector(SCRIPT)?.getAttribute('src') && !busy) location.reload();
+}
 // A poor signal comes back with no event to say so: typing a set tries again, and so does returning to the page.
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) again();
+  if (document.hidden) return;
+  if (Date.now() - readAt > 300_000) void renew();
+  again();
 });
 let lastWidth = innerWidth;
 let resizeTimer = 0;
@@ -2397,12 +2410,15 @@ try {
 } catch {
   /* it is written again */
 }
-const LABELS: Record<string, string> = { 'i see': 'What I see', change: 'Change this', next: 'What comes next' };
+const LABELS: Record<string, string> = { 'i see': 'What I see', change: 'Change this' };
 
-/** What the model says to these facts, in a shape that will do and with no number of its own: from the first of the models that manages it. */
+/**
+ * What a model says to these facts, in a shape that will do and with no number of its own. Each task is tried twice: a question by the
+ * best model alone, as the other one called a lift stuck that was not.
+ */
 async function askModel(task: keyof typeof TASKS, facts: string): Promise<string> {
   let why = 'The coach could not answer just now.';
-  for (const n of [0, 1, 2]) {
+  for (const n of task === 'note' ? [0, 1] : [0, 0]) {
     let answer: { text?: string; why?: string } = {};
     try {
       const res = await call('/coach', { method: 'POST', body: JSON.stringify({ system: TASKS[task], user: facts, n }), signal: AbortSignal.timeout(25_000) });
@@ -2442,7 +2458,7 @@ async function readWorkout(again = false): Promise<void> {
   showCoach();
   try {
     const days = ahead(k, restAfter(), today());
-    const lines = noteLines(await askModel('note', `${sessionFacts(k, at, days)}\n\n${aheadFacts(k, days, today(), aims())}`))!;
+    const lines = noteLines(await askModel('note', sessionFacts(k, at, days)))!;
     coach.note = { key, lines };
     localStorage.setItem(NOTE, JSON.stringify(coach.note));
   } catch (e) {
@@ -2471,14 +2487,18 @@ async function askCoach(q: string): Promise<void> {
 
 /** The note, or why there is none yet. */
 function noteParts(): Node[] {
-  const at = lastTrained(ctx());
+  const k = ctx();
+  const at = lastTrained(k);
   const mine = !!at && coach.note?.key === sessionKey(at.c, at.w, at.d);
   const again = (text: string) => h('button', { type: 'button', class: 'pl-link', onclick: () => void readWorkout(true) }, text);
   if (coach.busy === 'note') return [h('p', { class: 'pl-note' }, 'Reading your last workout…')];
   if (mine) {
+    const tips = coach.note!.lines.flatMap(([head, say]) => (LABELS[head.toLowerCase()] ? [[LABELS[head.toLowerCase()], say]] : []));
+    // Said by the page, and now: it has every number right, and a rest day can have moved since the note was written.
+    tips.push(['What comes next', comesNext(k, ahead(k, restAfter(), today()), today(), aims())]);
     return [
-      h('ul', { class: 'pl-tips' }, ...coach.note!.lines.map(([head, say]) => h('li', {}, h('b', {}, LABELS[head.toLowerCase()] ?? head), h('span', {}, say)))),
-      h('p', { class: 'pl-note' }, 'Written by a small language model from the numbers on this page. It can be wrong: the cards decide your weights. ', again('Write it again')),
+      h('ul', { class: 'pl-tips' }, ...tips.map(([head, say]) => h('li', {}, h('b', {}, head), h('span', {}, say)))),
+      h('p', { class: 'pl-note' }, 'A small language model wrote the first two from the numbers on this page. It can be wrong: the cards decide your weights. ', again('Write it again')),
     ];
   }
   return [h('p', { class: 'pl-note' }, ...(coach.failed ? [`${coach.failed} `, again('Try again')] : ['Complete the day, and the coach reads it.']))];
