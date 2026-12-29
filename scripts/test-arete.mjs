@@ -15,11 +15,12 @@ import path from 'node:path';
 import {
   EX, CYCLES, KINDS, sessionKey, loadProgram, applyEdits, cycleOf, dayList, editKey, idFor, phaseOf, exercise, grouped, numbered, insertAfter, pairWith, unpaired, placeOf, alone, changeDay, MAX_ROW,
 } from '../src/lib/arete/program.ts';
-import { MOVES, TOOLS, MUSCLE_NAMES, altsOf, swapsFor, groupsOf, musclesOf, restOf, restText } from '../src/lib/arete/moves.ts';
+import { MOVES, TOOLS, MUSCLE_NAMES, altsOf, swapsFor, groupsOf, musclesOf, movesChanged, restOf, restText } from '../src/lib/arete/moves.ts';
 import { bodyMap, TAGS } from '../src/lib/arete/anatomy.ts';
 import {
   plan, next, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, metricOf, e1rm, bestBefore, sessionSets, setsTyped, clock, lasted, daysDone, logged, cell,
-  logText, lastLog, tonnage, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp, dayMinutes, weekOrder, weekWords, trend, cardioWeek, liftTrend, verdict, fromHere, repsAt, stranded,
+  logText, lastLog, tonnage, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp, dayMinutes, weekOrder, weekWords, trend, cardioWeek, liftTrend, verdict, fromHere, repsAt, stranded, fit, strength,
+  nextSet, upNow, setText, wasText, versus, against, ahead, blockGoal, record, pace, liftGoal, inGym, advice, openAt,
 } from '../src/lib/arete/engine.ts';
 
 let passed = 0;
@@ -167,10 +168,25 @@ check('a step that is a fifth of a light dumbbell waits until the reps pay for i
   assert.equal(targetFor(ctxOf({ 'A3-1': { 1: [30, [8, 8, 8]] } }), EX['A3-1'], 1, 2).kg, 32.5, 'just paid for');
 });
 
-check('a set under the bottom of the range holds the weight there', () => {
-  const ctx = ctxOf({ 'A3-1': { 2: [65, [7, 6, 5]] } });
-  const t = targetFor(ctx, EX['A3-1'], 1, 3);
-  assert.deepEqual([t.kg, t.r], [65, [6, 6, 6]]);
+check('a set under the bottom of the range holds the weight there, and every set is still asked for more than it did', () => {
+  const after = (r) => targetFor(ctxOf({ 'A3-1': { 2: [65, r] } }), EX['A3-1'], 1, 3); // 3 × 6–8
+  assert.deepEqual([after([7, 6, 5]).kg, after([7, 6, 5]).r], [65, [8, 7, 6]]);
+  assert.equal(after([7, 6, 5]).why, 'Same weight, 1 more rep a set');
+  assert.deepEqual([after([6, 5, 3]).r, after([6, 5, 3]).why], [[7, 6, 4], 'Same weight, 1 more rep a set, until every set reaches 6']);
+  assert.deepEqual(after([5, 7, 4]).r, [8, 8, 5], 'what a later set did, the fresher one before it can too');
+  assert.deepEqual(after([7, 5, 5, 7]).r, [8, 8, 8], 'and so can they all where one added after them did it');
+});
+
+check('more weight as soon as every set would still be in the range with it, and never for less than was done', () => {
+  const after = (r, id = 'A1-1') => targetFor(ctxOf({ [id]: { 2: [60, r] } }), EX[id], 1, 3); // 3 × 6–10, a barbell
+  // 60 kg for 10 is a max of 80: at 62.5 kg that is 8 reps.
+  assert.deepEqual([after([10, 10, 10]).kg, after([10, 10, 10]).r], [62.5, [8, 8, 8]]);
+  assert.equal(after([10, 10, 10]).why, 'Every set hit 10: add 2.5 kg');
+  // The best set is at the top, and the last would still do six.
+  assert.deepEqual([after([10, 9, 8]).kg, after([10, 9, 8]).r], [62.5, [8, 7, 6]]);
+  assert.match(after([10, 9, 8]).why, /^Your best set hit 10 and the others keep up: add 2.5 kg/);
+  assert.deepEqual([after([10, 8, 7]).kg, after([10, 8, 7]).r], [60, [10, 9, 8]], 'the last would not');
+  assert.equal(after([9, 9, 9]).kg, 60, 'none is at the top yet');
 });
 
 check('weeks not logged are projected from the target before them', () => {
@@ -207,14 +223,15 @@ check('a machine that helps: less help is more weight', () => {
     return [tgtText(x, t), t.why];
   };
   assert.deepEqual(after(-20, [9, 8, 8], 80), ['20 kg of help × 10 · 9 · 9', 'Same help, 1 more rep a set']);
-  assert.deepEqual(after(-20, [12, 12, 12], 80), ['17.5 kg of help × 8 · 8 · 8', 'Every set hit 12: take 2.5 kg of help off, back to 8']);
-  assert.deepEqual(after(-20, [12, 12, 12], null), after(-20, [12, 12, 12], 80), 'with no bodyweight on record too');
-  assert.deepEqual(after(-1, [12, 12, 12], 80), ['No help × 8 · 8 · 8', 'Every set hit 12: take 1 kg of help off, back to 8']);
+  // 60 kg of the body for 12 is a max of 84: at 62.5 kg that is 10.
+  assert.deepEqual(after(-20, [12, 12, 12], 80), ['17.5 kg of help × 10 · 10 · 10', 'Every set hit 12: take 2.5 kg of help off']);
+  assert.deepEqual(after(-20, [12, 12, 12], null), ['17.5 kg of help × 8 · 8 · 8', 'Every set hit 12: take 2.5 kg of help off, back to 8'], 'with no bodyweight on record it starts again');
+  assert.deepEqual(after(-1, [12, 12, 12], 80), ['No help × 11 · 11 · 11', 'Every set hit 12: take 1 kg of help off']);
   assert.match(after(0, [12, 12, 12], 80)[1], /^You need no help any more/);
   // 60 kg of the body for 4 is a max of 68: for 8 with 1 in hand 52.3, so 27.5 kg of the 80 are the machine's.
   assert.deepEqual(after(-20, [4, 3, 3], 80), ['27.5 kg of help × 8 · 8 · 8', 'Too heavy for 8 reps, so worked out again, 1 rep short of failure']);
   // One set with more help is a lighter one, and goes on from there.
-  assert.equal(tgtText(x, next(x, { kg: -20, r: [12, 12, 12], k: [null, null, -30] }, 80)), '17.5 kg of help × 8 · 8, 27.5 kg of help × 8');
+  assert.equal(tgtText(x, next(x, { kg: -20, r: [12, 12, 12], k: [null, null, -30] }, 80)), '17.5 kg of help × 10 · 10, 27.5 kg of help × 10');
   assert.deepEqual([dropTo(x, -20), logText(x, { kg: -20, r: [9, 8], dr: [{ kg: -30, r: 5 }] })], [-30, '20 kg of help × 9 · 8, drop to 30 kg of help × 5']);
   assert.equal(cell(x, { kg: -20, r: [9, 8, 8] }), '−20 × 9/8/8');
   const ctx = (e, extra = {}) => ({ lifts: {}, docs: { 'p:A2-c1-w1': { list: [x] }, 's:c1-w2-d2': { t: '2026-01-02', x: { 'A2-2': e } }, ...extra } });
@@ -386,18 +403,21 @@ check('every set goes on from the weight it was done at', () => {
   };
   const o = null;
   // In the range: from its own weight.
-  assert.deepEqual(said([6, 8, 8], [70, o, o]), ['70 kg × 7, 62.5 kg × 6 · 6', 'From 70 kg × 6: same weight, 1 more rep a set; from 60 kg × 8 · 8: every set hit 8, add 2.5 kg, back to 6']);
-  assert.deepEqual(said([7, 6, 8], [o, o, 50]), ['60 kg × 8 · 7, 52.5 kg × 6', 'From 60 kg × 7 · 6: same weight, 1 more rep a set; from 50 kg × 8: every set hit 8, add 2.5 kg, back to 6']);
-  assert.deepEqual(said([6, 7, 6], [70, o, 50]), ['70 kg × 7, 60 kg × 8, 50 kg × 7', 'Same weight, 1 more rep a set']);
+  assert.deepEqual(said([6, 8, 8], [70, o, o]), ['70 kg × 7, 62.5 kg × 6 · 6', '70 kg: 1 more rep a set; 60 kg: add 2.5 kg']);
+  assert.deepEqual(said([7, 6, 8], [o, o, 50]), ['60 kg × 8 · 7, 52.5 kg × 6', '60 kg: 1 more rep a set; 50 kg: add 2.5 kg']);
+  assert.deepEqual(said([6, 7, 6], [70, o, 50]), ['70 kg × 7, 60 kg × 8, 50 kg × 7', 'Every set at its own weight, 1 more rep a set']);
   assert.equal(after('A3-1', { kg: 60, r: [6, 7, 6], k: [70, o, 50] }).kg, 60, 'and the weight box keeps the one that was in it');
   // Too heavy for it: what it was worth at the weight of the others, wherever it came.
-  assert.deepEqual(said([3, 7, 6], [70, o, o]), ['60 kg × 8 · 8 · 7', 'Same weight, 1 more rep a set; 70 kg × 3 counts as 9 reps at 60 kg']);
-  assert.equal(said([6, 6, 3], [o, o, 70])[0], '60 kg × 7 · 7 · 7');
-  assert.equal(said([8, 8, 3], [o, o, 70])[0], '62.5 kg × 6 · 6 · 6');
+  assert.deepEqual(said([3, 7, 6], [70, o, o]), ['60 kg × 8 · 8 · 7', 'Same weight, 1 more rep a set; 70 kg × 3 counts as 8 reps at 60 kg']);
+  assert.equal(said([6, 6, 3], [o, o, 70])[0], '60 kg × 8 · 8 · 8', 'and the fresher ones are asked for as much');
+  assert.equal(said([8, 8, 3], [o, o, 70])[0], '62.5 kg × 7 · 7 · 7');
   assert.equal(said([3, 7, 6], [80, o, o])[0], '72.5 kg × 6, 60 kg × 8 · 7', 'a max of 88 says more than that');
-  assert.deepEqual(said([4, 4, 7], [65, 65, o]), ['60 kg × 8 · 8 · 8', 'From 60 kg × 7: same weight, 1 more rep a set; 65 kg × 4 counts as 7 reps at 60 kg'], 'so were most');
+  assert.deepEqual(said([4, 4, 7], [65, 65, o]), ['60 kg × 8 · 8 · 8', 'Same weight, 1 more rep a set; 65 kg × 4 counts as 7 reps at 60 kg'], 'so were most');
+  assert.deepEqual(said([5, 2, 6], [70, 80, o]), ['70 kg × 6 · 6, 60 kg × 7', 'Every set at its own weight, 1 more rep a set; 80 kg × 2 counts as 6 reps at 70 kg'], 'at the next one down that was right');
+  // Four weights, one of them too heavy: a top weight and one for the sets after it are enough.
+  assert.equal(tgtText(EX['A4-6'], next({ ...EX['A4-6'], k: 'bl', lo: 4, hi: 6 }, { kg: 60, r: [4, 1, 5, 8], k: [80, 95, 70, o] })), '80 kg × 5 · 5, 65 kg × 6 · 5');
   // What a later set can take, those before it can too.
-  assert.deepEqual(said([8, 8, 7], [o, o, 65]), ['65 kg × 8 · 8 · 8', 'From 65 kg × 7: same weight, 1 more rep a set']);
+  assert.deepEqual(said([8, 8, 7], [o, o, 65]), ['65 kg × 8 · 8 · 8', 'Same weight, 1 more rep a set']);
   assert.equal(said([12, 7, 6], [50, o, o])[0], '60 kg × 8 · 8 · 7');
   assert.equal(said([7, 6, 8], [o, o, 57.5])[0], '60 kg × 8 · 7 · 7', 'caught up');
   assert.equal(said([7, 8, 8], [62.5, o, o])[0], '62.5 kg × 8 · 6 · 6', 'done there before');
@@ -407,12 +427,15 @@ check('every set goes on from the weight it was done at', () => {
   const cable = (r, k) => tgtText(EX['A1-3'], after('A1-3', { kg: 15, r, k })); // 3 × 8–12, a machine
   assert.equal(cable([12, 12, 12], [o, o, o]), '15 kg × 13 · 13 · 13');
   assert.equal(cable([12, 12, 9], [o, o, 20]), '20 kg × 10 · 10 · 10');
-  assert.equal(cable([12, 12, 6], [o, o, 20]), '17.5 kg × 8 · 8 · 8');
-  assert.equal(cable([6, 12, 12], [20, o, o]), '17.5 kg × 8, 15 kg × 13 · 13', 'one before them shows it of itself alone');
+  assert.equal(cable([12, 12, 6], [o, o, 20]), '17.5 kg × 11 · 11 · 11');
+  assert.equal(cable([6, 12, 12], [20, o, o]), '17.5 kg × 10, 15 kg × 13 · 13', 'one before them shows it of itself alone');
   // Of the sets added that day a heavier one counts, and only for it.
   assert.equal(said([8, 8, 8, 7], [o, o, o, 65])[0], '65 kg × 8 · 8 · 8');
   assert.equal(said([7, 7, 7, 3], [o, o, o, 70])[0], '60 kg × 8 · 8 · 8');
   assert.equal(said([8, 8, 8, 5], [o, o, o, 50])[0], '62.5 kg × 6 · 6 · 6');
+  // More sets than planned: the light ones before the working weight were a warm-up.
+  assert.equal(said([12, 8, 7, 6], [30, 50, o, o])[0], '60 kg × 8 · 8 · 7');
+  assert.equal(said([12, 10, 7, 7, 6], [30, 45, o, o, o])[0], said([7, 7, 6], [o, o, o])[0]);
   // Pull-ups that end on bodyweight.
   assert.equal(tgtText(EX['A2-2'], after('A2-2', { kg: 10, r: [10, 10, 7], k: [o, o, 0] })), '+12.5 kg × 6 · 6, bodyweight × 8');
   // The weeks after are projected the same way, the table shows it, and it starts the next cycle.
@@ -552,6 +575,127 @@ check('the goals: how fast the body changes, and whether the heavy lifts go up',
   assert.equal(say(0.4, 0.3, 2), 'Gaining weight');
   assert.equal(say(0.4, null, 2), 'Gaining weight');
   assert.equal(say(0.4, 0, 2), 'Gaining, but not at the waist');
+});
+
+check('after each set the next one asks for as much as that one showed', () => {
+  const x = EX['A3-1']; // 3 × 6–8
+  const ctx = (r) => ctxOf({ 'A3-1': { 1: [60, [6, 5, 5]], 2: [60, Array.from({ length: 3 }, (_, i) => r[i] ?? null)] } });
+  const t = targetFor(ctx([]), x, 1, 2);
+  assert.deepEqual(t.r, [7, 6, 6]);
+  const asked = (...r) => { const c = ctx(r); return [1, 2].map((i) => repsAt(c, x, targetFor(c, x, 1, 2), { kg: 60, r }, i)); };
+  assert.deepEqual(asked(7), [6, 6], 'on its number: the plan stands');
+  assert.deepEqual(asked(8), [7, 7], 'one past it: one more of the others');
+  assert.deepEqual(asked(12), [8, 8], 'and never past the top of the range');
+  assert.deepEqual(asked(5), [5, 5], 'two short: no more than that');
+  assert.deepEqual(asked(8, 5)[1], 5, 'the last one done is what counts');
+  const n = nextSet(ctx([8]), x, 1, 2);
+  assert.deepEqual([n.i, n.n, n.kg, n.r, n.was, setText(n), wasText(n)], [1, 3, 60, 7, { kg: 60, r: 5 }, 'Set 2 of 3: 60 kg × 7', 'last time 5']);
+  assert.equal(nextSet(ctx([8, 7, 7]), x, 1, 2), null, 'every set is in');
+  const heavier = nextSet(ctxOf({ 'A3-1': { 1: [60, [8, 8, 8]] } }), x, 1, 2);
+  assert.deepEqual([setText(heavier), wasText(heavier)], ['Set 1 of 3: 62.5 kg × 6', 'last time 60 kg × 8']);
+});
+
+check('what comes next goes through a superset in turn, then on, then back to what was left out', () => {
+  const [a, b, c, d] = dayList(1, 1, 1);
+  const docs = { [editKey('A', 1, 1, 1)]: { list: [{ ...a, n: '1' }, { ...b, n: '2A' }, { ...c, mv: 'curl', n: '2B' }, { ...d, mv: 'pushdown', n: '3' }] } };
+  applyEdits(docs);
+  try {
+    const at = (x, after) => { const n = upNow({ docs: { ...docs, 's:c1-w1-d1': { x } }, lifts: LIFTS }, 1, 1, 1, after); return n && `${n.x.n} ${n.i + 1}`; };
+    const did = (...r) => ({ kg: 20, r: Array.from({ length: 3 }, (_, i) => r[i] ?? null) });
+    assert.equal(at({}), '1 1');
+    assert.equal(at({ 'A1-1': did(8, 8) }, 'A1-1'), '1 3');
+    assert.equal(at({ 'A1-1': did(8, 8, 8), 'A1-2': did(9) }, 'A1-2'), '2B 1', 'straight into the other of the two');
+    assert.equal(at({ 'A1-1': did(8, 8, 8), 'A1-2': did(9), 'A1-3': did(9) }, 'A1-3'), '2A 2');
+    assert.equal(at({ 'A1-2': did(9, 9, 9), 'A1-3': did(9, 9, 9) }, 'A1-3'), '3 1');
+    assert.equal(at({ 'A1-2': did(9, 9, 9), 'A1-3': did(9, 9, 9), 'A1-4': did(9, 9, 9) }, 'A1-4'), '1 1', 'the one passed over');
+    assert.equal(at({ 'A1-1': did(8, 8, 8), 'A1-2': did(9, 9, 9), 'A1-3': did(9, 9, 9), 'A1-4': did(9, 9, 9) }, 'A1-4'), null);
+  } finally {
+    applyEdits({});
+  }
+});
+
+check('a session against the one before it: reps at the same weight, else what the weight is worth', () => {
+  const than = (now, was) => { const [p, q] = history(ctxOf({ 'A3-1': { 1: was, 2: now } }), 'overhead').reverse(); return versus(p, q); };
+  assert.deepEqual(than([60, [8, 7, 7]], [60, [7, 6, 6]]), { d: 1, say: '+3 reps' });
+  assert.deepEqual(than([60, [7, 6, 5]], [60, [7, 6, 6]]), { d: -1, say: '−1 rep' });
+  assert.deepEqual(than([60, [7, 6]], [60, [7, 6, 6]]), { d: 0, say: 'the same' }, 'only the sets done both times');
+  assert.deepEqual(than([62.5, [6, 6, 6]], [60, [7, 6, 6]]), { d: 1, say: '+2.5 kg', max: 'max 74 → 75 kg' });
+  assert.equal(than([62.5, [5, 5, 5]], [60, [7, 6, 6]]).d, 1, 'a rep or so fewer at more weight is a step up');
+  assert.deepEqual(than([50, [8, 8, 8]], [60, [8, 8, 8]]), { d: -1, say: '−10 kg', max: 'max 76 → 63.3 kg' });
+  // In a session: against the last full one, whichever week that was, and a deload is against none.
+  const ctx = ctxOf({ 'A3-1': { 5: [60, [8, 8, 8]], 6: [40, [6, 6]] } });
+  Object.assign(ctx.docs, ctxOf({ 'A3-1': { 1: [60, [8, 8, 9]] } }, 2).docs);
+  assert.deepEqual(against(ctx, 2, 1, 3).map((v) => v.say), ['+1 rep']);
+  assert.deepEqual(against(ctx, 1, 6, 3), []);
+});
+
+check('the sessions ahead have their days, the rest days between them, and never one gone by', () => {
+  const on = (t, now, more = {}) => ahead({ lifts: LIFTS, docs: { 's:c1-w1-d2': { t, x: { 'A2-1': { kg: 100, r: [5] } }, ...more } } }, [2, 5], now, 5).map((a) => `w${a.w}d${a.d} ${a.t.slice(5)}`);
+  assert.deepEqual(on('2026-01-05', '2026-01-05'), ['w1d3 01-07', 'w1d4 01-08', 'w1d5 01-09', 'w2d1 01-11', 'w2d2 01-12']);
+  assert.deepEqual(on('2026-01-05', '2026-01-10').slice(0, 2), ['w1d3 01-10', 'w1d4 01-11'], 'days missed move it on');
+  assert.deepEqual(ahead({ docs: {}, lifts: {} }, [2, 5], '2026-01-05', 1), [{ c: 1, w: 1, d: 1, t: '2026-01-05' }]);
+  // It opens on the one under way until that is marked complete.
+  const open = (f, now) => { const a = openAt({ lifts: {}, docs: { 's:c1-w1-d2': { t: '2026-01-05', f, x: { 'A2-1': { kg: 100, r: [5] } } } } }, now); return a.d; };
+  assert.deepEqual([open(undefined, '2026-01-05'), open(true, '2026-01-05'), open(undefined, '2026-01-06')], [2, 3, 3]);
+});
+
+check("the record of a movement: how it went, when it comes back, and where its six weeks take it", () => {
+  const ctx = ctxOf({ 'A3-1': { 1: [60, [7, 6, 6]], 2: [60, [8, 7, 7]] } });
+  ctx.docs['s:c1-w1-d3'].t = '2026-01-05';
+  ctx.docs['s:c1-w2-d3'].t = '2026-01-12';
+  const days = ahead(ctx, [2, 5], '2026-01-12');
+  const [r, none] = record(ctx, days);
+  assert.deepEqual([r.mv, r.pts.length, r.was.say, r.back.t, r.back.to.kg, r.back.to.r, none], ['overhead', 2, '+3 reps', '2026-01-19', 60, [8, 8, 8], undefined]);
+  // Week 3 fills the range, week 4 goes up to 62.5 × 6, and week 5 asks for one more of each.
+  assert.deepEqual([r.goal.w, r.goal.t.kg, r.goal.t.r], [5, 62.5, [7, 7, 7]]);
+  assert.equal(blockGoal(ctx, EX['A3-1'], 1, 5), null, 'the fifth week is the goal');
+});
+
+check('the goals of a lift: the round numbers ahead, by the pace it goes, and an aim with a day', () => {
+  const press = (kgs, every = 7) => ({ lifts: LIFTS, docs: Object.fromEntries(kgs.map((kg, i) => [`s:c1-w${i + 1}-d3`, { t: new Date(Date.UTC(2026, 0, 5 + every * i)).toISOString().slice(0, 10), x: { 'A3-1': { kg, r: [6, 6, 6] } } }])) });
+  const now = '2026-01-26';
+  Object.assign(MOVES.overhead, { k: 'bb' });
+  Object.assign(MOVES['pull-up'], { k: 'bx' });
+  const of = (ctx, aim, mv = 'overhead') => liftGoal(ctx, mv, now, ahead(ctx, [2, 5], now), aim);
+  assert.equal(of(press([])), null, 'nothing to go by');
+  // 60 kg × 6 is a max of 72: 2% a month until there are three sessions over three weeks.
+  const g = of(press([60]));
+  assert.deepEqual([g.say, g.pace, g.steps.map((x) => x.say)], ['72 kg', { by: 0.02, own: false }, ['75 kg', '80 kg', '85 kg']]);
+  assert.equal(g.steps[0].t, '2026-03-30', 'ln(75/72) / ln(1.02) is two months'); // 2.06 × 30.4 = 63 days
+  // From 50 to 53 in three weeks is 8.7% a month, more than anyone keeps up.
+  assert.deepEqual(pace(press([50, 51, 52, 53]), 'overhead', now), { by: 0.06, own: true });
+  assert.ok(Math.abs(pace(press([60, 60.25, 60.5, 60.75]), 'overhead', now).by - 0.0181) < 0.0003);
+  assert.equal(pace(press([60, 58, 56, 54]), 'overhead', now).by, 0.005, 'one going down has a goal too');
+  assert.equal(pace(press([50, 51, 52], 4), 'overhead', now).own, false, 'three in eight days say nothing');
+  // An aim for a day: 80 kg takes 5.3 months of it.
+  const need = (by) => of(press([60]), { v: 80, by }).need;
+  assert.deepEqual([need('2026-12-31') < 1, Math.round(need('2026-03-28')), need('2026-01-01')], [true, 3, Infinity]);
+  assert.deepEqual(of(press([60]), { v: 80 }).steps.map((x) => x.say), ['80 kg']);
+  assert.equal(inGym(press([60]), 'overhead', 80), '67.5 kg × 6');
+  // Where the body is lifted, clean reps, and an aim is said in them.
+  const pulled = (docs) => ({ lifts: LIFTS, docs: { 's:c1-w1-d2': { t: '2026-01-05', x: { 'A2-2': { kg: 0, r: [5, 4, 4] } } }, ...docs } });
+  assert.equal(of(pulled({}), undefined, 'pull-up'), null, 'not without a bodyweight');
+  const up = of(pulled({ 'b:2026-01-04': { bw: 80 } }), undefined, 'pull-up');
+  assert.deepEqual([up.say, up.steps.map((x) => x.say)], ['5 reps', ['6 reps', '8 reps', '10 reps']]);
+  assert.deepEqual(of(pulled({ 'b:2026-01-04': { bw: 80 } }), { v: 7 }, 'pull-up').steps.map((x) => x.say), ['7 reps']);
+});
+
+check('what the log says to do next', () => {
+  const say = (ctx, now, cardio = 0) => advice(ctx, now, ahead(ctx, [2, 5], now), cardio).map((t) => t.head);
+  const fresh = { 'b:2026-01-19': { bw: 80, wa: 90, ca: 40 } };
+  const log = (weeks, more = fresh) => ctxOf({ 'A3-1': weeks }, 1, more);
+  const dated = (ctx) => { for (const [key, s2] of Object.entries(ctx.docs)) { const m = /w(\d)-d(\d)$/.exec(key); if (m) s2.t = `2026-01-${String(7 * (m[1] - 1) + 5).padStart(2, '0')}`; } return ctx; };
+  const flat = dated(log({ 1: [60, [8, 8, 8]], 2: [60, [7, 7, 7]], 3: [60, [7, 7, 7]] }));
+  assert.deepEqual(say(flat, '2026-01-20'), [], 'the intro week does not count: two sessions are no plateau');
+  const stuck = dated(log({ 2: [60, [7, 7, 7]], 3: [60, [7, 7, 7]], 4: [60, [7, 6, 6]] }, { 'b:2026-01-26': { bw: 80, wa: 90, ca: 40 } }));
+  assert.deepEqual(say(stuck, '2026-01-27'), ['Exercise A3-1: no gain in three sessions'].map((t) => t.replace('Exercise A3-1', 'Test movement')));
+  assert.deepEqual(say(flat, '2026-01-28', 100), ['9 days since your last workout', 'Weigh in tomorrow morning', 'Cardio: 0 of 100 minutes in seven days']);
+  // Two exercises begun far too heavy, and one of the day left out.
+  const day = dated(ctxOf({ 'A1-1': { 2: [80, [3, 3, 3]] }, 'A1-4': { 2: [40, [5, 5]] }, 'A1-3': { 2: [40, [12, 12, 12]] } }, 1, { 'b:2026-01-12': { bw: 80, wa: 90 } }));
+  assert.deepEqual(say(day, '2026-01-13'), ['The first set was too heavy in 2 of 3 exercises', '1 exercise left out in ten days']);
+  // The next session asks for more than the best so far.
+  const next3 = dated(ctxOf({ 'A3-1': { 1: [60, [6, 6, 6]] }, 'A2-1': { 2: [100, [5, 5]] } }, 1, { 'b:2026-01-12': { bw: 80, wa: 90 } }));
+  assert.ok(say(next3, '2026-01-14').includes('1 record within reach'), say(next3, '2026-01-14').join(' | '));
 });
 
 check('a rest day can follow any training day, two of them in a row', () => {
@@ -829,8 +973,9 @@ check('an exercise starts from the last time its movement was trained, on any da
   // 70 kg for 8, 8, 8 at 6–8: in another rep range its estimated max, 88.7, gives 12 reps with 1 in hand.
   const pressed = log({ 's:c1-w5-d1': { 'A1-1': { kg: 70, r: [8, 8, 8] } }, 's:c1-w6-d1': { 'A1-1': { kg: 50, r: [6, 6] } } });
   const press = targetFor(pressed, on(2, 7), 2, 7);
-  assert.deepEqual([press.kg, press.r], [60, [12, 12, 12]]);
-  assert.match(press.why, /^Worked out from cycle 1 for 12 reps/);
+  // 13 is one short of what 88.7 is good for at 60 kg.
+  assert.deepEqual([press.kg, press.r], [60, [13, 13, 13]]);
+  assert.match(press.why, /^Worked out from cycle 1 for 13 reps, 1 rep short of failure/);
   // The same rep range: carried on, though it moved from Version B to Version A.
   const flew = targetFor(log({ 's:c1-w11-d1': { 'B1-1': { kg: 20, r: [12, 12, 12] } } }), on(2, 1), 2, 1);
   assert.deepEqual([flew.kg, flew.r], [22.5, [8, 8, 8]]);
@@ -844,18 +989,98 @@ check('an exercise starts from the last time its movement was trained, on any da
   assert.equal(lastLog(log({ 's:c1-w5-d1': { 'A1-1': { kg: 70, r: [8], n: 'Seat on 4' } } }), on(1, 6), 1, 6), 'week 5, 70 kg × 8 (Seat on 4)', 'and what was noted with it');
 });
 
-check('an exercise never trained starts from the strength in the log, where that is over the number typed', () => {
+check('an exercise never trained starts from the strength in the log, up or down from the number typed', () => {
   const fly = dayList(1, 1, 2)[0]; // half the bench, 8–12 at 1 RIR
   const from = (docs, u) => targetFor({ docs, lifts: { bench: { e: 100 }, u } }, fly, 2, 1);
   assert.equal(from({}).kg, 37.5); // 50 / (1 + 9/30)
+  assert.match(from({}).why, /^Start weight est. from your bench, 1 rep short/);
   // The bench's own movement, 100 kg × 6, is a max of 120.
-  const docs = { 's:c1-w5-d1': { t: '2026-02-01', x: { 'A1-1': { kg: 100, r: [6, 6, 6] } } } };
-  assert.equal(from(docs, '2026-01-01T09:00:00Z').kg, 45);
-  assert.match(from(docs, '2026-01-01T09:00:00Z').why, /^Start weight est. from your logged bench/);
-  assert.equal(from(docs, '2026-03-01T09:00:00Z').kg, 37.5, 'a number saved since then is the newer word');
-  assert.equal(from({ 's:c1-w5-d1': { t: '2026-02-01', x: { 'A1-1': { kg: 60, r: [6] } } } }).kg, 37.5, 'a lighter day takes nothing off');
+  const pressed = (kg, w = 5) => ({ [`s:c1-w${w}-d1`]: { t: `2026-02-0${w}`, x: { 'A1-1': { kg, r: [6, 6, 6] } } } });
+  assert.equal(from(pressed(100), '2026-01-01T09:00:00Z').kg, 45);
+  assert.equal(from(pressed(100), '2026-01-01T09:00:00Z').why, 'Start weight from your press, 1 rep short of failure');
+  assert.equal(from(pressed(100), '2026-03-01T09:00:00Z').kg, 37.5, 'a number saved since then is the newer word');
+  assert.equal(from(pressed(60)).kg, 27.5, 'and it is no use to start from what is not there any more');
+  assert.equal(from({ ...pressed(100, 4), ...pressed(60, 5) }).kg, 45, 'one bad day takes nothing off');
   const own = { docs: { 's:c1-w1-d1': { t: '2026-02-01', x: { 'A1-1': { kg: 100, r: [6, 6, 6] } } } }, lifts: { bench: { e: 100 } } };
   assert.equal(targetFor(own, dayList(1, 1, 1)[0], 1, 1).kg, 80, 'a session does not move its own target');
+});
+
+/** Movements put beside the program's for one check, and Day 2 of cycle 1 made of those named, with what was done in week 1. */
+function beside(moves, sets, fn) {
+  Object.assign(MOVES, moves);
+  movesChanged();
+  const ids = Object.fromEntries(Object.keys(moves).map((mv, i) => [mv, `A2-${900 + i}`]));
+  const list = Object.keys(moves).map((mv) => ({ id: ids[mv], n: '1', s: 3, lo: 8, hi: 12, t: '', mv, k: moves[mv].k, name: moves[mv].name, base: moves[mv].base }));
+  const docs = {
+    [editKey('A', 2, 1, 1)]: { list },
+    's:c1-w1-d2': { t: '2026-02-02', x: Object.fromEntries(Object.entries(sets).map(([mv, [kgs, r]]) => [ids[mv], { kg: kgs[0], r, k: kgs.map((kg) => (kg === kgs[0] ? null : kg)) }])) },
+  };
+  applyEdits(docs);
+  const ctx = { docs, lifts: { bench: { e: 100 } } };
+  const x = (mv, more) => ({ ...dayList(2, 2, 1).find((y) => y.mv === mv), ...more });
+  try {
+    fn(ctx, x, (mv, more) => targetFor(ctx, x(mv, more), 2, 1));
+  } finally {
+    for (const mv of Object.keys(moves)) delete MOVES[mv];
+    movesChanged();
+    applyEdits({});
+  }
+}
+
+check('the strength of a lift never trained is that of its nearest relative', () => {
+  const bar = (name, tool, p, ratio, more) => move([p], [], { name, tool, k: 'bb', base: { lift: 'bench', ratio }, ...more });
+  beside({
+    asked: bar('Asked', 'barbell', 'chest', 0.9),
+    near: bar('Near', 'barbell', 'triceps', 0.85),
+    smith: bar('Smith', 'smith', 'chest', 0.9), // without the bar's own weight in the log it says too little
+    joint: bar('One joint', 'barbell', 'triceps', 0.9, { iso: true }),
+  }, { near: [[85], [6, 6, 6]], smith: [[50], [6, 6, 6]], joint: [[80], [12, 12, 12]] }, (ctx, x) => {
+    const s = strength(ctx, 'asked');
+    assert.deepEqual([Math.round(s.e), s.by.x.mv], [108, 'near']); // 85 kg × 6 is 102: 120 of the bench, and 90% of that
+    assert.equal(strength(ctx, 'smith').by.x.mv, 'smith', 'its own log comes first');
+  });
+});
+
+check('a movement with nothing to go by starts from the most like it that was trained', () => {
+  const push = (name, tool, more) => move(['triceps'], [], { name, tool, k: 'mc', iso: true, ...more });
+  beside({
+    'v-pushdown': push('V-bar pushdown', 'machine'),
+    'one-pushdown': push('One-arm pushdown', 'machine', { each: 'each arm' }),
+    'rope-pushdown': push('Rope pushdown', 'machine'),
+    'over-extension': push('Overhead extension', 'machine'),
+    'bar-pushdown': push('Pushdown', 'cable'),
+  }, { 'one-pushdown': [[10], [10, 10, 10]], 'rope-pushdown': [[40], [10, 10, 10]], 'over-extension': [[20], [10, 10, 10]], 'bar-pushdown': [[60], [10, 10, 10]] }, (ctx, x, start) => {
+    // 40 kg × 10 is a max of 53.3. A tenth off, for 8 reps with 1 in hand: 36.9.
+    const t = start('v-pushdown');
+    assert.deepEqual([t.kg, t.r, t.why], [37.5, [8, 8, 8], 'A first guess from your rope pushdown, 1 rep short of failure']);
+  });
+});
+
+check('a machine is asked for the weights it has, learnt from the log', () => {
+  const on = (name, tool, k = 'mc') => move(['lats'], [], { name, tool, k });
+  beside({ a: on('High row', 'cable'), b: on('Low row', 'cable'), c: on('Straight-arm pull', 'cable'), stack: on('Stack', 'machine'), more: on('More', 'machine'), plates: on('Plates', 'machine'), light: { ...on('Raise', 'dumbbell', 'ds'), iso: true } },
+    { a: [[11, 18, 25], [12, 12, 12]], b: [[32, 45], [9, 6]], c: [[59], [12, 12]], stack: [[50, 54], [12, 9]], more: [[41, 45], [12, 12]], plates: [[40, 45, 50], [9, 9, 9]], light: [[5, 7.5], [12, 12]] }, (ctx, x, start) => {
+      const pins = (mv) => fit(ctx, x(mv)).pins;
+      // 10, 25, 40 pounds and on; and 10, 20, 30, from four labels side by side.
+      assert.deepEqual(pins('a').slice(0, 12), [5, 11, 18, 25, 32, 39, 45, 52, 59, 66, 73, 79], 'one stack for every cable, its gaps filled');
+      assert.deepEqual(pins('stack').slice(3, 13), [18, 23, 27, 32, 36, 41, 45, 50, 54, 59]);
+      assert.deepEqual([pins('plates'), fit(ctx, { ...x('a'), k: 'bb' }).pins], [undefined, undefined], 'plates go up as they always did');
+      assert.deepEqual(pins('light').slice(0, 4), [2.5, 5, 7.5, 10]);
+      const after = (mv, kg, r, more) => next(fit(ctx, x(mv, more)), { kg, r });
+      // 32 kg to 39 is a fifth more: 12 reps are not enough for that, and 16 are.
+      assert.deepEqual([after('a', 32, [12, 12, 12]).kg, after('a', 32, [12, 12, 12]).r], [32, [13, 13, 13]]);
+      assert.match(after('a', 32, [12, 12, 12]).why, /^Every set hit 12, but the next weight, 39 kg, is 22% more: go on to 16 reps first$/);
+      assert.deepEqual([after('a', 32, [16, 16, 16]).kg, after('a', 32, [16, 16, 16]).why], [39, 'Every set hit 12: go up to 39 kg, back to 8']);
+      // Five past the top is as far as it goes. The step is taken then, for what the reps were worth there, and it is not taken back.
+      assert.deepEqual([after('a', 18, [17, 17, 17]).kg, after('a', 18, [17, 17, 17]).r], [25, [4, 4, 4]]);
+      assert.equal(after('a', 25, [5, 5, 4]).kg, 25);
+      // Too heavy: down to a pin there is, for the reps that gives.
+      assert.deepEqual([after('stack', 50, [5, 5, 4]).kg, after('stack', 50, [5, 5, 4]).r], [45, [8, 8, 8]]);
+      assert.deepEqual([fromHere(ctx, fit(ctx, x('stack')), { kg: 50, r: [4, null, null] }), dropTo(fit(ctx, x('stack')), 41)], [45, 32]);
+      // A stored day never keeps them.
+      const made = changeDay(1, 2, 1, (list) => list.map((y) => fit(ctx, y)));
+      assert.ok(made.every(([, doc]) => (doc.list ?? []).every((y) => !('pins' in y))));
+    });
 });
 
 check('added weight and steps in another rep range', () => {

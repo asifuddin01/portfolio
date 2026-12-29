@@ -55,6 +55,8 @@ export interface Lift {
   per?: string;
 }
 export const LIFTS: Lift[] = [];
+/** The movements whose strength has a goal on the Progress view. */
+export const AIMS: string[] = [];
 /** The owner's numbers, kept behind Access: an estimated one-rep max and what it came from. */
 export type Lifts = Partial<Record<LiftKey, { e?: number | null; note?: string }>>;
 
@@ -84,6 +86,8 @@ export interface Exercise {
   each?: string;
   /** Seconds of rest after a set, where the program asks for its own (restOf). */
   rest?: number;
+  /** The weights its machine has, learnt from the log (engine.ts, fit). Never stored. */
+  pins?: readonly number[];
   /** In a day the owner changed: the program's exercise this one stands in for, by id; '' for one they added. */
   of?: string;
   v: 'A' | 'B';
@@ -245,6 +249,7 @@ function plain(x: Exercise): Partial<Exercise> {
   const y: Partial<Exercise> = { ...x };
   delete y.v;
   delete y.day;
+  delete y.pins;
   // One end of a range alone is both ends; a reversed range is turned round.
   if (y.lo == null || y.hi == null) y.lo = y.hi = y.lo ?? y.hi ?? null;
   else if (y.lo > y.hi) [y.lo, y.hi] = [y.hi, y.lo];
@@ -372,6 +377,8 @@ export interface Program {
   /** The Manual view: the owner's own text, as HTML. */
   manual: string;
   lifts: Lift[];
+  /** The movements to set goals for; without it, those the lifts above are counted in. */
+  goals?: string[];
   days: Day[];
   drills?: Record<string, Drill>;
   /** Minutes of cardio on a rest day. */
@@ -386,6 +393,7 @@ export interface Program {
 /** Fills the containers above, and MOVES, from the stored program. */
 export function loadProgram(p: Program): void {
   LIFTS.splice(0, LIFTS.length, ...p.lifts);
+  AIMS.splice(0, AIMS.length, ...(p.goals ?? p.lifts.flatMap((l) => Object.keys(p.moves).find((mv) => p.moves[mv].base?.lift === l.key && p.moves[mv].base?.ratio === 1) ?? [])));
   DAYS.splice(0, DAYS.length, ...p.days);
   for (const k of Object.keys(DRILLS)) delete DRILLS[k];
   Object.assign(DRILLS, p.drills);

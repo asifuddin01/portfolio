@@ -14,7 +14,7 @@
  * library had none that fit, beside the muscles it works (anatomy.ts).
  */
 import {
-  DAYS, DRILLS, KINDS, LIFTS, PHASES, WEEKS, MAX_CYCLE, EX, CYCLES, cycleOf, phaseOf, programDay, dayList, idFor, sessionKey, blockStart, versionOf,
+  DAYS, DRILLS, KINDS, LIFTS, AIMS, PHASES, WEEKS, MAX_CYCLE, EX, CYCLES, cycleOf, phaseOf, programDay, dayList, idFor, sessionKey, blockStart, versionOf,
   loadProgram, applyEdits, exercise, grouped, numbered, insertAfter, pairWith, unpaired, placeOf, alone, changeDay, MAX_ROW, type Exercise, type Kind, type Lifts, type Own, type Program,
 } from '../lib/arete/program.ts';
 import { MOVES, GROUPS, TOOLS, MUSCLE_NAMES, isOwn, altsOf, swapsFor, restOf, restText, tempoOf, groupsOf, musclesOf, type Muscle } from '../lib/arete/moves.ts';
@@ -23,8 +23,9 @@ import { Player, timing, phase, type Timing } from '../lib/arete/figure.ts';
 import {
   targetFor, tgtText, lastLog, cell, fmt, kgText, rng, unitOf, got, history, metricOf, volume, plannedVolume,
   tonnage, daysDone, sessionSets, setsTyped, clock, lasted, recoveryFlag, nextUp, dayInfo, e1rm, logText, logged, kgAt, repsAt, fromHere, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp,
-  weekOrder, weekWords, dayMinutes, MEASURES, bodyweightAt, readings, trend, cardioWeek, liftTrend, loggedMax, verdict, stranded,
-  type Ctx, type Session, type Entry, type Check, type Docs, type Point,
+  weekOrder, weekWords, dayMinutes, MEASURES, bodyweightAt, readings, trend, cardioWeek, liftTrend, verdict, stranded,
+  fit, strength, plannedAt, nextSet, upNow, lastDone, setText, wasText, versus, against, ahead, blockGoal, record, liftGoal, inGym, advice, measure, openAt, comesBack,
+  type Ctx, type Session, type Entry, type Check, type Docs, type Point, type Ahead, type Aims, type LiftGoal, type Row,
 } from '../lib/arete/engine.ts';
 
 const API = '/artifacts/private/api/arete';
@@ -116,10 +117,11 @@ function saveCache(): void {
     /* storage full or blocked: the server copy still works */
   }
 }
+/** The day last looked at, for as long as a workout lasts: later the page opens on the one there is to do. */
 function loadUI(): boolean {
   try {
     const j = JSON.parse(localStorage.getItem(UI_KEY) ?? 'null');
-    if (!j) return false;
+    if (!j || !(Date.now() - j.at < 3 * 3600_000)) return false;
     ui.c = clamp(+j.c || 1, 1, MAX_CYCLE);
     ui.w = clamp(+j.w || 1, 1, WEEKS);
     ui.d = clamp(+j.d || 1, 1, 5);
@@ -130,7 +132,7 @@ function loadUI(): boolean {
 }
 function saveUI(): void {
   try {
-    localStorage.setItem(UI_KEY, JSON.stringify({ c: ui.c, w: ui.w, d: ui.d }));
+    localStorage.setItem(UI_KEY, JSON.stringify({ c: ui.c, w: ui.w, d: ui.d, at: Date.now() }));
   } catch {
     /* ignore */
   }
@@ -197,7 +199,9 @@ async function pull(): Promise<void> {
     }
     readAt = Date.now();
     setMode('live');
+    if (follow) Object.assign(ui, openAt(ctx(), today())); // another device may have trained since
     if (news || applied !== was) render(true);
+    toSet();
     void flush();
   } catch (err) {
     setMode((err as { expired?: boolean }).expired ? 'expired' : 'offline');
@@ -369,7 +373,19 @@ function render(fromServer = false): void {
   }
 }
 
+/** Until the owner chooses a day, the page shows the one there is to do, and in the middle of it the set there is to do. */
+let follow = false;
+function toSet(): void {
+  if (!follow || ui.view !== 'session' || !ready) return;
+  follow = mode === 'loading';
+  const { c, w, d } = ui;
+  const last = lastDone(ctx(), c, w, d);
+  const n = last && upNow(ctx(), c, w, d, last);
+  if (n) $(`#v-session [data-id="${n.x.id}"]`)?.scrollIntoView({ block: 'start', behavior: 'instant' });
+}
+
 function go(c: number, w: number, d: number, view?: string): void {
+  follow = false;
   if (c !== ui.c || w !== ui.w || d !== ui.d) draft = null;
   ui.c = c;
   ui.w = w;
@@ -574,13 +590,14 @@ function renderSession(): void {
     return;
   }
   const notes = h(
-    'div',
-    { class: 'pl-lines' },
+    'details',
+    { class: 'pl-about', open: unfolded.get('about') ?? !matchMedia('(max-width: 40rem)').matches, ontoggle: (e: Event) => unfolded.set('about', (e.target as HTMLDetailsElement).open) },
+    h('summary', {}, 'How to train today'),
+    h('div', { class: 'pl-lines' },
     goal && ph === 'intro' ? h('p', {}, h('b', {}, name), goal) : null,
     h('p', {}, h('b', {}, PHASES[ph].label), PHASES[ph].how),
     h('p', {}, h('b', {}, 'Today'), DAYS[d - 1].note),
-    list.some((x) => targetFor(k, x, c, w).up) ? h('p', {}, h('b', {}, '8+'), 'At least 8, then keep going until no clean rep is left.') : null,
-    weighIn(),
+    list.some((x) => targetFor(k, x, c, w).up) ? h('p', {}, h('b', {}, '8+'), 'At least 8, then keep going until no clean rep is left.') : null),
   );
   const flagBox = flag && list.length
     ? h('div', { class: 'pl-flag', role: 'note' }, h('p', {}, h('strong', {}, 'Recovery check. '), `Your first lift, ${list[0].name.toLowerCase()}, went down two sessions in a row: do one set less of everything after it this week, and eat enough to hold your weight.`))
@@ -608,7 +625,7 @@ function renderSession(): void {
   const end = h('div', { class: 'pl-end' });
   detachFigures(root);
   root.replaceChildren(
-    head, notes, flagBox ?? '', warmBlock(list, sx) ?? '', h('ol', { class: 'pl-cards', style: 'margin-top:1.2rem' }, ...items),
+    head, restBlock() ?? '', notes, flagBox ?? '', warmBlock(list, sx) ?? '', h('ol', { class: 'pl-cards', style: 'margin-top:1.2rem' }, ...items),
     h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-more', onclick: () => openAdd() }, '+ Add an exercise'), coolBlock(sx) ?? '', end,
   );
   renderEnd(end);
@@ -655,7 +672,7 @@ function routine(part: 'warm' | 'cool', name: string, open: boolean, before: Kid
           {},
           h('b', {}, name),
           h('span', { class: 'pl-tech' }, y.dose),
-          h('small', {}, `${aim} ${how}`),
+          h('small', { onclick: (e: Event) => (e.currentTarget as HTMLElement).classList.toggle('open') }, `${aim} ${how}`),
           y.sec ? h('button', { type: 'button', class: 'pl-btn pl-btn-quiet', 'aria-label': `Start the timer: ${name}`, onclick: () => startRest(y.sec!, name, true) }, `Start ${min >= 1 ? `${min} min` : `${y.sec} s`}`) : '',
         ),
       );
@@ -670,16 +687,6 @@ const warmBlock = (list: readonly Exercise[], sx: Session): HTMLElement | null =
 /** After the last one, open until the day is marked complete. */
 const coolBlock = (sx: Session): HTMLElement | null =>
   routine('cool', 'Stretches', !sx.f, 'After your last set, or after the walk. Pull until it is strong, never until it hurts, and breathe out slowly. Out of time? Do them at home tonight, and never skip a set for them.');
-
-/** On the session that is up next: a word when the last weigh-in is days old, as the goals under Progress live on them. */
-function weighIn(): HTMLElement | null {
-  const nx = nextUp(ctx());
-  if (nx.c !== ui.c || nx.w !== ui.w || nx.d !== ui.d) return null;
-  const last = readings(ctx(), 'bw').at(-1)?.[0];
-  const ago = last ? Math.round((Date.parse(today()) - Date.parse(last)) / 864e5) : 99;
-  if (ago < 5) return null;
-  return h('p', {}, h('b', {}, 'Check in'), last ? `Your last weigh-in was ${ago} days ago. ` : 'No weigh-in yet. ', h('a', { class: 'pl-link', href: '#progress' }, 'Add one'));
-}
 
 /** A day's sets per muscle group: "Sets: 4 of one group, 3 of another". */
 function setsByGroup(list: readonly Exercise[]): string {
@@ -702,6 +709,9 @@ function card(x: Exercise, into?: string): HTMLElement {
   const { c, w, d } = ui;
   const k = KINDS[x.k];
   const t = targetFor(ctx(), x, c, w);
+  /** With the weights its machine has, for working one out. */
+  const own = fit(ctx(), x);
+  const goal = blockGoal(ctx(), x, c, w);
   const ph = phaseOf(w);
   const planned = t.n ?? x.s;
   const L = sessOf(c, w, d).x?.[x.id];
@@ -739,6 +749,7 @@ function card(x: Exercise, into?: string): HTMLElement {
       { class: 'pl-lines' },
       h('p', {}, h('b', {}, 'Target'), tgtText(x, t), ' ', h('span', { class: 'pl-why' }, `· ${t.why}`)),
       last ? h('p', {}, h('b', {}, 'Last'), last) : null,
+      goal && (goal.t.kg != null || k.bw || k.sec) ? h('p', {}, h('b', {}, 'Goal'), `week ${goal.w}: ${lowerFirst(tgtText(x, goal.t))}`) : null,
       warm,
       h('p', { class: 'pl-why' }, [tempo, rest].filter(Boolean).join(' · ')),
       x.hint ? h('p', { class: 'pl-why' }, x.hint) : null,
@@ -794,7 +805,7 @@ function card(x: Exercise, into?: string): HTMLElement {
   const drops: Col[] = [];
   /** The sets asked for today: the planned ones, less any taken off. */
   const asked = () => Math.min(planned, sets.length);
-  const want = (i: number) => repsAt(ctx(), x, t, now(), i);
+  const want = (i: number) => repsAt(ctx(), own, t, now(), i);
   const hold = (i: number) => {
     const n = want(i);
     return n != null ? `${n}${t.up && i >= asked() - 1 ? '+' : ''}` : ticked && i < planned ? '✓' : k.bw ? 'max' : '';
@@ -805,17 +816,17 @@ function card(x: Exercise, into?: string): HTMLElement {
       oninput: () => edited(r),
       onchange: () => {
         if (r.value.trim() === '' || into) return; // straight into the next of the superset
-        startRest(restOf(x), `${x.name} · ${name.toLowerCase()} done`);
+        startRest(restOf(x), nextWords(x));
       },
       // Tab goes from set to set, over the weights: the arrows reach those.
       onkeydown: (e: Event) => {
-        if ((e as KeyboardEvent).key !== 'ArrowDown' || !own) return;
+        if ((e as KeyboardEvent).key !== 'ArrowDown' || !weight) return;
         e.preventDefault();
-        own.focus();
-        own.select();
+        weight.focus();
+        weight.select();
       },
     });
-    const own = !weighted
+    const weight = !weighted
       ? null
       : box(`${name.toLowerCase()}, ${sign < 0 ? 'help' : 'weight'}`, kgSay(kg, ' kg'), {
           class: 'pl-own', inputmode: 'decimal', tabindex: -1, title: `The ${sign < 0 ? 'help in' : 'weight of'} ${name.toLowerCase()} alone`,
@@ -836,7 +847,7 @@ function card(x: Exercise, into?: string): HTMLElement {
             r.select();
           },
         });
-    return { el: h('div', { class: 'pl-set' }, h('label', { class: 'pl-field' }, h('span', {}, name + unitOf(x)), r), own), r, kg: own };
+    return { el: h('div', { class: 'pl-set' }, h('label', { class: 'pl-field' }, h('span', {}, name + unitOf(x)), r), weight), r, kg: weight };
   };
   /** Boxes taken off, kept as they were typed: the button that adds one brings it back. */
   const off: Col[] = [];
@@ -844,8 +855,8 @@ function card(x: Exercise, into?: string): HTMLElement {
   const addSet = () => {
     const i = sets.length;
     // Done at the weight box's where another was asked of it: said, or it would read as done at that.
-    const own = L?.k?.[i] ?? (t.k?.[i] != null && L?.r?.[i] != null ? L.kg : null);
-    const s2 = off.pop() ?? column(`Set ${i + 1}`, L?.r?.[i], own, !!kgIn);
+    const kg = L?.k?.[i] ?? (t.k?.[i] != null && L?.r?.[i] != null ? L.kg : null);
+    const s2 = off.pop() ?? column(`Set ${i + 1}`, L?.r?.[i], kg, !!kgIn);
     sets.push(s2);
     log.insertBefore(s2.el, drops[0]?.el ?? null);
   };
@@ -898,18 +909,37 @@ function card(x: Exercise, into?: string): HTMLElement {
   // Another exercise goes after this one, and never between the two of a superset.
   const row = grouped(dayList(w, d, c)).find((g) => g.some((y) => y.id === x.id)) ?? [x];
   const below = (superset: boolean) => () => openAdd(row.at(-1)!.id, superset);
-  acts.append(
-    more, less, plus, minus, fillBtn, noteBtn,
+  acts.append(fillBtn, noteBtn, h('details', { class: 'pl-extra' }, h('summary', {}, 'More'), h(
+    'div',
+    { class: 'pl-acts' },
+    more, less, plus, minus,
     ph === 'deload' || row.length >= MAX_ROW
       ? ''
       : h('button', { type: 'button', class: 'pl-link', 'aria-label': `Add an exercise to do straight after ${x.name}, as a superset`, onclick: below(true) }, row.length > 1 ? 'Add to superset' : 'Add superset'),
     h('button', { type: 'button', class: 'pl-link', 'aria-label': `Add an exercise below ${x.name}`, onclick: below(false) }, 'Add exercise below'),
     h('button', { type: 'button', class: 'pl-link pl-del', 'aria-label': `Delete ${x.name}`, onclick: (e: Event) => remove(x, e.currentTarget as HTMLElement) }, 'Delete'),
-  );
+  )));
   const note = h('div', { class: 'pl-cnote', hidden: !L?.n }, h('textarea', { 'aria-label': `${x.name}: note`, rows: 2, placeholder: 'Seat on 4, grip a little wider…' }, L?.n ?? ''));
   const pr = h('p', { class: 'pl-pr', hidden: true });
-  const ahead = h('p', { class: 'pl-next', hidden: true });
+  const vs = h('p', { class: 'pl-next', hidden: true });
+  const coming = h('p', { class: 'pl-next', hidden: true });
   const up = h('p', { class: 'pl-next pl-up', role: 'status' });
+  /** All there is of a finished exercise once the owner has gone on to another: what was done, and what that earns. */
+  const result = h('button', { type: 'button', class: 'pl-result', 'aria-label': `${x.name}: open again`, onclick: () => fold(false) });
+  const fold = (on: boolean) => {
+    // A drop not logged keeps it open until the day is complete.
+    if (on && (el.dataset.done !== 'true' || (!sessOf(c, w, d).f && drops.some((q) => !q.el.hidden && q.r.value.trim() === '')))) return;
+    el.toggleAttribute('data-fold', on);
+    if (!on) return;
+    const e = read();
+    result.replaceChildren(
+      h('span', { class: 'pl-card-top' }, h('span', { class: 'pl-num' }, x.n), h('b', {}, x.name)),
+      h('span', {}, e ? logText(x, e) : '', vs.hidden ? '' : h('i', { 'data-d': vs.dataset.d }, vs.dataset.say)),
+      coming.hidden ? '' : h('small', {}, `${coming.firstChild?.textContent}: ${coming.childNodes[1]?.textContent}`),
+      e?.n ? h('small', {}, `“${e.n}”`) : '',
+    );
+  };
+  folds.set(el, fold);
 
   /** What is in grey: the reps asked of each set, its weight, and each drop's, worked out from the weight before it. */
   const hints = () => {
@@ -925,12 +955,12 @@ function card(x: Exercise, into?: string): HTMLElement {
       if (!q.kg) return;
       // A pull-up with no weight on has none to drop: only a box the owner added stays.
       q.el.hidden = i < due && x.k === 'bx' && !from && q.r.value.trim() === '';
-      const to = from != null ? dropTo(x, from) : null;
+      const to = from != null ? dropTo(own, from) : null;
       grey(q.kg, to);
       from = kgOf(q.kg) ?? to;
     });
     const top = kgAt(now(), 0); // the warm-up leads to the first set
-    const ramp = top ? warmUp(x, top) : '';
+    const ramp = top ? warmUp(own, top) : '';
     warm.hidden = !ramp;
     warm.replaceChildren(h('b', {}, 'Warm-up'), ramp);
   };
@@ -967,15 +997,15 @@ function card(x: Exercise, into?: string): HTMLElement {
 
   const read = (): Entry | null => {
     const r = sets.map((q) => typedNum(q.r.value, true));
-    const own = sets.map((q) => kgOf(q.kg));
+    const kgs = sets.map((q) => kgOf(q.kg));
     const dr = drops.map((q) => ({ kg: kgOf(q.kg), r: typedNum(q.r.value, true) }));
     // What the technique asks for is there anyway. A drop the owner added stays, done or not, as an added set does.
     while (dr.length && dr.length <= due && dr.at(-1)!.kg == null && dr.at(-1)!.r == null) dr.pop();
     const kg = kgOf(kgIn);
     const n = $<HTMLTextAreaElement>('textarea', note)?.value.trim() ?? '';
-    const blank = [kg, ...r, ...own].every((v) => v == null) && !dr.length && !n && !ticked && r.length === planned;
+    const blank = [kg, ...r, ...kgs].every((v) => v == null) && !dr.length && !n && !ticked && r.length === planned;
     if (blank) return null;
-    return { kg, r, ...(own.some((v) => v != null) ? { k: own } : {}), ...(dr.length ? { dr } : {}), ...(n ? { n } : {}), ...(ticked ? { d: true } : {}) };
+    return { kg, r, ...(kgs.some((v) => v != null) ? { k: kgs } : {}), ...(dr.length ? { dr } : {}), ...(n ? { n } : {}), ...(ticked ? { d: true } : {}) };
   };
   const mark = () => {
     hints();
@@ -983,16 +1013,25 @@ function card(x: Exercise, into?: string): HTMLElement {
       const v = typedNum(q.r.value, true);
       const goal = i < planned ? want(i) : null;
       q.r.classList.toggle('met', v != null && goal != null && v >= goal);
-      q.r.classList.toggle('miss', v != null && goal != null && x.lo != null && !k.sec && v < Math.min(x.lo, goal) && ph !== 'deload');
+      const plan = i < planned ? plannedAt(ctx(), own, t, now(), i) : null;
+      q.r.classList.toggle('miss', v != null && plan != null && x.lo != null && !k.sec && v < Math.min(x.lo, plan) && ph !== 'deload');
     });
     // Out of the range with sets still to do: the rest go heavier, or lighter.
     const { r } = now();
     const last = r.findLastIndex((v) => v != null);
-    const kg = ph === 'deload' || last === r.length - 1 ? null : fromHere(ctx(), x, now());
+    const kg = ph === 'deload' || last === r.length - 1 ? null : fromHere(ctx(), own, now());
     const over = kg != null && r[last]! > x.hi!;
+    const k2 = ctx();
+    const all = history(k2, x.mv);
+    const here = all.find((p) => p.c === c && p.w === w && p.day === d && p.x.id === x.id);
+    const before = all.filter((p) => p.c * 1000 + p.w * 10 + p.day < c * 1000 + w * 10 + d && p.m > 0);
+    // Against the last time but for a deload, which was light on purpose.
+    const prev = before.findLast((p) => phaseOf(p.w) !== 'deload');
+    const than = here && prev && ph !== 'deload' ? versus(here, prev) : null;
+    const nx = kg == null && last >= 0 ? nextSet(k2, x, c, w) : null;
     up.replaceChildren(
       ...(kg == null
-        ? []
+        ? nx ? [h('b', {}, 'Next'), [setText(nx), wasText(nx), than && `${than.say} so far`].filter(Boolean).join(' · ')] : []
         : [
             h('b', {}, over ? 'Too light' : 'Too heavy'),
             `${r[last]} ${r[last] === 1 ? 'rep' : 'reps'} is ${over ? `past ${x.hi}` : `under ${x.lo}`}. `,
@@ -1007,22 +1046,23 @@ function card(x: Exercise, into?: string): HTMLElement {
       fillBtn.title = 'Mark the sets done: type the reps too, if you counted them';
     }
     // A new best, against every session of the movement before this one.
-    const k2 = ctx();
-    const all = history(k2, x.mv);
-    const here = all.find((p) => p.c === c && p.w === w && p.day === d && p.x.id === x.id);
-    const before = all.filter((p) => p.c * 1000 + p.w * 10 + p.day < c * 1000 + w * 10 + d && p.m > 0);
     const best = before.length ? Math.max(...before.map((p) => p.m)) : 0;
     const { label, unit } = metricOf(x.mv, k2);
     pr.hidden = !(here && best > 0 && here.m > best);
     if (!pr.hidden && here) pr.textContent = `New best: ${label.toLowerCase()} ${fmt(here.m)}${unit === 'reps' ? '' : ` ${unit}`}, up from ${fmt(best)}.`;
     const done = ticked || sets.filter((q) => q.r.value.trim() !== '').length >= asked();
     el.dataset.done = String(done);
-    // Every set in: what they earn next week, where that week is in the same six.
-    const nx = done && w + 1 < blockStart(w) + 6 ? dayList(w + 1, d, c).find((y) => y.id === x.id) : undefined;
-    ahead.hidden = !nx;
-    if (nx) {
-      const t2 = targetFor(k2, nx, c, w + 1);
-      ahead.replaceChildren(h('b', {}, 'Next week'), tgtText(nx, t2), ' ', h('span', { class: 'pl-why' }, `· ${t2.why}`));
+    // Every set in: how it went against the last time, and what it earns next week, where that week is in the same six.
+    vs.hidden = !(done && than);
+    if (than) {
+      Object.assign(vs.dataset, { d: than.d, say: than.say });
+      vs.replaceChildren(h('b', {}, 'Against last time'), [than.say, than.max].filter(Boolean).join(', '));
+    }
+    const y = done && w + 1 < blockStart(w) + 6 ? dayList(w + 1, d, c).find((o) => o.id === x.id) : undefined;
+    coming.hidden = !y;
+    if (y) {
+      const t2 = targetFor(k2, y, c, w + 1);
+      coming.replaceChildren(h('b', {}, 'Next week'), tgtText(y, t2), ' ', h('span', { class: 'pl-why' }, `· ${t2.why}`));
     }
   };
   /** The sets still to do take another weight, and those done keep the one they were done at. */
@@ -1084,9 +1124,28 @@ function card(x: Exercise, into?: string): HTMLElement {
     commit();
   });
 
-  el.append(fig, top, log, up, acts, note, pr, ahead, altFold(x) ?? '');
+  el.append(result, fig, top, log, up, vs, pr, coming, acts, note, altFold(x) ?? '');
   mark();
+  fold(true);
   return el;
+}
+
+/** Folds a card to its result, where every set of it is in, or opens it again. */
+const folds = new WeakMap<Element, (on: boolean) => void>();
+/** Going on to another exercise folds those that are finished, and the one gone on to stays where it is on the screen. */
+function foldDone(e: Event): void {
+  const at = (e.target as Element).closest?.('.pl-card');
+  if (!at || !(e.target as Element).matches('input, textarea')) return;
+  const y = at.getBoundingClientRect().top;
+  for (const el of $$('.pl-card[data-done="true"]:not([data-fold])', $('#v-session')!)) if (el !== at) folds.get(el)?.(true);
+  scrollBy({ top: at.getBoundingClientRect().top - y, behavior: 'instant' });
+}
+
+const lowerFirst = (t: string): string => t.charAt(0).toLowerCase() + t.slice(1);
+/** What comes after a set just done, for the rest timer: the next one, of this exercise or another. */
+function nextWords(x: Exercise): string {
+  const n = upNow(ctx(), ui.c, ui.w, ui.d, x.id);
+  return n ? [`${n.x.id === x.id ? '' : `${n.x.n} ${n.x.name}, `}${n.x.id === x.id ? setText(n) : lowerFirst(setText(n))}`, wasText(n)].filter(Boolean).join(' · ') : 'Every set is done';
 }
 
 /* ---- alternatives ---- */
@@ -1173,7 +1232,7 @@ function altFold(x: Exercise): HTMLElement | null {
         fold.append(ownButton(() => openOwn({ p: MOVES[x.mv].p[0], what: 'Swap', use: (mv, once) => swapped(x, mv, once) })));
       },
     },
-    h('summary', {}, 'Alternatives', h('small', {}, [...keys.slice(0, 3).map((mv) => MOVES[mv].name), keys.length > 3 && `${keys.length - 3} more`].filter(Boolean).join(' · '))),
+    h('summary', {}, `Alternatives: ${keys.length}`, h('small', {}, [...keys.slice(0, 3).map((mv) => MOVES[mv].name), keys.length > 3 && `${keys.length - 3} more`].filter(Boolean).join(' · '))),
   );
   return fold;
 }
@@ -1214,22 +1273,18 @@ function renderEnd(end: HTMLElement): void {
     );
   }
   const endNote = DAYS[d - 1].end;
-  // Cardio belongs to the day, not the session: a walk on a rest day is logged in the same place, under Progress.
-  const cardio = `b:${sx.t ?? today()}`;
+  const went = against(k, c, w, d);
   const rests = restAfter().filter((r) => r === d).length;
   const restFirst = rests ? `${rests === 1 ? 'rest day' : `${rests} rest days`}, then ` : '';
   end.replaceChildren(
     endNote ? h('p', { class: 'pl-lines' }, h('span', {}, h('b', {}, 'To finish'), endNote)) : '',
-    h(
-      'label',
-      { class: 'pl-field' },
-      h('span', {}, 'Cardio, minutes'),
-      h('input', {
-        type: 'text', inputmode: 'numeric', autocomplete: 'off', value: fmt((docs[cardio] as Check | undefined)?.ca), placeholder: DAYS[d - 1].cardio ?? '',
-        onchange: (e: Event) => save(cardio, { ...(docs[cardio] as Check | undefined), ca: typedNum((e.target as HTMLInputElement).value, true) }),
-      }),
-    ),
+    dayChecks(sx.t ?? today(), DAYS[d - 1].cardio ?? 0),
     summary(),
+    went.length
+      ? h('details', { class: 'pl-fold pl-went', open: unfolded.get('went'), ontoggle: (e: Event) => unfolded.set('went', (e.target as HTMLDetailsElement).open) },
+          h('summary', {}, 'Against last time', h('small', {}, tally(went))),
+          h('ul', { class: 'pl-prs' }, ...went.map((v) => h('li', {}, h('span', {}, v.x.name), h('i', { 'data-d': v.d }, [v.say, v.max].filter(Boolean).join(', '))))))
+      : '',
     h(
       'label',
       { class: 'pl-field' },
@@ -1249,6 +1304,63 @@ function renderEnd(end: HTMLElement): void {
       h('button', { type: 'button', class: 'pl-btn pl-btn-quiet', onclick: () => copy(sessionText(c, w, d), 'Session copied') }, 'Copy as text'),
     ),
   );
+}
+
+/** How many went up, stayed and went down, in words. */
+const tally = (all: readonly { d: number }[]): string =>
+  ([[1, 'up'], [0, 'the same'], [-1, 'down']] as const).map(([d, word]) => [all.filter((v) => v.d === d).length, word] as const).filter(([n]) => n).map(([n, word]) => `${n} ${word}`).join(' · ');
+
+/** Days since a measure was last checked in; many where it never was. */
+const since = (key: 'bw' | 'wa'): number => {
+  const last = readings(ctx(), key).at(-1)?.[0];
+  return last ? Math.round((Date.parse(today()) - Date.parse(last)) / 864e5) : 99;
+};
+
+/** What a day has besides its sets: the walk, in one tap for the minutes asked for, and the weigh-in and the waist where they are due. */
+function dayChecks(day: string, min: number): HTMLElement {
+  const key = `b:${day}`;
+  const has = (): Check => (docs[key] as Check | undefined) ?? {};
+  const put = (part: Check): void => {
+    save(key, { ...has(), ...part });
+    fill();
+  };
+  const field = (name: string, k: 'ca' | 'bw' | 'wa', unit: string) => {
+    const inp: HTMLInputElement = h('input', {
+      type: 'text', inputmode: k === 'ca' ? 'numeric' : 'decimal', autocomplete: 'off', placeholder: k === 'ca' ? min || '' : unit,
+      onchange: () => put({ [k]: typedNum(inp.value, k === 'ca') || null }),
+    });
+    return { k, inp, el: h('label', { class: 'pl-field' }, h('span', {}, name), inp) };
+  };
+  const all = [
+    field('Cardio, minutes', 'ca', 'min'),
+    ...(has().bw || since('bw') > 2 ? [field('Weight, kg', 'bw', 'kg')] : []),
+    ...(has().wa || since('wa') > 6 ? [field('Waist, cm', 'wa', 'cm')] : []),
+  ];
+  const walk = h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-fill', onclick: () => put({ ca: has().ca ? null : min }) });
+  const fill = (): void => {
+    for (const { k, inp } of all) if (inp !== document.activeElement) inp.value = fmt(has()[k]);
+    walk.setAttribute('aria-pressed', String(!!has().ca));
+    walk.textContent = has().ca ? `✓ ${has().ca} min done` : `✓ ${min} min done`;
+  };
+  fill();
+  return h('div', { class: 'pl-checks' }, all[0].el, min ? walk : '', ...all.slice(1).map((f) => f.el));
+}
+
+/** Before a workout that is not today's: when it is, and on a day of rest the walk and the weigh-in. */
+function restBlock(): HTMLElement | null {
+  const next = ahead(ctx(), restAfter(), today(), 1)[0];
+  if (next.c !== ui.c || next.w !== ui.w || next.d !== ui.d || next.t <= today()) return null;
+  const trained = sessions().some(([, sx]) => sx.t === today() && (sx.f || Object.values(sx.x ?? {}).some(logged)));
+  const min = trained ? 0 : applied?.restCardio ?? 0;
+  return h('section', { class: 'pl-panel pl-restcard' },
+    h('h3', {}, trained ? 'Done for today' : 'Rest day'),
+    h('p', { class: 'pl-note' }, `Your next workout is ${dayWords(next.t)}: this one.${min ? ` Today, walk ${min} minutes.` : ''}`),
+    trained ? '' : dayChecks(today(), min));
+}
+/** A day ahead in words: "today", "tomorrow", "Thu 31 Dec". */
+function dayWords(iso: string): string {
+  const n = Math.round((Date.parse(iso) - Date.parse(today())) / 864e5);
+  return n === 0 ? 'today' : n === 1 ? 'tomorrow' : new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { ...(n < 7 && n > 0 ? { weekday: 'short' } : {}), day: 'numeric', month: 'short', ...(n > 300 ? { year: 'numeric' } : {}) });
 }
 
 /** Marks a session complete, or open again: its square in the twelve weeks follows. */
@@ -1790,7 +1902,7 @@ function toast(msg: string): void {
 /* ---------------------------------------------------- rest timer ---- */
 
 /** Counts down a rest, or a drill of the warm-up and the stretches, which ends when it is done and has no next set to be late for. */
-const rest = { end: 0, total: 0, label: '', drill: false, fired: false, sound: false };
+const rest = { end: 0, total: 0, label: '', drill: false, fired: false, loud: !('vibrate' in navigator) };
 let restTick = 0;
 let lock: { release(): Promise<void> } | null = null;
 const baseTitle = document.title;
@@ -1838,6 +1950,8 @@ function tickRest(): void {
   const time = $<HTMLElement>('#pl-timer-time');
   const lbl = $<HTMLElement>('#pl-timer-label');
   const fill = $<HTMLElement>('#pl-timer-fill');
+  const then = $<HTMLElement>('#pl-timer-next');
+  if (then) then.textContent = rest.drill ? '' : rest.label;
   if (left > 0) {
     if (time) time.textContent = mmss(left);
     if (lbl) lbl.textContent = rest.drill ? rest.label : 'Rest';
@@ -1848,7 +1962,7 @@ function tickRest(): void {
       rest.fired = true;
       persistRest();
       navigator.vibrate?.([220, 120, 220]);
-      if (rest.sound) beep();
+      if (rest.loud) void beep();
     }
     box?.setAttribute('data-over', '');
     if (time) time.textContent = rest.drill ? 'done' : mmss(left);
@@ -1859,18 +1973,37 @@ function tickRest(): void {
   }
   restTick = window.setTimeout(tickRest, 250);
 }
-function beep(): void {
+/** One for the page, opened by a tap: an iPhone plays nothing no tap has opened, and nothing at all while it is locked or its switch is on silent. */
+let audio: AudioContext | undefined;
+function openSound(): void {
+  if (audio || !rest.loud) return;
   try {
-    const ac = new AudioContext();
-    const o = ac.createOscillator();
-    const g = ac.createGain();
+    // Over the owner's music, which goes on.
+    const nav = navigator as Navigator & { audioSession?: { type: string } };
+    if (nav.audioSession) nav.audioSession.type = 'transient';
+    audio = new AudioContext();
+    void audio.resume().then(() => audio?.suspend());
+  } catch {
+    /* no audio */
+  }
+}
+async function beep(): Promise<void> {
+  try {
+    if (!audio) return;
+    await audio.resume();
+    const [o, g, t] = [audio.createOscillator(), audio.createGain(), audio.currentTime];
     o.frequency.value = 880;
-    g.gain.setValueAtTime(0.0001, ac.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.3, ac.currentTime + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.5);
-    o.connect(g).connect(ac.destination);
+    g.gain.setValueAtTime(0, t);
+    // Two, as a phone rings: one is lost in a gym.
+    for (const at of [0, 0.35]) {
+      g.gain.linearRampToValueAtTime(0.5, t + at + 0.02);
+      g.gain.setValueAtTime(0.5, t + at + 0.16);
+      g.gain.linearRampToValueAtTime(0, t + at + 0.25);
+    }
+    o.connect(g).connect(audio.destination);
+    o.onended = () => void audio?.suspend();
     o.start();
-    o.stop(ac.currentTime + 0.55);
+    o.stop(t + 0.7);
   } catch {
     /* no audio */
   }
@@ -1882,17 +2015,19 @@ function initTimer(): void {
     /* ignore */
   }
   const snd = $<HTMLElement>('[data-timer="sound"]');
-  snd?.setAttribute('aria-pressed', String(rest.sound));
+  snd?.setAttribute('aria-pressed', String(rest.loud));
+  addEventListener('click', openSound, true);
   $('#pl-timer')?.addEventListener('click', (e) => {
     const b = (e.target as Element).closest<HTMLElement>('[data-timer]');
     if (!b) return;
     const a = b.dataset.timer!;
     if (a === 'stop') return stopRest();
     if (a === 'sound') {
-      rest.sound = !rest.sound;
-      b.setAttribute('aria-pressed', String(rest.sound));
+      rest.loud = !rest.loud;
+      b.setAttribute('aria-pressed', String(rest.loud));
       persistRest();
-      return;
+      openSound();
+      return rest.loud ? void beep() : undefined; // how it sounds
     }
     rest.end = Math.max(Date.now(), rest.end) + Number(a) * 1000;
     rest.total = Math.max(rest.total, Math.round((rest.end - Date.now()) / 1000));
@@ -2060,6 +2195,8 @@ interface Pt {
   x: string;
   y: number;
   tip: string;
+  /** Still to come: what the plan asks for there. */
+  plan?: boolean;
 }
 
 function ticks(lo: number, hi: number, n: number): number[] {
@@ -2104,6 +2241,8 @@ function drawChart(pts: Pt[], o: { unit: string; label: string; bars?: boolean; 
   const H = o.small ? 120 : Math.round(Math.min(260, Math.max(180, W * 0.34)));
   const m = { l: o.small ? 30 : 42, r: 12, t: 14, b: o.small ? 18 : 26 };
   const ys = pts.map((p) => p.y);
+  const done = pts.filter((p) => !p.plan);
+  const top = Math.max(...done.map((p) => p.y));
   let lo = o.bars ? 0 : Math.min(...ys);
   let hi = Math.max(...ys);
   if (hi === lo) {
@@ -2116,7 +2255,7 @@ function drawChart(pts: Pt[], o: { unit: string; label: string; bars?: boolean; 
   const iw = W - m.l - m.r;
   const X = (i: number) => (o.bars ? m.l + ((i + 0.5) * iw) / pts.length : m.l + (pts.length === 1 ? iw / 2 : (i * iw) / (pts.length - 1)));
   const Y = (v: number) => m.t + (1 - (v - lo) / (hi - lo)) * (H - m.t - m.b);
-  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${o.label}: ${pts.length} points, from ${fmt(pts[0].y)} to ${fmt(pts.at(-1)!.y)} ${o.unit}` });
+  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${o.label}: ${[[done, 'logged'] as const, [pts.filter((p) => p.plan), 'planned'] as const].filter(([ps]) => ps.length).map(([ps, what]) => `${ps.length} ${what}, from ${fmt(ps[0].y)} to ${fmt(ps.at(-1)!.y)} ${o.unit}`).join('; ')}` });
   for (const v of tk) {
     svg.append(s('line', { class: 'grid', x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }), s('text', { class: 'axis', x: m.l - 6, y: Y(v) + 3, 'text-anchor': 'end' }, fmt(v)));
   }
@@ -2144,14 +2283,15 @@ function drawChart(pts: Pt[], o: { unit: string; label: string; bars?: boolean; 
       svg.append(s('path', { class: 'bar', d: `M${x0} ${base}V${y + r}Q${x0} ${y} ${x0 + r} ${y}H${x0 + bw - r}Q${x0 + bw} ${y} ${x0 + bw} ${y + r}V${base}Z` }));
     });
   } else {
-    if (o.best && pts.length > 1) {
-      const top = Math.max(...ys);
+    if (o.best && done.length > 1) {
       svg.append(s('line', { class: 'ref', x1: m.l, x2: W - m.r, y1: Y(top), y2: Y(top) }));
       if (!o.small) svg.append(s('text', { class: 'reflbl', x: m.l + 4, y: Y(top) - 6 }, `Best ${fmt(top)} ${o.unit}`));
     }
-    svg.append(s('path', { class: 'line', d: pts.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(p.y).toFixed(1)}`).join('') }));
-    const top = Math.max(...ys);
-    pts.forEach((p, i) => svg.append(s('circle', { class: `dot${p.y === top && o.best ? ' best' : ''}`, cx: X(i), cy: Y(p.y), r: o.small ? 3.5 : 4.5 })));
+    // What was lifted in a line, and from there on what is planned in a dashed one.
+    const line = (cls: string, from: number, to: number) => s('path', { class: cls, d: pts.slice(from, to).map((p, i) => `${i ? 'L' : 'M'}${X(from + i).toFixed(1)} ${Y(p.y).toFixed(1)}`).join('') });
+    if (done.length) svg.append(line('line', 0, done.length));
+    if (done.length < pts.length) svg.append(line('line plan', Math.max(0, done.length - 1), pts.length));
+    pts.forEach((p, i) => svg.append(s('circle', { class: `dot${p.plan ? ' plan' : p.y === top && o.best ? ' best' : ''}`, cx: X(i), cy: Y(p.y), r: o.small ? 3.5 : 4.5 })));
   }
   const cross = s('line', { class: 'cross', y1: m.t, y2: H - m.b, visibility: 'hidden' });
   svg.append(cross, s('rect', { class: 'hit', x: m.l - 8, y: 0, width: iw + 16, height: H }));
@@ -2186,52 +2326,198 @@ function liftPts(mv: string): Pt[] {
     }));
 }
 
+/** What the plan asks of a movement from its next session to the last full week of those six. */
+function planPts(mv: string, days: readonly Ahead[]): Pt[] {
+  const k = ctx();
+  const back = comesBack(days).get(mv);
+  if (!back) return [];
+  const { c, w, d } = back;
+  return days.filter((a) => a.c === c && a.d === d && a.w >= w && a.w < blockStart(w) + 5).flatMap((a) => {
+    const x = dayList(a.w, d, c).find((y) => y.mv === mv);
+    const t = x && targetFor(k, x, c, a.w);
+    const y = x && t ? measure(k, x, t) : 0;
+    return y ? [{ x: nice(a.t), y, tip: `${where(c, a.w, d)} · about ${nice(a.t)} · planned: ${tgtText(x!, t!)}`, plan: true }] : [];
+  });
+}
+
+/** Minutes of cardio the program asks for in a week, the owner's rest days among them. */
+const cardioPlan = (): number => DAYS.reduce((n, d) => n + (d.cardio ?? 0), 0) + restAfter().length * (applied?.restCardio ?? 0);
+
+/** The next workout, and what the log says to do. */
+function nextPanel(k: Ctx, days: readonly Ahead[]): HTMLElement {
+  const { c, w, d, t } = days[0];
+  const when = dayWords(t);
+  return h('section', { class: 'pl-panel' },
+    h('div', { class: 'pl-row' },
+      h('div', {}, h('h2', {}, 'What to do next'),
+        h('p', { class: 'pl-note' }, `${when.charAt(0).toUpperCase()}${when.slice(1)}: week ${w}, Day ${d}, ${DAYS[d - 1].name.toLowerCase()}, about ${dayMinutes(dayList(w, d, c), w)} min of lifting.`)),
+      h('button', { type: 'button', class: 'pl-btn', onclick: () => go(c, w, d, 'session') }, 'Open it')),
+    h('ul', { class: 'pl-tips' }, ...advice(k, today(), days, cardioPlan()).slice(0, 5).map((a) =>
+      h('li', {}, h('b', {}, a.head), h('span', {}, a.say, a.mv ? ' ' : '', a.mv ? h('button', { type: 'button', class: 'pl-link', onclick: () => pickLift(a.mv!) }, 'Its record') : '')))));
+}
+
+/** Shows a movement in One lift over time, and brings that into sight. */
+function pickLift(mv: string): void {
+  ui.mv = mv;
+  renderProgress();
+  $('#pl-lift-over')?.scrollIntoView({ block: 'nearest', behavior: reduced.matches ? 'auto' : 'smooth' });
+}
+
+const aims = (): Aims => (docs.goals ?? {}) as Aims;
+/** A goal: where it stands, the steps ahead with their days, what it takes, and a form for the owner's own. */
+function goalRow(key: string, name: string, road: readonly (readonly [main: string, small: string])[], says: string, own: { label: string; step: string }): HTMLElement {
+  const aim = aims()[key];
+  const num = h('input', { type: 'number', inputmode: 'decimal', step: own.step, min: 1, max: 999, required: true, value: aim?.v ?? '' });
+  const by = h('input', { type: 'date', min: today(), value: aim?.by ?? '' });
+  const put = (a?: { v: number; by?: string }): void => {
+    const { u: _, ...rest } = aims() as Aims & { u?: unknown };
+    if (a) rest[key] = a;
+    else delete rest[key];
+    save('goals', rest);
+    renderProgress();
+    toast(a ? 'Goal saved' : 'Back to the suggested ones');
+  };
+  const form = h('form', { class: 'pl-check', hidden: true, onsubmit: (e: Event) => { e.preventDefault(); put({ v: Number(num.value), ...(by.value ? { by: by.value } : {}) }); } },
+    h('label', { class: 'pl-field' }, h('span', {}, own.label), num),
+    h('label', { class: 'pl-field' }, h('span', {}, 'By, if you like'), by),
+    h('button', { type: 'submit', class: 'pl-btn' }, 'Save'),
+    aim ? h('button', { type: 'button', class: 'pl-link', onclick: () => put() }, 'Take it off') : '');
+  const set = h('button', { type: 'button', class: 'pl-link', 'aria-label': `${name}: ${aim ? 'change' : 'set'} your goal`, onclick: () => { form.hidden = !form.hidden; if (!form.hidden) num.focus(); } }, aim ? 'Change your goal' : 'Set your own');
+  return h('li', { class: 'pl-goal' },
+    h('div', { class: 'pl-row' }, h('h3', {}, name), set),
+    h('ol', { class: 'pl-road' }, ...road.map(([main, small], i) => h('li', { class: i ? '' : 'now' }, h('b', {}, main), h('small', {}, small)))),
+    h('p', { class: 'pl-why' }, says), form);
+}
+
+/** Where the big lifts stand and where they are going. */
+function goalPanel(k: Ctx, days: readonly Ahead[]): HTMLElement | null {
+  const bw = bodyweightAt(k, today());
+  const mvs = [...new Set([...AIMS, ...Object.keys(aims())])].filter((mv) => MOVES[mv]);
+  const all = mvs.flatMap((mv) => liftGoal(k, mv, today(), days, aims()[mv]) ?? []);
+  if (!all.length) return null;
+  const rows = all.map((g) => {
+    const aim = aims()[g.mv];
+    const [m, body] = [MOVES[g.mv], ['bx', 'as'].includes(MOVES[g.mv].k ?? '')];
+    const to = g.steps[0];
+    const gym = inGym(k, g.mv, to.e);
+    const late = g.need == null ? '' : g.need === Infinity ? 'That day has passed. ' : g.need <= 1.05 ? 'On pace. ' : `It takes ${fmt(+g.need.toFixed(1))} times your pace: about ${dayWords(to.t)} is more likely. `;
+    return goalRow(g.mv, m.name, [
+      [g.say, 'now'],
+      ...g.steps.map((st) => [st.say, aim?.by ? `by ${dayWords(aim.by)}` : dayWords(st.t)] as const),
+    ], [
+      late,
+      bw && m.heavy && m.tool === 'barbell' && `${fmt(+(g.e / bw).toFixed(2))} times your weight. `,
+      grown(k, g),
+      gym && `You are at ${to.say} when you lift ${gym}. `,
+      g.pace.own && `You gain ${fmt(+(g.pace.by * 100).toFixed(1))}% a month. `,
+      g.by.x.mv !== g.mv && `Worked out from your ${lowerFirst(g.by.x.name)}${g.by.t ? ` on ${nice(g.by.t)}` : ''}. `,
+      g.next && `Next ${dayWords(g.next.t)}: ${g.next.x.mv === g.mv ? '' : `${lowerFirst(g.next.x.name)}, `}${lowerFirst(tgtText(g.next.x, g.next.to)).replaceAll(' ', '\u00a0')}.`,
+    ].filter(Boolean).join(''), body ? { label: 'Clean reps', step: '1' } : { label: 'Max, kg', step: '0.5' });
+  });
+  return h('section', { class: 'pl-panel' },
+    h('h2', {}, 'Goals for your lifts'),
+    h('p', { class: 'pl-note' }, `Each is the most you could lift once, worked out from your latest sets, and the next round numbers ahead.${all.some((g) => !g.pace.own) ? ' The days are for a gain of 2% a month, about what trained lifters make; after three weeks of a lift its own pace is used.' : ''}`),
+    h('ul', { class: 'pl-goals' }, ...rows));
+}
+
+/** What a lift has gained since it was first logged. */
+function grown(k: Ctx, g: LiftGoal): string {
+  const pts = history(k, g.mv).filter((p) => p.m > 0);
+  const by = pts.length > 1 ? +(pts.at(-1)!.m - pts[0].m).toFixed(1) : 0;
+  return by && pts[0].t ? `${by > 0 ? '+' : '−'}${fmt(Math.abs(by))} kg since ${nice(pts[0].t)}. ` : '';
+}
+
+/** The weight and the waist: where they stand, how fast they move, and the owner's goal for them. */
+function bodyGoals(k: Ctx): HTMLElement[] {
+  return MEASURES.filter(([key]) => key !== 'ca').flatMap(([key, name, unit]) => {
+    const last = readings(k, key).at(-1);
+    if (!last) return [];
+    const aim = aims()[key];
+    const rate = trend(k, key, today());
+    const weeks = aim && rate ? (aim.v - last[1]) / rate : null;
+    const eta = weeks != null && weeks > 0 && weeks < 150 ? `about ${dayWords(new Date(Date.now() + weeks * 6048e5).toISOString().slice(0, 10))} at this pace` : '';
+    const says = rate == null
+      ? 'Three check-ins over two weeks show how fast it moves.'
+      : `${rate < 0 ? '−' : '+'}${fmt(Math.abs(+rate.toFixed(2)))} ${unit} a week over the last four weeks.${aim && !eta && Math.abs(aim.v - last[1]) > 0.4 ? ' It is not moving towards your goal yet.' : ''}`;
+    return [goalRow(key, name, [[`${fmt(last[1])} ${unit}`, nice(last[0])], ...(aim ? [[`${fmt(aim.v)} ${unit}`, aim.by ? `by ${dayWords(aim.by)}` : eta || 'your goal'] as const] : [])], `${says}${aim?.by && eta ? ` You get there ${eta}.` : ''}`, { label: `Goal, ${unit}`, step: '0.5' })];
+  });
+}
+
+/** Which of the record is shown: those that went up, stayed or went down the last time, or all; and whether every one of them. */
+const recs = { d: null as number | null, all: false };
+/** Every exercise trained: how it has gone, how the last time was against the one before, and what comes next. */
+function recordPanel(k: Ctx, days: readonly Ahead[]): HTMLElement {
+  const rows = record(k, days);
+  const again = rows.filter((r) => r.was);
+  const list = h('ul', { class: 'pl-recs' });
+  const chips = h('div', { class: 'pl-chips', role: 'group', 'aria-label': 'Which exercises' });
+  const draw = (): void => {
+    const some = rows.filter((r) => recs.d == null || r.was?.d === recs.d);
+    list.replaceChildren(
+      ...some.slice(0, recs.all ? undefined : 8).map((r) => recordRow(k, r, days)),
+      some.length > 8 ? h('li', { class: 'pl-recs-all' }, h('button', { type: 'button', class: 'pl-btn pl-btn-quiet', onclick: () => { recs.all = !recs.all; draw(); } }, recs.all ? 'Show fewer' : `Show all ${some.length}`)) : '',
+    );
+    chips.replaceChildren(...([[null, 'All', rows.length], ...([[1, '▲ Up'], [0, '= The same'], [-1, '▼ Down']] as const).map(([d, name]) => [d, name, again.filter((r) => r.was!.d === d).length] as const)] as const)
+      .filter(([, , n]) => n).map(([d, name, n]) => h('button', { type: 'button', 'aria-pressed': String(recs.d === d), onclick: () => { recs.d = d; draw(); } }, `${name} ${n}`)));
+  };
+  draw();
+  return h('section', { class: 'pl-panel' },
+    h('h2', {}, 'Your record'),
+    h('p', { class: 'pl-note' }, `Every exercise you have trained: from its first session to its last, the last against the one before, and what comes next. The number is its estimated max, or its reps or seconds where no weight is counted.${again.length ? ` The last time round, ${tally(again.map((r) => r.was!))}.` : ''}`),
+    rows.length ? chips : '', rows.length ? list : h('p', { class: 'pl-empty' }, 'Your record starts with the first set you log.'));
+}
+function recordRow(k: Ctx, r: Row, days: readonly Ahead[]): HTMLElement {
+  const { unit } = metricOf(r.mv, k);
+  const [first, last] = [r.pts[0], r.pts.at(-1)!];
+  const best = r.pts.reduce((a, p) => (p.m > a.m ? p : a));
+  const pct = Math.round((last.m / first.m - 1) * 100);
+  const at = r.goal && r.back && days.find((a) => a.c === r.back!.c && a.w === r.goal!.w && a.d === r.back!.d);
+  return h('li', {},
+    h('button', { type: 'button', class: 'pl-rec-name', title: 'Show it over time', onclick: () => pickLift(r.mv) }, MOVES[r.mv].name),
+    h('span', { class: 'pl-rec-was' }, r.was ? h('i', { 'data-d': r.was.d }, r.was.say) : h('small', {}, 'once so far')),
+    spark(r.pts.map((p) => p.m)),
+    h('span', { class: 'pl-rec-now' }, h('b', {}, `${fmt(last.m)} ${unit}`),
+      h('small', {}, pct ? ` from ${fmt(first.m)}, ${pct < 0 ? '−' : '+'}${Math.abs(pct)}%${best.m > last.m ? ` · best ${fmt(best.m)}` : ''}` : ` ${nice(last.t)}`)),
+    r.back ? h('span', { class: 'pl-rec-next' },
+      h('span', {}, h('b', {}, `Next ${dayWords(r.back.t)}`), tgtText(r.back.x, r.back.to)),
+      r.goal && (r.goal.t.kg != null || unit !== 'kg') ? h('span', {}, h('b', {}, `Goal ${at ? dayWords(at.t) : `week ${r.goal.w}`}`), tgtText(r.back.x, r.goal.t)) : '') : '');
+}
+/** A movement's sessions as a small line, the last of them marked. */
+function spark(ms: readonly number[]): SVGSVGElement {
+  const [lo, hi] = [Math.min(...ms), Math.max(...ms)];
+  const X = (i: number) => (ms.length > 1 ? 4 + (i * 72) / (ms.length - 1) : 40);
+  const Y = (v: number) => (hi > lo ? 22 - ((v - lo) / (hi - lo)) * 18 : 13);
+  return s('svg', { class: 'pl-spark', viewBox: '0 0 80 26', 'aria-hidden': 'true' },
+    s('path', { d: ms.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join('') }), s('circle', { cx: X(ms.length - 1), cy: Y(ms.at(-1)!), r: 3 }));
+}
+
 function renderProgress(): void {
   const root = $<HTMLElement>('#v-progress');
   if (!root) return;
   const k = ctx();
-  // Every movement's best session, and with it the list of those there is something to show of.
-  const best = new Map<string, Point>();
-  for (const p of history(k)) if (p.m > (best.get(p.x.mv)?.m ?? 0)) best.set(p.x.mv, p);
+  const days = ahead(k, restAfter(), today());
+  const known = new Set(history(k).filter((p) => p.m > 0).map((p) => p.x.mv));
   const byName = (a: string, b: string) => MOVES[a].name.localeCompare(MOVES[b].name);
-  const known = [...best.keys()].sort(byName);
-  const ahead = [...new Set(trains(ui.c).map((x) => x.mv))].filter((mv) => !best.has(mv)).sort(byName);
+  const done = [...known].sort(byName);
+  const todo = [...new Set(trains(ui.c).map((x) => x.mv))].filter((mv) => !known.has(mv)).sort(byName);
   const firstOfDay = dayList(ui.w, ui.d, ui.c)[0]?.mv ?? Object.keys(MOVES)[0];
-  if (![...known, ...ahead].includes(ui.mv)) ui.mv = best.has(firstOfDay) ? firstOfDay : (known[0] ?? firstOfDay);
+  if (![...done, ...todo].includes(ui.mv)) ui.mv = known.has(firstOfDay) ? firstOfDay : (done[0] ?? firstOfDay);
 
-  // One lift over time.
+  // One lift over time, and where the plan takes it.
   const pick = h(
     'select',
     { 'aria-label': 'Exercise', onchange: (e: Event) => { ui.mv = (e.target as HTMLSelectElement).value; renderProgress(); } },
-    ...([['Logged', known], [`Cycle ${ui.c}, not logged yet`, ahead]] as const)
+    ...([['Logged', done], [`Cycle ${ui.c}, not logged yet`, todo]] as const)
       .filter(([, mvs]) => mvs.length)
       .map(([label, mvs]) => h('optgroup', { label }, ...mvs.map((mv) => h('option', { value: mv, selected: mv === ui.mv }, MOVES[mv].name)))),
   );
   const met = metricOf(ui.mv, k);
+  const plan = planPts(ui.mv, days);
   const lift = h(
     'section',
-    { class: 'pl-panel' },
-    h('div', { class: 'pl-row' }, h('div', {}, h('h2', {}, 'One lift over time'), h('p', { class: 'pl-note' }, met.how)), pick),
-    chart(liftPts(ui.mv), { unit: met.unit, label: met.label, best: true }),
-  );
-
-  // The first lift of each day, side by side.
-  const keyLifts = h(
-    'section',
-    { class: 'pl-panel' },
-    h('h2', {}, `Key lifts, Version ${versionOf(ui.w)}`),
-    h('p', { class: 'pl-note' }, 'The first lift of each day: the one the recovery check watches.'),
-    h(
-      'div',
-      { class: 'pl-multi' },
-      ...[1, 2, 3, 4, 5].map((d) => {
-        const x = dayList(ui.w, d, ui.c)[0];
-        if (!x) return h('div', {}, h('h4', {}, `Day ${d}`), h('p', {}, 'No exercises on this day.'));
-        const pts = liftPts(x.mv);
-        const mm = metricOf(x.mv, k);
-        return h('div', {}, h('h4', {}, x.name), h('p', {}, pts.length ? `${fmt(pts.at(-1)!.y)} ${mm.unit} now · best ${fmt(Math.max(...pts.map((p) => p.y)))}` : `Day ${d}: nothing yet`), chart(pts, { unit: mm.unit, label: mm.label, small: true, best: true }));
-      }),
-    ),
+    { class: 'pl-panel', id: 'pl-lift-over' },
+    h('div', { class: 'pl-row' }, h('div', {}, h('h2', {}, 'One lift over time'), h('p', { class: 'pl-note' }, `${met.how}${plan.length ? ' Dashed: what the plan asks for next.' : ''}`)), pick),
+    chart([...liftPts(ui.mv), ...plan], { unit: met.unit, label: met.label, best: true }),
   );
 
   // Tonnage, week by week.
@@ -2268,23 +2554,11 @@ function renderProgress(): void {
       ...boxes.map(({ name, inp }) => h('label', { class: 'pl-field' }, h('span', {}, name), inp)),
       h('button', { type: 'submit', class: 'pl-btn' }, 'Save'),
     ),
+    h('ul', { class: 'pl-goals' }, ...bodyGoals(k)),
     h('div', { class: 'pl-grid2', style: 'margin-top:1.4rem' }, h('div', {}, h('h3', {}, 'Bodyweight'), chart(points('bw'), { unit: 'kg', label: 'Bodyweight' })), h('div', {}, h('h3', {}, 'Waist'), chart(points('wa'), { unit: 'cm', label: 'Waist' }))),
   );
 
-  const recPanel = h(
-    'section',
-    { class: 'pl-panel' },
-    h('h2', {}, 'Bests'),
-    h('p', { class: 'pl-note' }, 'The best session of every movement so far: estimated max for weights, total reps for bodyweight, the longest hold.'),
-    known.length
-      ? h('ul', { class: 'pl-prs' }, ...known.map((mv) => {
-          const top = best.get(mv)!;
-          return h('li', {}, h('span', {}, MOVES[mv].name), h('span', {}, `${fmt(top.m)} ${metricOf(mv, k).unit} · ${where(top.c, top.w, top.day)}`));
-        }))
-      : h('p', { class: 'pl-empty' }, 'Your bests appear here as you log.'),
-  );
-
-  root.replaceChildren(goals(k), body, lift, keyLifts, musclePanel(k), tonPanel, recPanel);
+  root.replaceChildren(nextPanel(k, days), goalPanel(k, days) ?? '', recordPanel(k, days), lift, goals(k), body, musclePanel(k), tonPanel);
 }
 
 /** The goals: what shows each of them, what the numbers say together, and what to do about it. */
@@ -2298,7 +2572,7 @@ function goals(k: Ctx): HTMLElement {
   const tile = (name: string, main: string | null, small: string) => h('div', {}, h('dt', {}, name), h('dd', {}, main ?? '—', h('small', {}, small)));
   const lifts = (t: ReturnType<typeof liftTrend>, what: string) => (t ? `on ${t.lifts} ${what}, cycle ${t.c}${t.v}` : 'shows from week 3 of a version');
   const { head, say } = verdict(share, cm, strong?.pct ?? null);
-  const plan = DAYS.reduce((n, d) => n + (d.cardio ?? 0), 0) + restAfter().length * (applied?.restCardio ?? 0);
+  const plan = cardioPlan();
   const five = (n: number) => Math.round(n / 5) * 5;
   return h(
     'section',
@@ -2728,7 +3002,8 @@ function openMove(mv: string, from?: Exercise): void {
   );
   const credit = $<HTMLElement>('#pl-move-credit');
   if (credit) {
-    credit.textContent = m.media?.credit ?? '';
+    // The drawings of the open database all colour the muscles the same way.
+    credit.textContent = `${m.media?.credit?.includes('Open Exercises') ? 'In the drawing, red is the muscle that works most and orange those that help. ' : ''}${m.media?.credit ?? ''}`;
     credit.hidden = !m.media?.credit;
   }
   // The drawings in turn stand still, side by side, for reduced motion.
@@ -2915,10 +3190,11 @@ function fillLifts(): void {
     if (e) e.value = lifts[l.key]?.e != null ? fmt(lifts[l.key]!.e) : '';
     if (n) n.value = lifts[l.key]?.note ?? '';
     const log = $<HTMLElement>(`[data-log="${l.key}"]`, form);
-    const best = loggedMax(ctx(), l.key);
+    const mv = Object.keys(MOVES).find((y) => MOVES[y].base?.lift === l.key && MOVES[y].base?.ratio === 1);
+    const now = mv ? strength(ctx(), mv) : null;
     if (log) {
-      log.hidden = !best;
-      log.textContent = `Your log says ${fmt(best)} kg, so that is used.`;
+      log.hidden = !now;
+      if (now) log.textContent = `Your log says ${fmt(Math.round(now.e * 2) / 2)} kg, from your ${lowerFirst(now.by.x.name)}${now.by.t ? ` on ${nice(now.by.t)}` : ''}, so that is used.`;
     }
   }
 }
@@ -3000,8 +3276,8 @@ function start(): void {
   const old = loadCache();
   const kept = keptProgram();
   applyProgram(kept ?? old, !!kept);
-  const had = loadUI();
-  if (!had) Object.assign(ui, nextUp(ctx()));
+  follow = !loadUI();
+  if (follow) Object.assign(ui, openAt(ctx(), today()));
   setMode('loading');
   $('#pl-cycle')?.addEventListener('change', (e) => go(+(e.target as HTMLSelectElement).value, ui.w, ui.d));
   addEventListener('hashchange', () => showView(location.hash.slice(1)));
@@ -3010,7 +3286,10 @@ function start(): void {
   initLibrary();
   initLifts();
   $('#pl-forget')?.addEventListener('click', () => void forget());
+  $('#v-session')?.addEventListener('focusin', foldDone);
+  for (const by of ['pointerdown', 'wheel']) addEventListener(by, () => (follow = false), { once: true, capture: true });
   showView(location.hash.slice(1) || 'session');
+  toSet();
   void pull();
   // Once the page has everything it needs, its late fonts too. Not in `astro dev`, whose files change.
   if (import.meta.env.PROD && 'serviceWorker' in navigator) addEventListener('load', () => setTimeout(() => void keepCopy(), 2000));

@@ -9,6 +9,8 @@
  *   arete:s:c<cycle>-w<week>-d<day>   one session's sets
  *   arete:b:<YYYY-MM-DD>              one body check-in, and the day's cardio
  *   arete:lifts                       the numbers that set the start weights
+ *   arete:goals                       the numbers the owner aims for, by lift
+ *                                         or measure, each with a day if it has one
  *   arete:week                        where the owner rests: the training day
  *                                         each of the two rest days follows
  *   arete:p:<A|B><day>-c<cycle>-w<week>  the owner's change to a day: from that
@@ -33,7 +35,7 @@ const MEDIA_PREFIX = 'arete-media:';
 const MEDIA_NAME = /^(?:oe|rd|ek|wg|wv)-[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(mp4|jpg|webp|png|svg|gif)$/;
 const TYPES = { mp4: 'video/mp4', jpg: 'image/jpeg', webp: 'image/webp', png: 'image/png', svg: 'image/svg+xml', gif: 'image/gif' };
 const WEEK = '(?:[1-9]|1[0-2])';
-const KEY = new RegExp(`^(s:c[1-9]\\d?-w${WEEK}-d[1-5]|p:[AB][1-5]-c[1-9]\\d?-w${WEEK}|m:own-[a-z0-9]{1,12}|b:\\d{4}-\\d{2}-\\d{2}|lifts|week)$`);
+const KEY = new RegExp(`^(s:c[1-9]\\d?-w${WEEK}-d[1-5]|p:[AB][1-5]-c[1-9]\\d?-w${WEEK}|m:own-[a-z0-9]{1,12}|b:\\d{4}-\\d{2}-\\d{2}|lifts|goals|week)$`);
 /** An exercise's id: its version and day, and a number. */
 const ID = /^[AB][1-5]-\d{1,3}$/;
 const KINDS = new Set(['bb', 'bl', 'dl', 'db', 'ds', 'mc', 'm5', 'bw', 'bx', 'as', 'sec', 'st']);
@@ -135,6 +137,11 @@ function invalid(key, doc) {
     }
   } else if (key.startsWith('b:')) {
     if (!num(doc.bw) || !num(doc.wa) || !num(doc.ca)) return 'A check-in is a bodyweight, a waist and minutes of cardio, in numbers.';
+  } else if (key === 'goals') {
+    const all = Object.entries(doc).filter(([k]) => k !== 'u');
+    if (all.length > 40 || !all.every(([k, g]) => /^[a-z0-9-]{1,60}$/.test(k) && g && typeof g === 'object' && g.v > 0 && num(g.v) && (g.by == null || /^\d{4}-\d{2}-\d{2}$/.test(g.by)))) {
+      return 'A goal is a lift or a measure, a number, and a day or none; up to 40 of them.';
+    }
   } else if (key === 'week') {
     const r = doc.rest;
     if (!Array.isArray(r) || r.length !== 2 || !r.every((d) => Number.isInteger(d) && d >= 1 && d <= 5)) {

@@ -136,6 +136,8 @@ const once = <T>(work: (m: Move, mv: string) => T) => {
 };
 /** The words of a name that say what is done and not with what: "press", "row", "fly". */
 const wordsOf = once((m) => new Set(m.name.toLowerCase().match(/[a-z]{3,}/g)?.filter((w) => !/^(barbell|dumbbell|cable|machine|smith|bar|bodyweight|weighted|plate|loaded|arm|leg|grip|the|for|and|with|seated|standing|lying|kneeling)$/.test(w))));
+/** How many of those words two movements share: a hammer curl is closer to another hammer curl than to any curl. */
+export const inName = (a: string, b: string): number => [...wordsOf(a)].filter((w) => wordsOf(b).has(w)).length;
 /** How much two lists have in common, 0 to 1. */
 const alike = <T>(a: readonly T[], b: readonly T[]): number => {
   const both = a.filter((x) => b.includes(x)).length;
@@ -156,7 +158,7 @@ export const swapsFor = once((m, mv): string[] => {
     const x = MOVES[k];
     const kind = !x.iso === !m.iso;
     if (!main(x).includes(main(m)[0]) && !(kind && main(m).includes(main(x)[0]))) return 0;
-    return (main(x)[0] === main(m)[0] ? 2.5 : 0) + 3 * alike(main(m), main(x)) + (kind ? 1.5 : 0) + alike(all(m), all(x)) + [...wordsOf(mv)].filter((w) => wordsOf(k).has(w)).length;
+    return (main(x)[0] === main(m)[0] ? 2.5 : 0) + 3 * alike(main(m), main(x)) + (kind ? 1.5 : 0) + alike(all(m), all(x)) + inName(mv, k);
   };
   const named = altsOf(mv);
   const rest = Object.keys(MOVES).filter((k) => k !== mv && !named.includes(k)).map((k) => [k, score(k)] as const).filter(([, n]) => n)

@@ -923,6 +923,16 @@ test('the two rest days can follow any training day', async () => {
   assert.deepEqual(docs.week.rest, [2, 2]);
 });
 
+test('the owner can keep goals of their own, within limits', async () => {
+  const u = new Date().toISOString();
+  const mine = { 'bench-press': { v: 100, by: '2027-06-30' }, bw: { v: 70 } };
+  assert.equal((await putDoc('goals', { u, ...mine })).status, 200);
+  assert.equal((await putDoc('goals', { u })).status, 200, 'none');
+  for (const bad of [{ bench: 100 }, { bench: null }, { bench: { v: 0 } }, { bench: { v: '100' } }, { bench: { v: 1e5 } }, { bench: { v: 100, by: 'June' } }, { 'The bench': { v: 100 } }, Object.fromEntries(Array.from({ length: 41 }, (_, i) => [`a${i}`, { v: 1 }]))]) {
+    assert.equal((await putDoc('goals', { u, ...bad })).status, 400, JSON.stringify(bad).slice(0, 60));
+  }
+});
+
 test('only the log\'s own documents can be written', async () => {
   const u = new Date().toISOString();
   assert.equal((await putDoc('item:abc', { u })).status, 404);

@@ -96,8 +96,10 @@ const VIEWS = [
         The intro weeks start from these: an estimated one-rep max for each lift, from a set you
         have done. Each starting weight is that max worked back to the bottom of the exercise's
         rep range with a rep in hand, or more where its card asks for more, rounded down to a
-        plate. Once your log shows more than a number here, the log's is used, so new exercises keep
-        up with your strength. They are stored behind your sign-in, never in the public code.
+        plate. Once you train, your log is used instead: the better of a lift's last two sessions,
+        whether that is more or less than the number here, and for a lift you have never done the
+        nearest one you have. Save a new number and it counts until you train again. They are stored
+        behind your sign-in, never in the public code.
       </p>
       <form class="pl-lifts" id="pl-lifts">
         <div class="pl-lift-rows" id="pl-lift-rows"></div>
@@ -121,6 +123,23 @@ const VIEWS = [
         before it do too: what you can lift tired, you can lift fresh.
       </p>
       <p class="pl-note">
+        Every week each set asks for one rep more than it did. The weight goes up when every set has
+        reached the top of its range, or when your best set has and the others would still be in the
+        range at the next weight. Where that weight is a big step, on light dumbbells or a stack
+        with far pins, the card first asks for a few reps past the top. It learns the weights your
+        cables and machines have from your log, and asks for those. An exercise you have never done
+        starts from the most like it that you have: “a first guess”, a little light on purpose, and
+        the first set corrects it.
+      </p>
+      <p class="pl-note">
+        After every set the card and the timer say what comes next. Go past a number and the sets
+        after it ask for as much more; fall short and they ask for no more than you did. Once every
+        set is in, the card says how it went against the last time and what it earns next week, and
+        it folds to that when you begin the next exercise. Tap it to open it again. Goal is where the
+        plan takes the exercise by the last full week of the six. The timer rings twice when the rest
+        is over; a locked iPhone, or one switched to silent, stays quiet.
+      </p>
+      <p class="pl-note">
         A plus after the last number, 8+, means at least 8: keep going until you cannot do another
         clean rep. When a set goes past the top of its range, or falls well short of it, the card
         works out a heavier or a lighter weight for the sets after it. − Set takes a set off for
@@ -138,9 +157,23 @@ const VIEWS = [
         less of it. Check in your weight under Progress, and it counts in your records as well.
       </p>
 
+      <h3 class="pl-h3">Goals, and what to do next</h3>
+      <p class="pl-note">
+        Progress opens with your next workout and what the log says to do: records within reach, a
+        lift that has stopped going up, first sets that were too heavy, exercises left out, a weigh-in
+        or a walk that is due. Under it are the goals for your big lifts. Each is an estimated max:
+        the most you could lift once, worked out from your latest sets. The round numbers ahead have
+        a day, at 2% a month until three weeks of the lift show your own pace. Powerlifters add about
+        20 kg a year to a squat and 11 kg to a bench press, which is close to that. Set your own
+        number and a day for it, and the page says whether your pace gets you there. Your record
+        lists every exercise: how it went against the time before, what comes next, and where the six
+        weeks take it.
+      </p>
+
       <h3 class="pl-h3">Changing a day</h3>
       <p class="pl-note">
-        Add exercise below, on every card, and Add an exercise, under the last, open the whole
+        More, on every card, has the buttons that change it. Add exercise below, among them, and
+        Add an exercise, under the last, open the whole
         library: choose where it goes, first, last or after any other, then tap Add. Add superset
         opens it too: Add puts a new exercise straight after that one, with no rest between, and Pair
         moves one there that the day already has. Add to superset makes it three or more, and Split
@@ -198,6 +231,7 @@ const VIEWS = [
 
     <div class="pl-timer" id="pl-timer" hidden>
       <div class="pl-timer-fill" id="pl-timer-fill"></div>
+      <p class="pl-timer-next" id="pl-timer-next"></p>
       <p class="pl-timer-text"><span id="pl-timer-label">Rest</span> <b id="pl-timer-time">0:00</b></p>
       <button type="button" class="pl-btn pl-btn-quiet" data-timer="-15">−15 s</button>
       <button type="button" class="pl-btn pl-btn-quiet" data-timer="15">+15 s</button>
@@ -369,6 +403,7 @@ const VIEWS = [
   .pl-card-fig > :first-child { width: 6.5rem; height: 5.2rem; border-radius: 8px; }
   .pl-card-fig span { font-family: var(--font-mono); font-size: 0.65rem; letter-spacing: 0.08em; color: var(--ink-soft); }
   .pl-card-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.7rem; }
+  .pl-card-top > :nth-child(2) { flex: 1; min-width: min-content; } /* a long name breaks beside its number, not under it */
   .pl-num { font-family: var(--font-display); font-size: var(--t-lg); color: var(--fundus); line-height: 1; min-width: 1.8rem; }
   .pl-card h3 { font-family: var(--font-display); font-size: var(--t-md); font-weight: 500; margin: 0; }
   .pl-rx { font-family: var(--font-mono); font-size: var(--t-xs); color: var(--ink-soft); letter-spacing: 0.04em; width: 100%; }
@@ -381,6 +416,34 @@ const VIEWS = [
   .pl-acts { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; margin-top: 0.3rem; }
   .pl :is(.pl-acts, .pl-eacts, .pl-ask, .pl-tie) .pl-link { min-height: 2.6rem; margin-right: 0.5rem; }
   .pl .pl-del { color: var(--oxblood-text); }
+  .pl-extra { display: contents; }
+  .pl .pl-extra > summary { display: inline-flex; align-items: center; min-height: 2.6rem; margin: 0; color: var(--fundus); font-size: var(--t-sm); }
+  .pl-extra > .pl-acts { flex-basis: 100%; }
+  /* A finished exercise once the next is begun: what was done and what it earns, until it is opened again. */
+  .pl-result { display: none; }
+  .pl-card[data-fold] { padding: 0; }
+  .pl-card[data-fold] > :not(.pl-result) { display: none; }
+  .pl-card[data-fold] > .pl-result {
+    grid-column: 1 / -1; display: grid; gap: 0.2rem; padding: 0.7rem 1.1rem; border: 0; border-radius: inherit; background: none; color: inherit;
+    font: inherit; font-size: var(--t-sm); line-height: 1.45; text-align: left; cursor: pointer;
+  }
+  .pl-result:hover { background: var(--pl-soft); }
+  .pl-result b { font-family: var(--font-display); font-weight: 500; font-size: var(--t-md); }
+  .pl-result b::after { content: '\00a0✓'; color: var(--pl-done); }
+  .pl-result small { font-size: var(--t-sm); color: var(--ink-soft); }
+  .pl-result i { margin-left: 0.7rem; }
+  /* How something went against the time before, a sign beside the words. */
+  .pl i[data-d] { font-style: normal; font-family: var(--font-mono); font-size: var(--t-xs); white-space: nowrap; color: var(--ink-soft); }
+  .pl i[data-d='1'] { color: var(--pl-done); }
+  .pl i[data-d='-1'] { color: var(--oxblood-text); }
+  .pl i[data-d='1']::before { content: '▲ '; }
+  .pl i[data-d='0']::before { content: '= '; }
+  .pl i[data-d='-1']::before { content: '▼ '; }
+  .pl-checks { display: flex; flex-wrap: wrap; align-items: end; gap: 0.55rem 0.9rem; }
+  .pl .pl-checks .pl-field input, .pl .pl-goal input[type='number'] { width: 5.4rem; }
+  .pl-restcard { margin-bottom: 1.2rem; }
+  .pl .pl-about > summary { margin: 0; color: var(--ink-soft); font-size: var(--t-sm); }
+  .pl-restcard .pl-checks { margin-top: 0.7rem; }
   .pl-more { margin-top: 0.9rem; }
   /* How long a change is for, asked in the place of the button pressed. */
   .pl-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
@@ -442,7 +505,7 @@ const VIEWS = [
   .pl-altc-open b { display: block; font-family: var(--font-display); font-weight: 500; font-size: var(--t-base); line-height: 1.25; }
   .pl-altc-open:hover b { text-decoration: underline; text-decoration-thickness: 0.5px; text-underline-offset: 0.18em; }
   .pl-altc-open small { display: block; margin-top: 0.1rem; font-size: var(--t-xs); line-height: 1.4; color: var(--ink-soft); }
-  .pl-fold > .pl-chips, .pl-dlg-text section > .pl-chips { margin-top: 0.7rem; }
+  .pl-fold > .pl-chips, .pl-dlg-text section > .pl-chips, .pl-panel > .pl-chips { margin-top: 0.7rem; }
   .pl-fold .pl-chips button, .pl-dlg-text .pl-chips button { min-height: 2.2rem; }
   /* What a day opens and closes with: one folding card, its drills laid out as the alternatives are. */
   .pl-routine { margin-top: 1.2rem; padding: 0.85rem 1.1rem; background: var(--pl-card); border: var(--rule) solid var(--pl-line); border-radius: 10px; }
@@ -460,12 +523,28 @@ const VIEWS = [
   .pl-drill .pl-btn { margin-top: 0.5rem; }
   .pl-link { border: 0; background: none; padding: 0; font: inherit; font-size: var(--t-sm); color: var(--fundus); cursor: pointer; text-decoration: underline; text-decoration-thickness: 0.5px; text-underline-offset: 0.18em; }
   @media (max-width: 40rem) {
-    .pl-card { grid-template-columns: 4.6rem minmax(0, 1fr); padding: 0.85rem; gap: 0.35rem 0.8rem; }
+    /* The words run round the picture, and under it have the whole width. */
+    .pl-card { display: flow-root; padding: 0.85rem; }
+    .pl-card-fig { float: left; margin: 0.2rem 0.8rem 0.3rem 0; }
     .pl-card-fig > :first-child { width: 4.6rem; height: 3.7rem; }
     .pl-card-fig span { display: none; }
-    .pl-log, .pl-acts, .pl-pr, .pl-next, .pl-cnote, .pl-fold { grid-column: 1 / -1; }
+    .pl-card .pl-num { min-width: 1.1rem; }
+    .pl-card .pl-lines { display: block; }
+    .pl-card .pl-lines p { margin-top: 0.2rem; }
+    .pl-log, .pl-acts, .pl-pr, .pl-next, .pl-cnote, .pl-fold { clear: both; }
+    .pl-log { margin-top: 0.7rem; }
+    .pl-next, .pl-pr { margin-top: 0.45rem; }
+    .pl .pl-card .pl-fold > summary small { display: none; }
+    .pl .pl-lede, .pl-gloss { display: none; } /* read once, and then in the way of the workout */
+    .pl-head .pl-figs { margin-top: 1rem; gap: 0.6rem 1.6rem; }
+    /* How a drill is done, in full at a tap. */
+    .pl-drill small:not(.open) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
     .pl-field input { width: 3.6rem; }
     .pl-field.kg input { width: 4.8rem; }
+    /* The weight and four sets in one row. */
+    .pl-log { display: grid; grid-template-columns: minmax(0, 1.25fr) repeat(4, minmax(0, 1fr)); gap: 0.5rem 0.35rem; }
+    .pl .pl-log :is(input, .pl-field.kg input) { width: 100%; padding-inline: 0; }
+    .pl .pl-log .pl-field > span { letter-spacing: 0.04em; white-space: nowrap; }
   }
   .pl-end { margin: 1.4rem 0 0; display: grid; gap: 1rem; }
   .pl-end textarea { min-height: 4.5rem; }
@@ -551,7 +630,9 @@ const VIEWS = [
   .pl-chart .grid { stroke: var(--pl-line); stroke-width: 0.5; }
   .pl-chart .axis { fill: var(--ink-soft); font-family: var(--font-mono); font-size: 11px; }
   .pl-chart .line { fill: none; stroke: var(--fundus); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .pl-chart .line.plan { stroke-width: 1.5; stroke-dasharray: 5 5; }
   .pl-chart .dot { fill: var(--fundus); stroke: var(--pl-card); stroke-width: 2; }
+  .pl-chart .dot.plan { fill: var(--pl-card); stroke: var(--fundus); stroke-width: 1.5; }
   .pl-chart .dot.best { fill: var(--pl-card); stroke: var(--fundus); }
   .pl-chart .ref { stroke: var(--ink-soft); stroke-width: 1.5; stroke-dasharray: 4 4; }
   .pl-chart .reflbl { fill: var(--ink-soft); font-family: var(--font-mono); font-size: 11px; }
@@ -629,6 +710,44 @@ const VIEWS = [
   .pl-panel .pl-figs { margin: 0.9rem 0 1.1rem; }
   .pl-say { margin: 0 0 0.4rem; max-width: 62ch; }
   .pl-say b { font-weight: 500; color: var(--fundus); }
+  .pl .pl-tips { list-style: none; margin: 0.9rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 0.9rem 2rem; }
+  .pl-tips li { border-top: var(--rule) solid color-mix(in srgb, var(--brass) 55%, transparent); padding-top: 0.5rem; }
+  .pl-tips b { display: block; font-family: var(--font-display); font-weight: 500; font-size: var(--t-md); line-height: 1.25; }
+  .pl-tips span { display: block; font-size: var(--t-sm); line-height: 1.5; color: var(--ink-soft); }
+  .pl .pl-goals { list-style: none; margin: 1rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 25rem), 1fr)); gap: 1.3rem 2.4rem; }
+  .pl-goal { border-top: var(--rule) solid var(--pl-line); padding-top: 0.7rem; min-width: 0; }
+  .pl-goal > .pl-why { margin: 0.5rem 0 0; font-size: var(--t-sm); line-height: 1.5; }
+  /* From where a lift stands to the round numbers ahead: a line with a stop for each. */
+  .pl .pl-road { list-style: none; margin: 0.7rem 0 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max-content, 1fr); }
+  .pl-road li { position: relative; padding: 0.95rem 0.4rem 0 0; }
+  .pl-road li::before { content: ''; position: absolute; inset: 0.3rem 0 auto; height: 2px; background: color-mix(in srgb, var(--ink) 18%, transparent); }
+  .pl-road li:last-child::before { right: auto; width: 0.7rem; }
+  .pl-road li::after { content: ''; position: absolute; left: 0; top: 0; width: 0.7rem; height: 0.7rem; border-radius: 50%; box-sizing: border-box; border: 2px solid var(--fundus); background: var(--pl-card); }
+  .pl-road li.now::after { background: var(--fundus); }
+  .pl-road b { display: block; font-family: var(--font-display); font-weight: 500; font-size: var(--t-lg); line-height: 1.15; font-variant-numeric: lining-nums; white-space: nowrap; }
+  @media (max-width: 30rem) { .pl-road b { font-size: var(--t-md); } }
+  .pl-road small { display: block; font-size: var(--t-xs); line-height: 1.35; color: var(--ink-soft); }
+  .pl .pl-recs { list-style: none; margin: 0.9rem 0 0; padding: 0; }
+  .pl-recs li {
+    display: grid; grid-template-columns: minmax(11rem, 1.2fr) 5rem minmax(11rem, 1fr) minmax(8rem, 0.9fr) minmax(15rem, 1.5fr); align-items: center; gap: 0.2rem 1.2rem;
+    padding: 0.55rem 0; border-top: var(--rule) solid var(--pl-line); font-size: var(--t-sm);
+  }
+  .pl .pl-recs .pl-recs-all { display: block; padding-top: 0.9rem; }
+  .pl-rec-name { border: 0; padding: 0; background: none; color: inherit; font-family: var(--font-display); font-size: var(--t-base); line-height: 1.25; text-align: left; cursor: pointer; }
+  .pl-rec-name:hover { text-decoration: underline; text-decoration-thickness: 0.5px; text-underline-offset: 0.18em; }
+  .pl-rec-now { order: 2; } .pl-rec-was { order: 3; } .pl-rec-next { order: 4; } .pl-spark { order: 1; }
+  .pl-rec-now b { font-weight: 500; font-variant-numeric: lining-nums; }
+  .pl-recs small { font-size: var(--t-xs); color: var(--ink-soft); }
+  .pl-rec-next { display: grid; gap: 0.1rem; }
+  .pl-rec-next b { font-family: var(--font-mono); font-weight: 500; font-size: var(--t-xs); color: var(--brass-text); margin-right: 0.5rem; }
+  .pl-spark { display: block; width: 5rem; height: 1.6rem; }
+  .pl-spark path { fill: none; stroke: var(--fundus); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .pl-spark circle { fill: var(--fundus); }
+  @media (max-width: 58rem) {
+    .pl-recs li { grid-template-columns: minmax(0, 1fr) auto; }
+    .pl-rec-name { order: 0; } .pl-rec-was { order: 1; } .pl-rec-now { order: 2; } .pl-spark { order: 3; } .pl-rec-next { grid-column: 1 / -1; }
+  }
+  .pl-went .pl-prs i { text-align: right; white-space: normal; }
   .pl-prs { list-style: none; margin: 0.5rem 0 0; padding: 0; columns: 2 16rem; column-gap: 2rem; }
   .pl-prs li { break-inside: avoid; display: flex; justify-content: space-between; gap: 1rem; padding: 0.35rem 0; border-bottom: var(--rule) solid var(--pl-line); font-size: var(--t-sm); }
   .pl-prs li span:last-child { font-family: var(--font-mono); font-size: var(--t-xs); white-space: nowrap; }
@@ -806,9 +925,11 @@ const VIEWS = [
   /* ---- Rest timer ---- */
   .pl-timer {
     position: fixed; left: 50%; bottom: max(1rem, env(safe-area-inset-bottom)); translate: -50% 0; z-index: 20; overflow: hidden;
-    display: flex; align-items: center; gap: 0.5rem; padding: 0.55rem 0.6rem 0.55rem 1rem; border-radius: 999px;
-    background: var(--ink); color: var(--paper); box-shadow: 0 10px 30px rgb(0 0 0 / 0.3); width: max-content; max-width: calc(100vw - 1rem);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 0.5rem; padding: 0.6rem 0.7rem 0.6rem 1rem; border-radius: 16px;
+    background: var(--ink); color: var(--paper); box-shadow: 0 10px 30px rgb(0 0 0 / 0.3); width: max-content; max-width: min(34rem, calc(100vw - 1rem));
   }
+  .pl-timer-next { flex: 1 0 100%; width: 0; margin: 0; font-size: var(--t-sm); line-height: 1.35; } /* the set that follows: the bar stays as wide as its buttons */
+  .pl-timer-next:empty { display: none; }
   .pl-timer-fill { position: absolute; inset: auto 0 0 0; height: 3px; background: var(--fundus); transform-origin: left; }
   .pl-timer-text { display: flex; align-items: baseline; min-width: 0; margin: 0 0.4rem 0 0; font-family: var(--font-mono); font-size: var(--t-xs); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
   .pl-timer-text span { overflow: hidden; text-overflow: ellipsis; } /* a stretch's name gives way to the time and the buttons */
@@ -818,7 +939,7 @@ const VIEWS = [
   .pl-timer .pl-btn-quiet:hover { background: color-mix(in srgb, var(--paper) 12%, transparent); }
   .pl-timer .pl-btn:not(.pl-btn-quiet) { background: var(--paper); color: var(--ink); border-color: var(--paper); }
   .pl-timer[data-over] { background: var(--fundus); }
-  @media (max-width: 30rem) { .pl-timer [data-timer='-15'], .pl-timer [data-timer='sound'] { display: none; } }
+  @media (max-width: 30rem) { .pl-timer { padding-left: 0.8rem; } .pl-timer [data-timer='-15'] { display: none; } .pl-timer .pl-btn { padding-inline: 0.6rem; letter-spacing: 0.04em; } }
 
   .pl[data-state='loading'] .pl-view { opacity: 0.6; }
   @media (prefers-reduced-motion: reduce) { .pl-mv { transition: none; } }
