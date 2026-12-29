@@ -749,7 +749,7 @@ function card(x: Exercise, into?: string): HTMLElement {
       { class: 'pl-lines' },
       h('p', {}, h('b', {}, 'Target'), tgtText(x, t), ' ', h('span', { class: 'pl-why' }, `· ${t.why}`)),
       last ? h('p', {}, h('b', {}, 'Last'), last) : null,
-      goal && (goal.t.kg != null || k.bw || k.sec) ? h('p', {}, h('b', {}, 'Goal'), `week ${goal.w}: ${lowerFirst(tgtText(x, goal.t))}`) : null,
+      goal && (goal.t.kg != null || ((k.bw || k.sec) && goal.t.r.some((v) => v != null))) ? h('p', {}, h('b', {}, 'Goal'), `week ${goal.w}: ${lowerFirst(tgtText(x, goal.t))}`) : null,
       warm,
       h('p', { class: 'pl-why' }, [tempo, rest].filter(Boolean).join(' · ')),
       x.hint ? h('p', { class: 'pl-why' }, x.hint) : null,

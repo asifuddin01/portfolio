@@ -470,7 +470,7 @@ function first(ctx: Ctx, x: Exercise, c: number, w0: number): Target {
     const r = startReps(x, max, kg, body);
     return { kg, r: fill(x.s, r), why: `Worked out from ${when} for ${r} reps, ${short(x)}` };
   }
-  if (k.bw) return { kg: null, r: fill(x.s, null), why: 'As many clean reps as you can' };
+  if (k.bw) return { kg: null, r: fill(x.s, x.lo), why: x.lo ? `At least ${x.lo} clean reps a set, and as many more as you can` : 'As many clean reps as you can' };
   if (k.sec) return { kg: null, r: fill(x.s, x.lo), why: `Hold ${x.lo} seconds` };
   if (x.k === 'bx') return { kg: 0, r: fill(x.s, x.lo), why: `Bodyweight first: add weight once every set reaches ${x.hi}` };
   if (x.k === 'as') return { kg: null, r: fill(x.s, x.lo), why: `Set the help so that you could do ${x.lo! + spare(x)}, do ${x.lo}, then log it` };
@@ -1370,13 +1370,15 @@ export function advice(ctx: Ctx, now: string, days: readonly Ahead[], cardio: nu
   const latest = [...new Map(recent.filter((p) => estimates(p.x, 0)).map((p) => [p.x.mv, p])).values()];
   const heavy = latest.filter((p) => (p.e.r?.[0] ?? 99) < p.x.lo! - 1);
   if (heavy.length > 1) out.push({ head: `The first set was too heavy in ${heavy.length} of ${latest.length} exercises`, say: `${names(heavy.map((p) => p.x.mv))}. A first set far under its range leaves less for all the sets after it. The weights are worked out again: start at the one the card says.` });
-  // Left out of a session that was trained.
+  // Left out of a session that was trained, and still there when that day comes back.
   const missed = [...new Set(recent.map((p) => `${p.c} ${p.w} ${p.day}`))].flatMap((key) => {
     const [c, w, d] = key.split(' ').map(Number);
     const s = session(ctx, sessionKey(c, w, d));
-    return s?.f || ago(s?.t) > 0 ? dayList(w, d, c).filter((x) => !got(ctx, c, x, w)).map((x) => ({ x, d })) : [];
+    const back = days.find((a) => a.d === d);
+    const again = back ? dayList(back.w, d, back.c) : [];
+    return s?.f || ago(s?.t) > 0 ? dayList(w, d, c).filter((x) => !got(ctx, c, x, w) && again.some((y) => y.id === x.id)) : [];
   });
-  if (missed.length) out.push({ head: `${missed.length} ${missed.length === 1 ? 'exercise' : 'exercises'} left out in ten days`, say: `${names(missed.map((e) => e.x.mv))}. Do ${missed.length === 1 ? 'it' : 'them'} first next time, or take ${missed.length === 1 ? 'it' : 'them'} out of the day.` });
+  if (missed.length) out.push({ head: `${missed.length} ${missed.length === 1 ? 'exercise' : 'exercises'} left out in ten days`, say: `${names(missed.map((x) => x.mv))}. Do ${missed.length === 1 ? 'it' : 'them'} first next time, or take ${missed.length === 1 ? 'it' : 'them'} out of the day.` });
   const [bw, wa] = (['bw', 'wa'] as const).map((k) => ago(readings(ctx, k).at(-1)?.[0]));
   if (bw > 4 || wa > 10) {
     const what = bw > 4 ? (wa > 10 ? 'Weigh in and measure your waist' : 'Weigh in') : 'Measure your waist';

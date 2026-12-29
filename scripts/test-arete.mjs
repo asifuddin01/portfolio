@@ -649,6 +649,9 @@ check("the record of a movement: how it went, when it comes back, and where its 
   // Week 3 fills the range, week 4 goes up to 62.5 × 6, and week 5 asks for one more of each.
   assert.deepEqual([r.goal.w, r.goal.t.kg, r.goal.t.r], [5, 62.5, [7, 7, 7]]);
   assert.equal(blockGoal(ctx, EX['A3-1'], 1, 5), null, 'the fifth week is the goal');
+  // The body alone: a range gives its first week a number to beat, and with none it is every rep there is.
+  const body = (lo, hi) => [1, 5].map((w) => { const x = { ...EX['A1-3'], k: 'bw', lo, hi }; return tgtText(x, targetFor(ctxOf({}), x, 1, w)).replace('+', ''); });
+  assert.deepEqual([body(12, 15), body(null, null)], [['12 · 12 · 12', '16 · 16 · 16'], ['max clean reps', 'max clean reps']]);
 });
 
 check('the goals of a lift: the round numbers ahead, by the pace it goes, and an aim with a day', () => {
@@ -693,6 +696,11 @@ check('what the log says to do next', () => {
   // Two exercises begun far too heavy, and one of the day left out.
   const day = dated(ctxOf({ 'A1-1': { 2: [80, [3, 3, 3]] }, 'A1-4': { 2: [40, [5, 5]] }, 'A1-3': { 2: [40, [12, 12, 12]] } }, 1, { 'b:2026-01-12': { bw: 80, wa: 90 } }));
   assert.deepEqual(say(day, '2026-01-13'), ['The first set was too heavy in 2 of 3 exercises', '1 exercise left out in ten days']);
+  // Unless it has been taken out of that day since.
+  applyEdits({ [editKey('A', 1, 1, 3)]: { list: dayList(3, 1, 1).filter((x) => x.id !== 'A1-2') } });
+  const later = say(day, '2026-01-13');
+  applyEdits({});
+  assert.deepEqual(later, ['The first set was too heavy in 2 of 3 exercises']);
   // The next session asks for more than the best so far.
   const next3 = dated(ctxOf({ 'A3-1': { 1: [60, [6, 6, 6]] }, 'A2-1': { 2: [100, [5, 5]] } }, 1, { 'b:2026-01-12': { bw: 80, wa: 90 } }));
   assert.ok(say(next3, '2026-01-14').includes('1 record within reach'), say(next3, '2026-01-14').join(' | '));
