@@ -2,14 +2,16 @@
  * Targets and the numbers drawn from the log.
  *
  * The targets are the program's double progression: start at the bottom of the
- * range, add a rep a set each week at the same weight, and add weight once the
- * top is reached and every set would still be in the range with it. The reps
- * then asked are what each set was worth at the new weight, so no target is
- * easier than what was done. A set done at a weight of its own goes on from that
- * weight in the same way. Every week's target follows the weeks logged before
- * it; a week not yet logged is projected from the target before it. A block's
- * first week starts from the last time the movement was trained, on any day of
- * any cycle, and one never trained from its nearest relative in the log.
+ * range, add a rep a set each week at the same weight, and add weight as soon as
+ * every set would still be in the range with it. What more weight costs in reps
+ * is learned from the owner's own sets (`taught`), and so is what a superset takes
+ * from the second of two exercises for one muscle. The reps then asked are what
+ * each set was worth at the new weight, so no target is easier than what was
+ * done. A set done at a weight of its own goes on from that weight in the same
+ * way. Every week's target follows the weeks logged before it; a week not yet
+ * logged is projected from the target before it. A block's first week starts
+ * from the last time the movement was trained, on any day of any cycle, and one
+ * never trained from its nearest relative in the log.
  *
  * Pure functions of the log, so they run the same in the page and in
  * scripts/test-arete.mjs.
@@ -231,17 +233,17 @@ function twin(ctx: Ctx, x: Exercise, before: number): Point | null {
   return all.reduce<Point | null>((a, p) => (!a || inName(x.mv, p.x.mv) > inName(x.mv, a.x.mv) ? p : a), null);
 }
 
-/** The max a start weight is worked out from, and in words where it comes from: the log, or the owner's numbers. */
-function startFrom(ctx: Ctx, x: Exercise, before: number): { e: number; src: string; guess?: boolean } | null {
+/** The max a start weight is worked out from, and in words where it comes from: a session in the log, `like` it only where it is a guess, or the owner's numbers. */
+function startFrom(ctx: Ctx, x: Exercise, before: number): { e: number; src: string; by?: Point; like?: boolean } | null {
   const name = (p: Point): string => lower(MOVES[p.x.mv].name);
   if (!x.base) {
     // Alike is not the same: a tenth off, and the first set says the rest.
     const by = estimates(x, 0) && !onBody(x) ? twin(ctx, x, before) : null;
-    return by && { e: by.m * 0.9, src: `A first guess from your ${name(by)}`, guess: true };
+    return by && { e: by.m * 0.9, src: `A first guess from your ${name(by)}`, by, like: true };
   }
   const { lift, ratio, why } = x.base;
   const log = strength(ctx, x.mv, before);
-  if (log) return { e: log.e, src: `Start weight from your ${name(log.by)}` };
+  if (log) return { e: log.e, src: `Start weight from your ${name(log.by)}`, by: log.by };
   const e = ctx.lifts[lift]?.e;
   return e ? { e: e * ratio, src: `Start weight ${ratio === 1 ? '' : 'est. '}from your ${lower(LIFTS.find((l) => l.key === lift)!.name)}${why ? `, ${why}` : ''}` } : null;
 }
@@ -292,6 +294,105 @@ export function fit(ctx: Ctx, x: Exercise): Exercise {
   return { ...x, pins: Array.from({ length: place(kgs.at(-1)!) - low + 25 }, (_, i) => label.get(i + low) ?? Math.round(from + (i + low) * step)) };
 }
 
+/* --------------------------------------------- what the log teaches -- */
+
+/**
+ * What the log says of the owner, in two numbers: the constant of the rep formula, and the reps an exercise loses straight
+ * after another for the same muscle. By the books they are 30, where a tenth more weight takes four of ten reps, and two.
+ */
+export interface Taught {
+  R: number;
+  cost: number;
+  /** How much of that second number is the log's and not the books', from 0 to 1. */
+  sure: number;
+  /** How many sets they are learned from. */
+  n: number;
+}
+const BOOK: Taught = { R: 30, cost: 2, sure: 0, n: 0 };
+
+/** How tired an exercise finds its main muscle: 1 straight after another for it in a superset, a half after one it only helps in, else 0. */
+function tired(c: number, w: number, x: Exercise): number {
+  const row = grouped(dayList(w, x.day, c)).find((g) => g.some((y) => y.id === x.id)) ?? [];
+  const main = MOVES[x.mv].p[0];
+  const before = row.slice(0, row.findIndex((y) => y.id === x.id)).map((y) => MOVES[y.mv]);
+  return Math.max(0, ...before.map((m) => (m.p.includes(main) ? 1 : m.s?.includes(main) ? 0.5 : 0)));
+}
+
+/**
+ * The two numbers as they stood after each exercise logged, in order. Every set is held against the one before it that day and
+ * against those of the last time: what its reps came to, at the weight it was. A straight line goes through all of them, by
+ * least squares. It starts from the books, as if they had been seen already (30 give or take 15, and 2 give or take 1), so
+ * that a few sets alone do not decide it.
+ */
+function learn(ctx: Ctx): (Taught & { at: number })[] {
+  type Seen = { r: number; kg: number; after: number };
+  const last = new Map<string, Seen[]>();
+  let [rr, rc, cc, ry, cy, n] = [1 / 15 ** 2, 0, 1, BOOK.R / 15 ** 2, BOOK.cost, 0];
+  const see = (from: Seen[], to: Seen, share: number): void => {
+    const mean = (of: (s: Seen) => number): number => from.reduce((a, s) => a + of(s), 0) / from.length;
+    const [x, y, z] = [mean((s) => s.kg / to.kg) - 1, to.r - mean((s) => (s.r * s.kg) / to.kg), mean((s) => s.after) - to.after];
+    const v = share / 6; // taken as known: a set goes some two and a half reps its own way
+    rr += v * x * x; rc += v * x * z; cc += v * z * z; ry += v * x * y; cy += v * z * y;
+  };
+  return trained(ctx).map((p) => {
+    const body = onBody(p.x) ? bodyweightAt(ctx, p.t) : 0;
+    if (phaseOf(p.w) !== 'deload' && estimates(p.x, body)) {
+      const after = tired(p.c, p.w, p.x);
+      const sets = (p.e.r ?? []).flatMap((r, i) => { const kg = (kgAt(p.e, i) ?? NaN) + body; return r && kg > 0 ? [{ r, kg, after }] : []; });
+      const was = last.get(p.x.mv);
+      sets.forEach((s, i) => {
+        if (i) see([sets[i - 1]], s, 1);
+        if (was) see(was, s, 1 / sets.length);
+        if (i || was) n++;
+      });
+      if (sets.length) last.set(p.x.mv, sets);
+    }
+    const all = rr * cc - rc * rc;
+    const [R, cost] = [(ry * cc - cy * rc) / all, (rr * cy - rc * ry) / all];
+    return { at: order(p.c, p.w, p.day), n, R: Math.min(45, Math.max(5, R)), cost: Math.min(4, Math.max(0, cost)), sure: 1 - rr / all };
+  });
+}
+
+let looked: Ctx | null = null;
+let read: unknown[] = [];
+let lessons: ReturnType<typeof learn> = [];
+/**
+ * What the log has taught before a day of the program, or up to now: no target may know the sets it is asked of. The log is
+ * read again only once something in it is new, and looked through for that once a `ctx`: the page makes one for every view.
+ */
+export function taught(ctx: Ctx, before = Infinity): Taught {
+  if (ctx !== looked) {
+    const docs = Object.values(ctx.docs);
+    if (docs.length !== read.length || docs.some((d, i) => d !== read[i])) [read, lessons] = [docs, learn(ctx)];
+    looked = ctx;
+  }
+  return lessons.findLast((o) => o.at < before) ?? BOOK;
+}
+/** The reps a tenth more weight takes from a set of ten: the owner's, and those of the books. */
+export const tenth = (me: Taught): [own: number, usual: number] => [me, BOOK].map(({ R }) => (R + 10) * (1 - 1 / 1.1)) as [number, number];
+
+/**
+ * How far the reps asked were from those done, a set, over the last workouts (`off`). Each of them is asked again by today's
+ * rules from what was logged before that day, so that is what is put to the test. And how far apart two sets in a row at one
+ * weight are themselves (`apart`), as no target can be much closer than that. Null while there is little to go by.
+ */
+export function offBy(ctx: Ctx, workouts = 5): { off: number; apart: number } | null {
+  const all = full(ctx);
+  const off = [...new Set(all.map((p) => order(p.c, p.w, p.day)))].slice(-workouts).flatMap((day) => {
+    const then: Ctx = { ...ctx, docs: Object.fromEntries(Object.entries(ctx.docs).filter(([key]) => !(orderOf(key) >= day))) };
+    return all.filter((p) => order(p.c, p.w, p.day) === day).flatMap(({ x: ex, e, c, w }) => {
+      const [x, t] = [fit(then, ex), targetFor(then, ex, c, w)];
+      return t.kg == null ? [] : (e.r ?? []).flatMap((r, i) => {
+        const as = r && repsAt(then, x, t, { kg: e.kg, k: e.k, r: e.r.slice(0, i) }, i);
+        return as ? [Math.abs(as - r)] : [];
+      });
+    });
+  });
+  const apart = all.flatMap(({ e }) => (e.r ?? []).flatMap((r, i) => (r && e.r[i - 1] && kgAt(e, i) === kgAt(e, i - 1) ? [Math.abs(r - e.r[i - 1]!)] : [])));
+  const mean = (a: number[]): number => a.reduce((n, v) => n + v, 0) / a.length;
+  return off.length < 10 || apart.length < 10 ? null : { off: mean(off), apart: mean(apart) };
+}
+
 /* ------------------------------------------------------------ targets -- */
 
 /** The weeks trained in full: the intro and the deload are easier on purpose. */
@@ -299,7 +400,7 @@ const hard = (w: number): boolean => !['intro', 'deload'].includes(phaseOf(w));
 
 /** Reps in hand at a start weight: the exercise's own, and never none, as it is only an estimate. */
 const spare = (x: Exercise): number => Math.max(1, rirOf(x));
-/** The same in words. Many short sets, and what follows straight on another exercise, are light for a reason. */
+/** The same in words. Many short sets are light for a reason. */
 const short = (x: Exercise): string => spare(x) > 4 ? 'light on purpose' : `${spare(x)} ${spare(x) === 1 ? 'rep' : 'reps'} short of failure`;
 /** A weight the exercise can be done at: the plate or the pin under this one, or the nearest. */
 const load = (x: Exercise, kg: number, near = false): number => {
@@ -318,6 +419,15 @@ const startReps = (x: Exercise, e: number, kg: number, body = 0): number =>
   Math.max(x.lo!, Math.min(x.hi!, goodFor(e, kg + body) - spare(x)));
 /** The exercise as its own sets show it: those were as tired as the next ones will be, so two reps in hand are the most it takes. */
 const shown = (x: Exercise): Exercise => ({ ...x, rir: Math.min(spare(x), 2) });
+/**
+ * The fewest reps a weight is still right with: one short of the range, or six where that starts higher. Sets of six build as
+ * much muscle as sets of twenty when they are as hard, so a weight the owner chose above the range is theirs to keep.
+ */
+const least = (x: Exercise): number => Math.min(x.lo! - 1, 6);
+/** The reps to ask for where a set is worth `as`: in the range, its bottom for one short of that, and no fewer than `min` where it is further off. */
+const ask = (x: Exercise, as: number, min = least(x)): number => Math.min(x.hi!, Math.max(as === x.lo! - 1 ? x.lo! : min, as));
+/** The bottom of the range for an owner who trains under it: eight reps, where the card's own starts higher. */
+const lowered = (x: Exercise): Exercise => ({ ...x, lo: Math.min(x.lo!, 8) });
 /** No weight is under nothing, and no help is a weight. */
 const within = (x: Exercise, kg: number): number => (x.k === 'as' ? Math.min(0, kg) : Math.max(0, kg)) || 0;
 
@@ -329,19 +439,25 @@ const within = (x: Exercise, kg: number): number => (x.k === 'as' ? Math.min(0, 
 const allOut = (x: Exercise, w: number): boolean =>
   /last set/i.test(x.t) && phaseOf(w) !== 'deload' && (phaseOf(w) === 'limit' || !/limit week/i.test(x.t));
 
-/** How many reps a max is good for at a weight, by the same estimate as `e1rm`. */
-const repsOf = (max: number, kg: number): number => 30 * (max / kg - 1);
+/** What a set comes to, to tell its reps at one weight from those at another: a max by the rep formula, `R` being its constant (`taught`). */
+const maxOf = (kg: number, reps: number, R: number): number => kg * (1 + reps / R);
+/** How many reps a max is good for at a weight, by the same formula. */
+const repsOf = (max: number, kg: number, R = BOOK.R): number => R * (max / kg - 1);
+/** The most the sets of a session come to, `body` being what is lifted with the weight. */
+const bestOf = (L: Sets, body: number, R: number): number =>
+  Math.max(0, ...(L.r ?? []).map((v, i) => (v && kgAt(L, i) != null ? maxOf(kgAt(L, i)! + body, v, R) : 0)));
 /** The same as reps to ask for: most of one is one, and half of one is none. */
-const goodFor = (max: number, kg: number): number => Math.floor(repsOf(max, kg) + 0.25);
+const goodFor = (max: number, kg: number, R = BOOK.R): number => Math.floor(repsOf(max, kg, R) + 0.25);
 /** Whether weights can be told apart by an estimated max: not for holds, steps and bare bodyweight, nor where the body lifted was never weighed. */
 const estimates = (x: Exercise, body: number | null): body is number => body != null && x.lo != null && !KINDS[x.k].bw && !KINDS[x.k].sec && x.k !== 'st';
 
 /**
  * The reps the plan asks of set `i` at the weight it is at, `L` being the card
  * as it stands. At the target's weight they are the target's. At one of its
- * own, what makes it worth as much as that, or as the best set before it: fewer
- * at a heavier weight, more at a lighter one, as far as the range goes. A
- * working weight heavier than the target's starts from the bottom of the range.
+ * own, what makes it worth as much as that, or as the best set before it, by
+ * what the log says a rep is worth: fewer at a heavier weight, more at a
+ * lighter one, as far as the range goes. Where the target has no weight, the
+ * sets before it say what this one can do.
  */
 export function plannedAt(ctx: Ctx, x: Exercise, t: Target, L: Sets, i: number): number | null {
   const j = Math.min(i, (t.n ?? x.s) - 1); // one added past the plan is asked for what the last planned one is
@@ -351,10 +467,12 @@ export function plannedAt(ctx: Ctx, x: Exercise, t: Target, L: Sets, i: number):
   if (r == null || kg == null || kg === to) return r;
   const body = onBody(x) ? bodyweightAt(ctx, undefined) : 0;
   const before = L.r.slice(0, i).flatMap((v, n) => (v ? [{ kg: kgAt(L, n)!, r: v }] : []));
-  if (to == null || !estimates(x, body)) return (to == null ? before.some((b) => b.kg < kg) : kg > to) ? x.lo : r;
-  const max = Math.max(e1rm(to + body, r), ...before.map((b) => e1rm(b.kg + body, b.r)));
-  const as = Math.ceil(repsOf(max, kg + body) - 1e-9);
-  return kg > to ? Math.min(x.lo!, Math.max(L.k?.[i] == null ? x.lo! : 1, as)) : Math.max(r, Math.min(x.hi!, as));
+  if (!estimates(x, body)) return to != null && kg > to ? x.lo : r;
+  const { R } = taught(ctx);
+  const max = Math.max(0, ...(to == null ? [] : [maxOf(to + body, r, R)]), ...before.map((b) => maxOf(b.kg + body, b.r, R)));
+  if (!max) return r;
+  const as = Math.max(1, Math.min(x.hi!, Math.ceil(repsOf(max, kg + body, R) - 1e-9)));
+  return to == null ? as : kg > to ? Math.min(r, as) : Math.max(r, as);
 }
 
 /**
@@ -434,9 +552,9 @@ export const wasText = (s: NextSet): string =>
 /**
  * The weight for the sets still to come, after one that left its range: what
  * that set's estimated max gives for the bottom of it. Heavier after one past
- * the top; lighter after one under it, where the others would by the same
- * measure end more than a rep short too. Null where the weight is right, or
- * where nobody can say.
+ * the top; lighter after one far under it (`least`), where the others would by
+ * the same measure end there too. Null where the weight is right, or where
+ * nobody can say.
  */
 export function fromHere(ctx: Ctx, x: Exercise, L: Sets): number | null {
   const i = L.r.findLastIndex((v) => v != null);
@@ -444,49 +562,70 @@ export function fromHere(ctx: Ctx, x: Exercise, L: Sets): number | null {
   const at = i < 0 ? null : kgAt(L, i);
   if (at == null || !estimates(x, body)) return null;
   const now = L.kg ?? at;
+  const { R } = taught(ctx);
   const max = e1rm(at + body, L.r[i]!);
   if (L.r[i]! > x.hi!) {
     const kg = startKg(shown(x), max, body);
     return kg > Math.max(at, now) ? kg : null;
   }
-  if (L.r[i]! >= x.lo! || repsOf(max, now + body) > x.lo! - 1.01) return null;
-  const kg = startKg(shown(x), max, body, true);
+  if (Math.max(L.r[i]!, goodFor(maxOf(at + body, L.r[i]!, R), now + body, R)) >= least(x)) return null;
+  const kg = startKg(shown(lowered(x)), max, body, true);
   return kg < now && (kg || onBody(x)) ? kg : null;
 }
+
+/** The reps a superset takes or gives back where an exercise finds its muscle more or less tired than the last time, and in words. */
+function place({ cost }: Taught, now: number, then: number): { n: number; say: string } {
+  const n = Math.round(cost * (now - then));
+  const by = `${Math.abs(n)} ${Math.abs(n) === 1 ? 'rep' : 'reps'}`;
+  return { n, say: !n ? '' : n > 0 ? `; ${by} fewer, right after another for the same muscle` : `; ${by} more, as nothing tires the muscle before it now` };
+}
+/** Sets as they would have gone with `n` reps less in them. */
+const minus = <T extends Sets>(L: T, n: number): T => (n ? { ...L, r: L.r.map((v) => v && Math.max(1, v - n)) } : L);
 
 /** The target of the first week an exercise is on its day, `w0`. */
 function first(ctx: Ctx, x: Exercise, c: number, w0: number): Target {
   const k = KINDS[x.k];
+  const me = taught(ctx, order(c, w0, x.day));
+  const now = tired(c, w0, x);
+  // In a superset the card keeps reps in hand for what the exercise before it takes: here that is what the log says it does.
+  const alone = now ? { ...x, rir: 1 } : x;
+  const held = (n: number): Exercise => ({ ...alone, rir: spare(alone) + Math.max(0, n) });
   // Trained before, in this cycle or another: its last full week is what there is to beat.
   const was = history(ctx, x.mv).filter((p) => order(p.c, p.w, 0) < order(c, w0, 0) && phaseOf(p.w) !== 'deload').at(-1);
   const when = was && (was.c === c ? `week ${was.w}` : `cycle ${was.c}`);
   const body = onBody(x) ? bodyweightAt(ctx, was?.t) : 0;
+  const less = was && !k.sec ? place(me, now, tired(was.c, was.w, was.x)) : { n: 0, say: '' };
   if (was && (k.bw || k.sec || (was.x.lo === x.lo && was.x.hi === x.hi))) {
-    const s = next(x, was.e, body);
-    return { ...s, why: `${(s.kg ?? 0) < (mainOf(was.e, x.s) ?? 0) ? 'After' : 'Beat'} ${when}: ${lower(s.why)}` };
+    const s = next(x, minus(was.e, less.n), body, me.R);
+    return { ...s, why: `${(s.kg ?? 0) < (mainOf(was.e, x.s) ?? 0) ? 'After' : 'Beat'} ${when}: ${lower(s.why)}${less.say}` };
   }
   if (was?.e.kg != null) {
     // In another rep range: the weight its estimated max gives for this one.
     if (x.k === 'st' || body == null) return { kg: was.e.kg, r: fill(x.s, x.lo), why: `The weight of ${when}` };
-    const max = was.m || e1rm(was.e.kg + body, was.x.lo!);
-    const kg = startKg(x, max, body);
-    const r = startReps(x, max, kg, body);
-    return { kg, r: fill(x.s, r), why: `Worked out from ${when} for ${r} reps, ${short(x)}` };
+    // The weight by the books, which is the smaller step down; the reps at it by the owner's own sets.
+    const kg = startKg(held(less.n), was.m || e1rm(was.e.kg + body, was.x.lo!), body);
+    const best = bestOf(was.e, body, me.R) || maxOf(was.e.kg + body, was.x.lo!, me.R);
+    const r = ask(x, goodFor(best, kg + body, me.R) - spare(alone) - less.n);
+    return { kg, r: fill(x.s, r), why: `Worked out from ${when} for ${r} reps, ${short(alone)}${less.say}` };
   }
   if (k.bw) return { kg: null, r: fill(x.s, x.lo), why: x.lo ? `At least ${x.lo} clean reps a set, and as many more as you can` : 'As many clean reps as you can' };
   if (k.sec) return { kg: null, r: fill(x.s, x.lo), why: `Hold ${x.lo} seconds` };
   if (x.k === 'bx') return { kg: 0, r: fill(x.s, x.lo), why: `Bodyweight first: add weight once every set reaches ${x.hi}` };
-  if (x.k === 'as') return { kg: null, r: fill(x.s, x.lo), why: `Set the help so that you could do ${x.lo! + spare(x)}, do ${x.lo}, then log it` };
+  /** The reps to be good for with the muscle fresh, at a weight nobody knows yet. */
+  const fresh = x.lo! + spare(held(place(me, now, 0).n));
+  if (x.k === 'as') return { kg: null, r: fill(x.s, x.lo), why: `Set the help so that you could do ${fresh}, do ${x.lo}, then log it` };
   const from = startFrom(ctx, x, order(c, w0, x.day));
   if (from) {
-    const kg = startKg(x, from.e, 0, from.guess);
-    if (kg) return { kg, r: fill(x.s, x.pins ? startReps(x, from.e, kg) : x.lo), why: `${from.src}, ${short(x)}` };
+    const { n } = place(me, now, from.by ? tired(from.by.c, from.by.w, from.by.x) : 0);
+    const kg = startKg(held(n), from.e, 0, from.like);
+    const r = from.like ? ask(x, goodFor(0.9 * bestOf(from.by!.e, 0, me.R), kg, me.R) - spare(alone) - n) : x.pins ? startReps(held(n), from.e, kg) : x.lo;
+    if (kg) return { kg, r: fill(x.s, r), why: `${from.src}, ${short(alone)}${n > 0 ? ', and lighter right after another for the same muscle' : ''}` };
   }
   // One number, as in 20 steps: that is the weight's whole job. Many short sets have one too, but start far from failure, and say so.
   const fixed = x.lo === x.hi && x.rir == null;
   const why = fixed ? `Find a weight you can finish ${x.lo}${unitOf(x)} with`
     : x.s === 1 && allOut(x, w0) ? `Find a weight for ${x.lo}–${x.hi} reps, do all you can`
-    : `Find a weight you could do ${x.lo! + spare(x)} times, do ${x.lo}`;
+    : `Find a weight you could do ${fresh} times, do ${x.lo}`;
   return { kg: null, r: fill(x.s, x.lo), why: `${why}, then log it` };
 }
 
@@ -496,14 +635,16 @@ function first(ctx: Ctx, x: Exercise, c: number, w0: number): Target {
  * them. A heavier set that was too heavy for the range counts for the reps it
  * was worth at the weight of the others, unless that is well past the range,
  * and a lighter one that has caught up goes on with them. And what a set can
- * take, the fresher ones before it can too. `body` is what the body weighs
- * where it is lifted too, null where nobody knows.
+ * take, the fresher ones before it can too: a weight found on the last set is
+ * where the next session starts. `body` is what the body weighs where it is
+ * lifted too, null where nobody knows, and `R` what the log says a rep is worth.
  */
-export function next(x: Exercise, b: Sets & { proj?: boolean }, body: number | null = 0): Target {
+export function next(x: Exercise, b: Sets & { proj?: boolean }, body: number | null = 0, R = BOOK.R): Target {
   // No rep at a weight of its own says nothing of that weight, nor of the others'.
   const sets = (b.r ?? []).map((v, i) => ({ r: v || b.k?.[i] == null ? v : null, kg: kgAt(b, i) }));
-  // Of more sets than were planned, the light ones before the working weight were a warm-up.
-  while (sets.length > x.s && sets[0].r && sets[0].kg! < Math.max(...sets.map((s) => (s.r && s.kg) || 0))) sets.shift();
+  // Of more sets than were planned, the light ones before the working weight were a warm-up, and one too heavy for the range before others in it was a try.
+  const tried = (s: { r: number | null }): boolean => x.lo != null && !!s.r && s.r < x.lo - 1 && sets.some((o) => o.r && o.r >= x.lo! && o.r <= x.hi!);
+  while (sets.length > x.s && sets[0].r && (sets[0].kg! < Math.max(...sets.map((s) => (s.r && s.kg) || 0)) || tried(sets[0]))) sets.shift();
   const most = mainOf({ kg: b.kg, r: sets.map((s) => s.r), k: sets.map((s) => s.kg) }, x.s);
   // One added after them never counts against them. It shows what they can do, at their weight or at a heavier one.
   for (const e of sets.splice(x.s)) {
@@ -514,55 +655,69 @@ export function next(x: Exercise, b: Sets & { proj?: boolean }, body: number | n
   const r = sets.map((s) => s.r);
   // A set not done was meant for the weight box, unless the others had to go lighter than that.
   const at = Array.from({ length: Math.max(x.s, r.length) }, (_, i) => (r[i] == null ? Math.min(b.kg ?? most!, most!) : (sets[i].kg ?? most!)));
-  if (most == null || at.every((w) => w === most)) return level(x, { ...b, kg: most, r }, body);
+  /** The weight most of the sets are asked for at, and that of each of the others. */
+  const settled = (kgs: (number | null)[], like: number | null): Pick<Target, 'kg' | 'k'> => {
+    const kg = usual(kgs, like);
+    return { kg, ...(kgs.some((v) => v !== kg) ? { k: kgs.map((v) => (v === kg ? null : v)) } : {}) };
+  };
+  if (most == null || at.every((w) => w === most)) {
+    const t = level(x, { ...b, kg: most, r }, body, 0, R);
+    return t.k ? { ...t, ...settled(t.r.map((_, i) => kgAt(t, i)), most) } : t;
+  }
   const sized = estimates(x, body);
-  const max = (i: number): number => (sized && r[i] ? e1rm(at[i] + body, r[i]!) : 0);
+  const max = (i: number): number => (sized && r[i] ? maxOf(at[i] + body, r[i]!, R) : 0);
   /** The reps set `i` was worth at a weight. */
-  const worth = (i: number, w: number): number => goodFor(max(i), w + (body ?? 0));
+  const worth = (i: number, w: number): number => goodFor(max(i), w + (body ?? 0), R);
   /** The places of the sets at each weight, and what those are asked for next: heavier sets after them may show that they can take a step. */
   const by = new Map([...new Set(at)].map((w) => {
     const own = at.flatMap((v, i) => (v === w ? [i] : []));
     const later = at.map((v, i) => (v > w && i > own.at(-1)! ? max(i) : 0));
-    return [w, { own, ...level({ ...x, s: own.length }, { kg: w, r: own.filter((i) => i < r.length).map((i) => r[i]) }, body, Math.max(...later)) }];
+    return [w, { own, ...level({ ...x, s: own.length }, { kg: w, r: own.filter((i) => i < r.length).map((i) => r[i]) }, body, Math.max(...later), R) }];
   }));
   const to = (w: number): number => by.get(w)!.kg!;
   /** The best set at a weight. */
   const top = (w: number): number => by.get(w)!.own.reduce((a, i) => ((r[i] ?? 0) > (r[a] ?? 0) ? i : a));
-  /** Whether a weight is right for the range: its best set came within a rep of it. */
-  const right = (w: number): boolean => !sized || r[top(w)] == null || r[top(w)]! >= x.lo! - 1;
+  /** Whether a weight is one to go on from: its best set had reps enough (`least`). */
+  const right = (w: number): boolean => !sized || r[top(w)] == null || r[top(w)]! >= least(x);
   // Where most were too heavy, the heaviest of the others that is right leads them.
   const main = right(most) ? most : [...by.keys()].filter((w) => w < most && right(w)).reduce((a, w) => (a == null || w > a ? w : a), null as number | null) ?? most;
   // The weight those at each go on from: their own, or the next one down that was right. For a rep past the top of the range there none is changed.
   const goOn = new Map([[main, main]]);
   let under = main;
   for (const w of [...by.keys()].sort((a, b) => a - b)) {
-    if (w > main && to(w) > to(under) && (right(w) || (to(w) < w && worth(top(w), to(under)) > x.hi! + 1))) under = w;
+    if (w > main && (right(w) ? to(w) >= to(under) : to(w) > to(under) && to(w) < w && worth(top(w), to(under)) > x.hi! + 1)) under = w;
     goOn.set(w, w >= main ? under : to(w) < to(main) ? w : main);
   }
   let from = at.map((w) => goOn.get(w)!);
-  for (let i = from.length - 2; i >= 0; i--) if (to(from[i]) < to(from[i + 1])) from[i] = from[i + 1];
+  const well = (w: number): boolean => !sized || r[top(w)] == null || r[top(w)]! >= lowered(x).lo!;
+  // What a later set can take, the ones before it can too: also where their own step would only bring them there.
+  for (let i = from.length - 2; i >= 0; i--) if ((to(from[i + 1]) - to(from[i]) || from[i + 1] - from[i]) > 0 && well(from[i + 1])) from[i] = from[i + 1];
   // Three weights are the owner's own plan while each was right. Once one had to be worked out again, two will do: the top one, and one lighter for the rest.
   const [high, low] = [Math.max(...from.map(to)), from.reduce((a, w) => (to(w) < to(a) ? w : a))];
   if (new Set(from.map(to)).size > 2 && at.some((w) => to(w) < w)) from = from.map((w) => (to(w) === high ? w : low));
-  const kgs = from.slice(0, x.s).map(to);
-  const kg = usual(kgs, to(main))!;
-  const out = from.slice(0, x.s).map((w, i) => {
+  const kgs: number[] = [];
+  const out: (number | null)[] = [];
+  for (const [i, w] of from.slice(0, x.s).entries()) {
     const g = by.get(w)!;
-    if (w === at[i]) return g.r[g.own.indexOf(i)];
-    // One that comes over is asked for what it was worth there, and a rep more where that weight is not new:
-    // no more than the one before it at that weight, which is fresher, and no less than the one after.
-    const as = worth(i, g.kg!) + (g.kg === w || g.kg === at[i] ? 1 : 0);
-    const j = g.own.filter((n) => n < i).length;
-    return Math.max(g.r[j] ?? x.lo!, Math.min(g.r[j - 1] ?? x.hi!, as));
-  });
+    // Its own place among the sets at that weight, or for one that comes over that of the set after it there.
+    const j = Math.min(g.own.length - 1, g.own.filter((n) => n < i).length);
+    const kg = kgAt(g, j)!;
+    // One that comes over is asked for what it was worth there, and a rep more where that weight is not new, but no less than the one after it.
+    const as = w === at[i] ? g.r[j] : Math.max(g.own[j] > i ? g.r[j]! : 1, Math.min(x.hi!, worth(i, kg) + (kg === w || kg === at[i] ? 1 : 0)));
+    // And never more than the one before it at that weight, which is fresher.
+    out.push(as != null && i && kgs[i - 1] === kg ? Math.min(out[i - 1] ?? as, as) : as);
+    kgs.push(kg);
+  }
   // Why, in a few words: what the sets at each weight lead to, and what the one too heavy to go on from was worth at the weight of the others.
   const goes = [...new Set(from)].filter((w) => by.get(w)!.own.some((i) => r[i] != null));
   const say = new Set(goes.map((w) => by.get(w)!.say));
-  const why = goes.length < 2 ? by.get(goes[0] ?? main)!.why : say.size < 2 ? `Every set at its own weight, ${[...say][0]}` : goes.map((w) => `${kgText(x, w)}: ${by.get(w)!.say}`).join('; ');
+  // Sets that were still on the way to a weight start at it now.
+  const late = kgs.findIndex((w, i) => r[i] && at[i] < w && by.has(w) && to(w) === w);
+  const why = late >= 0 ? `Start at ${kgText(x, kgs[late])}, the weight you came to last time; ${by.get(kgs[late])!.say}` : goes.length < 2 ? by.get(goes[0] ?? main)!.why : say.size < 2 ? `Every set at its own weight, ${[...say][0]}` : goes.map((w) => `${kgText(x, w)}: ${by.get(w)!.say}`).join('; ');
   const over = Math.max(...at.filter((w) => !from.includes(w) && to(w) < w));
   const i = over > -Infinity ? top(over) : -1;
   return {
-    kg, r: out, ...(kgs.some((v) => v !== kg) ? { k: kgs.map((v) => (v === kg ? null : v)) } : {}),
+    ...settled(kgs, to(main)), r: out,
     why: i < 0 ? why : `${why}; ${kgText(x, over)} × ${r[i]} counts as ${worth(i, to(from[i]))} reps at ${kgText(x, to(from[i]))}`,
   };
 }
@@ -571,10 +726,11 @@ export function next(x: Exercise, b: Sets & { proj?: boolean }, body: number | n
 const PAST = 5;
 
 /**
- * The double progression of the sets done at one weight. `can` is the most a heavier set after them showed, as an estimated
- * max; `say` is the reason in a few words, for a card that has one for each of two weights.
+ * The double progression of the sets done at one weight: more of it as soon as every set would still be in the range, and
+ * one more rep a set until then. `can` is the most a heavier set after them showed, as an estimated max; `say` is the reason
+ * in a few words, for a card that has one for each of two weights.
  */
-function level(x: Exercise, b: Pick<Entry, 'kg' | 'r'> & { proj?: boolean }, body: number | null, can = 0): Target & { say?: string } {
+function level(x: Exercise, b: Pick<Entry, 'kg' | 'r'> & { proj?: boolean }, body: number | null, can = 0, R = BOOK.R): Target & { say?: string } {
   const k = KINDS[x.k];
   const n = x.s;
   // Sets the owner took off that day were not asked for: the others decide.
@@ -605,19 +761,29 @@ function level(x: Exercise, b: Pick<Entry, 'kg' | 'r'> & { proj?: boolean }, bod
   if (top && b.kg == null && b.proj) return { kg: null, r: fill(n, hi), why: `Log ${helped ? 'the help' : 'your weight'} to get a target here` };
   if (top && b.kg == null) return { kg: null, r: fill(n, lo), why: `Every set hit ${hi}: ${helped ? 'take some help off' : 'go heavier'} and back to ${lo}` };
   if (top && helped && !b.kg) return { kg: 0, r: fill(n, hi), why: 'You need no help any more: go on to the one without a machine' };
-  const sized = b.kg != null && estimates(x, body);
   const was = (b.kg ?? 0) + (body ?? 0);
+  const sized = b.kg != null && was > 0 && estimates(x, body);
   /** The reps a set of `v` was worth at another weight. */
-  const worth = (v: number, kg: number): number => goodFor(e1rm(was, v), kg + (body ?? 0));
-  const step = b.kg == null ? null : heavier(x, b.kg);
-  if (step != null && hit.length === asked && (top || (sized && hit.length && Math.max(...hit) >= hi && lo < hi && able.every((v) => v == null || worth(v, step) >= lo)))) {
-    // Every set past the top, as after the rep range came down: one step would leave it too light for weeks.
-    const far = sized && hit.every((v) => v > hi) ? startKg(shown(x), e1rm(was, Math.max(...hit)), body!) : step;
-    if (far > step) return { kg: far, r: fill(n, lo), why: `Every set went past ${hi}: worked out again for ${lo} reps, ${short(shown(x))}`, say: `every set went past ${hi}, so heavier` };
-    // 2.5 kg is a fifth of a light dumbbell, and a pin can be a third more. The reps go on past the top until they pay for such a step: one short of the bottom there.
-    const need = sized && lo < hi && was > 0 ? Math.ceil(30 * (((step + body!) / was) * (1 + lo / 30) - 1) - 1.001) : 0;
+  const worth = (v: number, kg: number): number => goodFor(maxOf(was, v, R), kg + (body ?? 0), R);
+  const best = Math.max(0, ...hit);
+  // Who trains under the range by choice has a range of their own, from eight reps: more weight comes before more reps there too.
+  const from = sized && best && best < lo - 1 ? lowered(x).lo! : lo;
+  /** Whether every set would still be in the range at a weight. */
+  const keeps = (kg: number): boolean => sized && best > 0 && lo < hi && able.every((v) => v == null || worth(v, kg) >= from);
+  let step = b.kg == null ? null : heavier(x, b.kg);
+  // Where the steps are small for the weight, as many as make a twentieth of it.
+  while (step != null && heavier(x, step) > step && heavier(x, step) + (body ?? 0) <= was * 1.05 && keeps(heavier(x, step))) step = heavier(x, step);
+  /** A set not done is asked for as much as the one before it. */
+  const filled = (l: (number | null)[]): number[] => l.reduce<number[]>((a, v) => [...a, v ?? a.at(-1) ?? lo], []);
+  if (step != null && hit.length === asked && (top || keeps(step))) {
+    // Every set can go past the top, as after the rep range came down: one step would leave it too light for weeks. The weight is
+    // the one the books give for the bottom, or the owner's own sets for the top, so that the reps are in the range by either.
+    const far = sized && able.every((v) => v == null || v > hi) ? Math.max(startKg(shown(x), e1rm(was, best), body!), within(x, load(x, maxOf(was, best, R) / (1 + hi / R) - body!))) : step;
+    if (far > step) return { kg: far, r: fill(n, lo), why: `You can do more than ${hi}, so worked out again for ${lo} reps, ${short(shown(x))}`, say: `you can do more than ${hi}, so heavier` };
+    // 2.5 kg is a fifth of a light dumbbell, and a pin can be a third more. The reps go on past the top until the weight is right after such a step.
+    const need = sized && lo < hi && was > 0 ? Math.ceil(repsOf(maxOf(step + body!, least(x), R), was, R) - 0.25) : 0;
     const goal = Math.min(need, hi + PAST);
-    if (top && Math.min(...hit) < goal && repsOf(can, step + (body ?? 0)) < lo - 1) {
+    if (top && Math.min(...hit) < goal && goodFor(can, step + (body ?? 0), R) < least(x)) {
       return {
         kg: b.kg,
         r: able.map((v) => (v == null ? hi : v < goal ? v + 1 : v)),
@@ -626,30 +792,40 @@ function level(x: Exercise, b: Pick<Entry, 'kg' | 'r'> & { proj?: boolean }, bod
       };
     }
     // As many as the set was worth there, or as a heavier one after it showed, so that more weight never asks for less than was done.
-    const at = able.map((v) => {
-      const as = sized ? Math.max(worth(v ?? Math.min(...hit), step), goodFor(can, step + body!)) : lo;
-      return as < lo - 1 && goal < need ? Math.max(1, as) : Math.max(lo, Math.min(hi, as));
-    });
+    const at = filled(able.map((v) => v && (sized ? ask({ ...x, lo: from }, Math.max(worth(v, step), goodFor(can, step + body!, R)), 1) : lo)));
     const by = helped ? `take ${fmt(step - b.kg!)} kg of help off` : x.pins ? `go up to ${fmt(step)} kg` : `add ${fmt(step - b.kg!)} kg`;
-    const did = top ? `Every set hit ${hi}${unitOf(x)}` : `Your best set hit ${hi} and the others keep up`;
-    return { kg: step, r: at, why: `${did}: ${by}${at.every((v) => v === lo) ? `, back to ${lo}` : ''}`, say: by };
+    const why = top ? `Every set hit ${hi}${unitOf(x)}: ${by}${at.every((v) => v === lo) ? `, back to ${lo}` : ''}` : `${upper(by)}, as every set should still make ${from} reps`;
+    return { kg: step, r: at, why, say: by };
   }
-  if (hit.some((v) => v < lo)) {
-    // Not even the best set within a rep of the range: the weight is too heavy, and more weeks at it would not change that.
+  if (best && best < least(x) && sized) {
+    // Not even the best set had reps enough: the weight is too heavy, and more weeks at it would not change that.
     // To the nearest step, as the one below can be far too light where the weight is small.
-    const best = Math.max(...hit);
-    const less = best < lo - 1 && sized ? startKg(shown(x), e1rm(was, best), body!, true) : null;
-    if (less != null && less < b.kg! && (less || onBody(x)) && worth(best, less) <= hi + PAST) {
-      return { kg: less, r: fill(n, startReps(shown(x), e1rm(was, best), less, body!)), why: `Too heavy for ${lo} reps, so worked out again, ${short(shown(x))}`, say: `too heavy for ${lo} reps, so ${kgText(x, less)}` };
+    const less = startKg(shown(lowered(x)), e1rm(was, best), body!, true);
+    const as = worth(best, less) - spare(shown(x));
+    if (less < b.kg! && (less || onBody(x)) && as <= hi) {
+      return { kg: less, r: fill(n, ask({ ...x, lo: from }, as)), why: `Too heavy for ${from} reps, so worked out again, ${short(shown(x))}`, say: `too heavy for ${from} reps, so ${kgText(x, less)}` };
     }
   }
   // One more than each set did, never less than it did, and as many as a heavier set after it showed. One not typed is asked for what those after it can do.
-  const showed = sized ? goodFor(can, was) : 0;
-  const more = able.map((v) => (v == null ? lo : Math.max(v, Math.min(hi, Math.max(v + 1, showed)))));
+  const showed = sized ? goodFor(can, was, R) : 0;
+  const more = filled(able.map((v) => v && Math.max(v, Math.min(hi, Math.max(v + 1, showed)))));
+  // The sets at the top go up on their own where the ones after them, which are more tired, are more than two weeks behind.
+  const lead = step == null || !sized || lo === hi || hit.length < asked || able.every((v) => v == null || worth(v + 2, step) >= from) ? 0
+    : able.filter((v) => v != null && v >= hi && worth(v, step) >= from).length;
+  if (lead) {
+    const [first, them] = lead === 1 ? ['first set', 'it'] : [`first ${lead} sets`, 'them'];
+    return {
+      kg: b.kg,
+      r: more.map((v, i) => (i < lead ? ask(x, worth(able[i]!, step!)) : v)),
+      k: more.map((_, i) => (i < lead ? step : null)),
+      why: `Your ${first} hit ${hi}: ${kgText(x, step!)} for ${them}, 1 more rep for the rest`,
+      say: `${kgText(x, step!)} for the ${first}, 1 more rep for the rest`,
+    };
+  }
   return {
     kg: b.kg,
     r: more,
-    why: lo === hi ? `${same}, finish every set` : `${same}, 1 more rep a set${more.some((v) => v < lo) ? `, until every set reaches ${lo}` : ''}`,
+    why: lo === hi ? `${same}, finish every set` : `${same}, 1 more rep a set${more.some((v) => v < from) ? `, until every set reaches ${from}` : ''}`,
     say: lo === hi ? 'finish every set' : '1 more rep a set',
   };
 }
@@ -660,12 +836,12 @@ const setsIn = (x: Exercise, w: number, L?: Entry | null): number => {
   return Math.min(n, L?.r?.length || n);
 };
 
-function deload(x: Exercise, b: Sets, body: number | null): Target {
+function deload(x: Exercise, b: Sets, body: number | null, R: number): Target {
   const n = Math.ceil(x.s / 2);
   const k = KINDS[x.k];
   const kg = mainOf(b, x.s);
   return {
-    kg: kg == null ? kg : Math.min(kg, next(x, b, body).kg ?? kg), // not at a weight that was too heavy
+    kg: kg == null ? kg : Math.min(kg, next(x, b, body, R).kg ?? kg), // not at a weight that was too heavy
     n,
     r: Array.from({ length: x.s }, (_, i) => (i < n && !k.bw ? x.lo : null)),
     why: `Deload: ${n} of ${x.s} sets, ${k.bw || k.sec ? 'keep them easy' : 'stop 3 reps short'}`,
@@ -681,7 +857,10 @@ export function plan(ctx: Ctx, ex: Exercise, c: number, w0: number): Target[] {
   // Swapped in, or added, after the first week: there is no week before to go on from.
   const isNew = (w: number) => w === w0 || (!!b.proj && !dayList(w - 1, x.day, c).some((y) => y.id === x.id));
   for (let i = 0; i < 6; i++) {
-    const s: Target = i === 5 ? deload(x, b, body) : isNew(w0 + i) ? first(ctx, x, c, w0 + i) : next(x, b, body);
+    const me = taught(ctx, order(c, w0 + i, x.day));
+    const less = i && !KINDS[x.k].sec ? place(me, tired(c, w0 + i, x), tired(c, w0 + i - 1, x)) : { n: 0, say: '' };
+    const was = i === 5 || isNew(w0 + i) ? null : next(x, minus(b, less.n), body, me.R);
+    const s: Target = i === 5 ? deload(x, b, body, me.R) : was ? { ...was, why: was.why + less.say } : first(ctx, x, c, w0 + i);
     out.push(allOut(x, w0 + i) ? { ...s, up: true } : s);
     const L = got(ctx, c, x, w0 + i);
     b = L ? { ...L, kg: L.kg ?? s.kg } : { ...s, proj: true };
@@ -879,6 +1058,11 @@ export function metricOf(mv: string, ctx: Ctx): { label: string; unit: string; h
 
 /** Order of two sessions in the program: cycle, then week, then day. */
 const order = (c: number, w: number, d: number): number => (c * 100 + w) * 10 + d;
+/** The same of a session by its key in the log, and no number for any other document there. */
+const orderOf = (key: string): number => {
+  const m = /^s:c(\d+)-w(\d+)-d(\d)$/.exec(key);
+  return m ? order(+m[1], +m[2], +m[3]) : NaN;
+};
 
 /** Every session a movement was trained in, on any day of any cycle, in order; with none named, every movement's. */
 function trained(ctx: Ctx, mv?: string): Done[] {
@@ -1399,8 +1583,11 @@ export function advice(ctx: Ctx, now: string, days: readonly Ahead[], cardio: nu
   if (stuck.length) out.push({ head: `${names(stuck)}: no gain in three sessions`, say: 'Do one set less of it next time and give every one of them all you have. If that does not move it, swap it for one under Alternatives.', mv: stuck[0] });
   // The first set under its range: what it costs is every set after it.
   const latest = [...new Map(recent.filter((p) => estimates(p.x, 0)).map((p) => [p.x.mv, p])).values()];
-  const heavy = latest.filter((p) => (p.e.r?.[0] ?? 99) < p.x.lo! - 1);
+  const heavy = latest.filter((p) => (p.e.r?.[0] ?? 99) < least(p.x));
   if (heavy.length > 1) out.push({ head: `The first set was too heavy in ${heavy.length} of ${latest.length} exercises`, say: `${names(heavy.map((p) => p.x.mv))}. A first set far under its range leaves less for all the sets after it. The weights are worked out again: start at the one the card says.` });
+  // Sets on the way up to a weight that was right: they are warm-ups, and the hard sets are fewer for it.
+  const late = latest.filter(({ x, e }) => e.r.filter(Boolean).length <= x.s && e.r.some((r, i) => r && r >= least(x) && kgAt(e, i)! > kgAt(e, 0)!));
+  if (late.length > 4) out.push({ head: `You came to your weight late in ${late.length} of ${latest.length} exercises`, say: `${names(late.map((p) => p.x.mv))}. Do a light set first and leave it out of the log. Then start at the weight on the card, so that every set counts.` });
   // Left out of a session that was trained, and still there when that day comes back.
   const missed = [...new Set(recent.map((p) => `${p.c} ${p.w} ${p.day}`))].flatMap((key) => {
     const [c, w, d] = key.split(' ').map(Number);

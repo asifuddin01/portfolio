@@ -24,7 +24,7 @@ import {
   targetFor, tgtText, lastLog, cell, fmt, kgText, rng, unitOf, got, history, metricOf, volume, plannedVolume,
   tonnage, daysDone, sessionSets, setsTyped, clock, lasted, recoveryFlag, nextUp, dayInfo, e1rm, logText, logged, kgAt, repsAt, fromHere, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp,
   weekOrder, weekWords, dayMinutes, MEASURES, TAPE, TAPE_DAYS, bodyweightAt, readings, trend, still, leaner, tapeDay, tapeSteps, cardioWeek, liftTrend, verdict, stranded,
-  fit, strength, plannedAt, nextSet, upNow, lastDone, setText, wasText, versus, against, ahead, blockGoal, record, liftGoal, inGym, advice, measure, openAt, comesBack,
+  fit, strength, plannedAt, nextSet, upNow, lastDone, setText, wasText, versus, against, ahead, blockGoal, record, liftGoal, inGym, advice, measure, openAt, comesBack, next, taught, tenth, offBy,
   type Ctx, type Session, type Entry, type Check, type Measure, type Docs, type Point, type Ahead, type Aims, type LiftGoal, type Row,
 } from '../lib/arete/engine.ts';
 
@@ -325,6 +325,22 @@ function applyProgram(p: Program | undefined, kept = false): void {
   buildLifts();
 }
 
+/**
+ * The rule the targets follow, where the manual has its example of it. It is the engine's, so it is said here and worked out
+ * by the engine: the manual's own words are older, and would go on saying what is no longer done.
+ */
+function sayRule(): void {
+  const list = $<HTMLElement>('#pl-manual-text .pl-example');
+  const text = list?.previousElementSibling;
+  if (!list || text?.tagName !== 'P') return;
+  text.textContent = 'Log every working set: the next target comes from what you did. It is one more rep a set, and more weight as soon as every set would still be in its range with it, even before your sets are at the top. How many reps more weight costs you, and how many a superset takes, is learned from your own log: Progress shows what it says. Where your first sets are at the top and the last ones far behind, the first go up alone. With light dumbbells one step can be a fifth of the weight: then the card sends you past the top of the range first. When not even your best set gets near the range, the weight is too heavy, and the card works out a lighter one.';
+  const x: Exercise = { ...Object.values(EX)[0], k: 'bb', s: 3, lo: 6, hi: 8 };
+  const weeks = [{ kg: 60, r: [8, 7, 6] } as ReturnType<typeof next>];
+  while (weeks.length < 4) weeks.push(next(x, weeks.at(-1)!, 0, taught(ctx()).R));
+  list.setAttribute('aria-label', 'Example: 3 × 6–8, from 60 kg');
+  list.replaceChildren(...weeks.map((t, i) => h('li', {}, h('span', {}, `Week ${i + 2}`), h('b', {}, `${fmt(t.kg)} kg`), ` ${t.r.join(' · ')}`)));
+}
+
 /** Before the program has arrived, the views say why they are empty. */
 function waiting(): void {
   const say = mode === 'loading'
@@ -371,6 +387,7 @@ function render(fromServer = false): void {
   if (ui.view === 'manual') {
     fillLifts();
     placeRests();
+    sayRule();
   }
 }
 
@@ -2360,6 +2377,23 @@ function nextPanel(k: Ctx, days: readonly Ahead[]): HTMLElement {
       h('li', {}, h('b', {}, a.head), h('span', {}, a.say, a.mv ? ' ' : '', a.mv ? h('button', { type: 'button', class: 'pl-link', onclick: () => pickLift(a.mv!) }, 'Its record') : '')))));
 }
 
+/** What the log has taught the targets, once there is enough in it to say so. */
+function taughtPanel(k: Ctx): HTMLElement | null {
+  const me = taught(k);
+  if (me.n < 30) return null;
+  const [mine, usual] = tenth(me).map((v) => fmt(+v.toFixed(1)));
+  const by = offBy(k);
+  const tips = [
+    [`10% more weight costs you about ${mine} reps`, `In a set of ten, that is. The usual formula says ${usual}. ${me.R < 24 ? 'So the card goes up in weight sooner, and asks for fewer extra reps first.' : me.R > 36 ? 'So the card stays longer at a weight, and gets more reps out of it first.' : 'So the card can go by it.'}`],
+    [`A superset takes about ${fmt(+me.cost.toFixed(1))} reps`, `From the second exercise, when both work the same muscle: its target is that much lower. ${me.sure < 0.5 ? 'This is still mostly a first guess, until your log has more exercises done both ways.' : 'Your own sets say so.'}`],
+    ...(by ? [[`The targets are ${fmt(+by.off.toFixed(1))} reps off`, `That is between the reps asked and the reps you did, in your last five workouts. Two of your sets in a row at the same weight are ${fmt(+by.apart.toFixed(1))} apart themselves, so about that is as close as it gets.`]] : []),
+  ];
+  return h('section', { class: 'pl-panel' },
+    h('h2', {}, 'What your log has taught the page'),
+    h('p', { class: 'pl-note' }, `Learned from ${me.n} of your sets, on this device, and a little better with every one you log.`),
+    h('ul', { class: 'pl-tips' }, ...tips.map(([head, say]) => h('li', {}, h('b', {}, head), h('span', {}, say)))));
+}
+
 /** Shows a movement in One lift over time, and brings that into sight. */
 function pickLift(mv: string): void {
   ui.mv = mv;
@@ -2623,7 +2657,7 @@ function renderProgress(): void {
     checkForm(['bw', 'wa', 'ca']),
     h('ul', { class: 'pl-goals' }, ...bodyGoals(k, ['bw', 'wa'])));
 
-  root.replaceChildren(nextPanel(k, days), goalPanel(k, days) ?? '', recordPanel(k, days), lift, goals(k), body, tapePanel(k), musclePanel(k), tonPanel);
+  root.replaceChildren(nextPanel(k, days), taughtPanel(k) ?? '', goalPanel(k, days) ?? '', recordPanel(k, days), lift, goals(k), body, tapePanel(k), musclePanel(k), tonPanel);
 }
 
 /** The goals: what shows each of them, what the numbers say together, and what to do about it. */

@@ -20,7 +20,7 @@ import { bodyMap, TAGS } from '../src/lib/arete/anatomy.ts';
 import {
   plan, next, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, metricOf, e1rm, bestBefore, sessionSets, setsTyped, clock, lasted, daysDone, logged, cell,
   logText, lastLog, tonnage, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp, dayMinutes, weekOrder, weekWords, trend, tapeDay, tapeSteps, cardioWeek, liftTrend, verdict, fromHere, repsAt, stranded, fit, strength,
-  nextSet, upNow, setText, wasText, versus, against, ahead, blockGoal, record, pace, liftGoal, inGym, advice, openAt,
+  nextSet, upNow, setText, wasText, versus, against, ahead, blockGoal, record, pace, liftGoal, inGym, advice, openAt, taught, tenth, offBy,
 } from '../src/lib/arete/engine.ts';
 
 let passed = 0;
@@ -148,7 +148,7 @@ check('every set past the top, as after the range came down: a weight worked out
   const after = (reps) => targetFor(ctxOf({ 'A3-1': { 1: [60, reps] } }), x, 1, 2);
   // 60 kg for 12 is a max of 84: for 6 reps with 1 in hand, 68.1.
   assert.deepEqual([after([12, 12, 11]).kg, after([12, 12, 11]).r], [67.5, [6, 6, 6]]);
-  assert.match(after([12, 12, 11]).why, /went past 8/);
+  assert.equal(after([12, 12, 11]).why, 'You can do more than 8, so worked out again for 6 reps, 1 rep short of failure');
   assert.equal(after([12, 10, 8]).kg, 62.5, 'one set only just there: one step');
   // Added weight counts the body in, and is one step where nobody knows what that weighs.
   const chins = (extra) => targetFor(ctxOf({ 'A2-2': { 1: [0, [15, 14, 13]] } }, 1, extra), EX['A2-2'], 1, 2).kg;
@@ -159,10 +159,11 @@ check('every set past the top, as after the range came down: a weight worked out
 check('a step that is a fifth of a light dumbbell waits until the reps pay for it', () => {
   const x = EX['A1-2']; // 3 × 8–12, dumbbells
   const after = (kg, reps) => targetFor(ctxOf({ 'A1-2': { 1: [kg, reps] } }), x, 1, 2);
-  // 12.5 kg for 7 with one left is a max of 15.8: at 10 kg that is 17 with one left.
+  // 12.5 kg for 6, the fewest a weight is right with, is a max of 15: at 10 kg that is 15 reps.
   assert.deepEqual([after(10, [12, 12, 12]).kg, after(10, [12, 12, 12]).r], [10, [13, 13, 13]]);
-  assert.match(after(10, [12, 12, 12]).why, /2.5 kg is 25% more: go on to 17 reps first/);
+  assert.match(after(10, [12, 12, 12]).why, /2.5 kg is 25% more: go on to 15 reps first/);
   assert.deepEqual([after(10, [18, 14, 13]).r, after(10, [15, 14, 11]).r], [[18, 15, 14], [15, 14, 12]], 'never fewer than were done');
+  assert.deepEqual([after(10, [15, 15, 15]).kg, after(10, [15, 15, 15]).r], [12.5, [6, 6, 6]], 'for what they were worth there');
   assert.deepEqual([after(10, [17, 17, 17]).kg, after(10, [17, 17, 17]).r], [12.5, [8, 8, 8]]);
   assert.equal(after(25, [12, 12, 12]).kg, 27.5, 'a tenth is no such step');
   assert.equal(targetFor(ctxOf({ 'A3-1': { 1: [30, [8, 8, 8]] } }), EX['A3-1'], 1, 2).kg, 32.5, 'just paid for');
@@ -182,17 +183,96 @@ check('more weight as soon as every set would still be in the range with it, and
   // 60 kg for 10 is a max of 80: at 62.5 kg that is 8 reps.
   assert.deepEqual([after([10, 10, 10]).kg, after([10, 10, 10]).r], [62.5, [8, 8, 8]]);
   assert.equal(after([10, 10, 10]).why, 'Every set hit 10: add 2.5 kg');
-  // The best set is at the top, and the last would still do six.
+  // The last would still do six.
   assert.deepEqual([after([10, 9, 8]).kg, after([10, 9, 8]).r], [62.5, [8, 7, 6]]);
-  assert.match(after([10, 9, 8]).why, /^Your best set hit 10 and the others keep up: add 2.5 kg/);
+  assert.equal(after([10, 9, 8]).why, 'Add 2.5 kg, as every set should still make 6 reps');
   assert.deepEqual([after([10, 8, 7]).kg, after([10, 8, 7]).r], [60, [10, 9, 8]], 'the last would not');
-  assert.equal(after([9, 9, 9]).kg, 60, 'none is at the top yet');
+  assert.deepEqual([after([8, 8, 8]).kg, after([8, 8, 8]).r], [62.5, [6, 6, 6]], 'and none has to be at the top for it');
+  assert.equal(after([7, 7, 7]).kg, 60);
+});
+
+check('the first sets go up on their own where the last are far behind', () => {
+  const x = { ...EX['A4-6'], s: 3 }; // 3 × 10–12, a machine
+  const after = (kg, r) => { const t = next(x, { kg, r }); return [tgtText(x, t), t.why]; };
+  // 45 kg for 12 is a max of 63: at 47.5 kg that is 10. The last set would need six weeks for as much.
+  assert.deepEqual(after(45, [12, 12, 6]), ['47.5 kg × 10 · 10, 45 kg × 7', 'Your first 2 sets hit 12: 47.5 kg for them, 1 more rep for the rest']);
+  assert.equal(after(45, [12, 11, 10])[0], '45 kg × 12 · 12 · 11', 'a week or two behind is close enough');
+});
+
+check('who trains under the range by choice keeps the weight, and gets more of it from eight reps', () => {
+  const x = { ...EX['A4-6'], s: 3, lo: 15, hi: 20 }; // 3 × 15–20, a machine
+  const after = (kg, r) => { const t = next(x, { kg, r }); return [tgtText(x, t), t.why]; };
+  assert.deepEqual(after(45, [7, 6, 6]), ['45 kg × 8 · 7 · 7', 'Same weight, 1 more rep a set, until every set reaches 8']);
+  // 45 kg for 10 is a max of 60: at 47.5 kg that is 8.
+  assert.deepEqual(after(45, [11, 10, 10]), ['47.5 kg × 9 · 8 · 8', 'Add 2.5 kg, as every set should still make 8 reps']);
+  // 45 kg for 5 is a max of 52.5: for 8 with one in hand 40.4.
+  assert.deepEqual(after(45, [5, 5, 4]), ['40 kg × 8 · 8 · 8', 'Too heavy for 8 reps, so worked out again, 1 rep short of failure']);
+  // No weight at all is none to work anything out from.
+  const crunch = { ...EX['A1-4'], lo: 12, hi: 15 };
+  assert.equal(tgtText(crunch, next(crunch, { kg: 0, r: [14, 13] })), '0 kg × 15 · 14');
+  assert.equal(tgtText(crunch, next(crunch, { kg: 0, r: [15, 15] })), '2.5 kg × 12 · 12');
+});
+
+check('the log teaches what more weight costs, and no target knows the sets it is asked of', () => {
+  const x = EX['A3-1']; // 3 × 6–8, a barbell
+  // Ten kilos more take two reps of one, and six of another, as the books have it. Both then do 65 kg for 7.
+  const tough = { 1: [60, [8, 8, 8]], 2: [70, [6, 6, 6]], 3: [65, [7, 7, 7]] };
+  const plain = { 1: [60, [10, 10, 10]], 2: [70, [4, 4, 4]], 3: [65, [7, 7, 7]] };
+  const R = (weeks) => Math.round(taught(ctxOf({ 'A3-1': weeks })).R);
+  assert.deepEqual([R({}), R(tough) < 20, Math.abs(R(plain) - 30) < 3], [30, true, true], `${R(tough)} and ${R(plain)}`);
+  const then = (weeks) => tgtText(x, targetFor(ctxOf({ 'A3-1': weeks }), x, 1, 4));
+  assert.deepEqual([then(tough), then(plain)], ['67.5 kg × 6 · 6 · 6', '65 kg × 8 · 8 · 8']);
+  assert.equal(then({ ...plain, 4: [80, [8, 8, 8]] }), then(plain), 'its own sets change nothing');
+});
+
+check('the page holds its own targets against what was done, and says what a tenth more weight costs', () => {
+  const x = EX['A3-1'];
+  /** Five weeks of every set done at the weight asked, `miss` reps short of the number. */
+  const five = (miss) => {
+    const weeks = {};
+    for (let w = 1; w < 6; w++) {
+      const t = targetFor(ctxOf({ 'A3-1': weeks }), x, 1, w);
+      weeks[w] = [t.kg, t.r.map((r) => r - miss)];
+    }
+    return offBy(ctxOf({ 'A3-1': weeks }));
+  };
+  assert.deepEqual([five(0), five(1).off > 0, offBy(ctxOf({}))], [{ off: 0, apart: 0 }, true, null]);
+  assert.deepEqual(tenth({ ...taught(ctxOf({})), R: 5 }).map((n) => n.toFixed(1)), ['1.4', '3.6']);
+});
+
+check('straight after another exercise for the same muscle fewer reps are asked, and more again once it stands alone', () => {
+  const x = EX['A3-1']; // 3 × 6–8, for the front delts
+  const other = (mv) => ({ ...EX['A1-1'], id: 'A3-2', mv, base: undefined });
+  const pair = (mv) => ({ list: [{ ...other(mv), n: '1A' }, { ...x, n: '1B' }] });
+  const log = (kg, r) => ({ x: { 'A3-1': { kg, r } } });
+  const on = (w, docs) => {
+    applyEdits(docs);
+    try {
+      const y = dayList(w, 3, 1).find((o) => o.id === 'A3-1');
+      const t = targetFor({ docs, lifts: LIFTS }, y, 1, w);
+      return [tgtText(y, t), t.why];
+    } finally {
+      applyEdits({});
+    }
+  };
+  const alone = { 's:c1-w1-d3': log(60, [8, 7, 7]) };
+  const second = { ...alone, [editKey('A', 3, 1, 2)]: pair('press-a') };
+  assert.deepEqual(on(2, alone), ['60 kg × 8 · 8 · 8', 'Same weight, 1 more rep a set']);
+  assert.deepEqual(on(2, second), ['60 kg × 7 · 6 · 6', 'Same weight, 1 more rep a set; 2 reps fewer, right after another for the same muscle']);
+  assert.deepEqual(on(2, { ...alone, [editKey('A', 3, 1, 2)]: pair('press-b') }), on(2, alone), 'one for another muscle takes nothing');
+  assert.deepEqual(on(3, { ...second, 's:c1-w2-d3': log(60, [6, 6, 5]) })[0], '60 kg × 7 · 7 · 6', 'the week after it is the same pair');
+  const again = on(3, { ...second, 's:c1-w2-d3': log(60, [6, 6, 5]), [editKey('A', 3, 1, 3)]: { list: [x] } });
+  assert.match(again[1], /; 2 reps more, as nothing tires the muscle before it now$/);
+  // Never trained: lighter than on its own, by those reps. 62 / (1 + 7/30) = 50.3, and 62 / (1 + 9/30) = 47.7.
+  assert.equal(on(1, {})[0], '50 kg × 6 · 6 · 6');
+  assert.deepEqual(on(1, { [editKey('A', 3, 1, 1)]: pair('press-a') }), ['47.5 kg × 6 · 6 · 6', 'Start weight est. from your bench, 1 rep short of failure, and lighter right after another for the same muscle']);
 });
 
 check('weeks not logged are projected from the target before them', () => {
   const p = plan(ctxOf({}), EX['A1-1'], 1, 1);
-  assert.deepEqual(p.map((t) => t.r[0]), [6, 7, 8, 9, 10, 6]);
-  assert.deepEqual(p.map((t) => t.kg), [62.5, 62.5, 62.5, 62.5, 62.5, 62.5]);
+  // 62.5 kg for 8 is a max of 79.2: at 65 kg that is 6.
+  assert.deepEqual(p.map((t) => t.r[0]), [6, 7, 8, 6, 7, 6]);
+  assert.deepEqual(p.map((t) => t.kg), [62.5, 62.5, 62.5, 65, 65, 65]);
 });
 
 check('deload: half the sets, rounded up, at the weight before it', () => {
@@ -376,13 +456,14 @@ check('the reps asked of a set go with the weight it is at', () => {
   const own = (kg) => asks({ k: [kg] });
   assert.deepEqual([own(null), own(62.5), own(65), own(70), own(90)], [7, 6, 5, 2, 1], 'as much work at a heavier one');
   assert.deepEqual([own(57.5), own(50)], [8, 8], 'more at a lighter one, as far as the range goes');
-  assert.deepEqual([asks({ kg: 65 }), asks({ kg: 65 }, 2)], [6, 6], 'heavier for every set: the bottom of the range');
+  assert.deepEqual([asks({ kg: 65 }), asks({ kg: 65 }, 2)], [5, 5], 'whichever box it is typed in');
   assert.equal(asks({ r: [12], k: [null, 70] }, 1), 6, 'a set that showed more asks for more');
   assert.equal(asks({}, 3), 7, 'one added past the plan is as the last');
   assert.deepEqual([0, 2].map((i) => asks({ k: [null, null, 50] }, i, EX['A3-1'], { kg: 60, r: [8, 7, 6], k: [null, null, 50] })), [8, 6], 'at the weight asked of it');
   const pull = { kg: 10, r: [8, 8, 8] };
   assert.deepEqual([asks({ kg: 10, k: [20] }, 0, EX['A2-2'], pull), asks({ kg: 10, k: [0] }, 0, EX['A2-2'], pull)], [6, 8], 'with no bodyweight on record');
-  assert.equal(asks({ kg: 40, r: [12], k: [30] }, 1, EX['A3-1'], { kg: null, r: [8, 8, 8] }), 6, 'taken up where no weight was known');
+  // 30 kg for 12 is a max of 42: at 35 kg that is 6.
+  assert.equal(asks({ kg: 35, r: [12], k: [30] }, 1, EX['A3-1'], { kg: null, r: [8, 8, 8] }), 6, 'taken up where no weight was known');
 });
 
 check('the last set goes on past its number where the card says so, and never in a deload', () => {
@@ -396,7 +477,7 @@ check('the last set goes on past its number where the card says so, and never in
 });
 
 check('every set goes on from the weight it was done at', () => {
-  const after = (id, e) => targetFor(ctxOf({ [id]: { 2: e } }), EX[id], 1, 3);
+  const after = (id, e) => next(EX[id], e, id === 'A2-2' ? null : 0); // by the books: what the log teaches has a check of its own
   const said = (r, k) => {
     const t = after('A3-1', { kg: 60, r, k }); // 3 × 6–8, a barbell
     return [tgtText(EX['A3-1'], t), t.why];
@@ -414,21 +495,24 @@ check('every set goes on from the weight it was done at', () => {
   assert.equal(said([3, 7, 6], [80, o, o])[0], '72.5 kg × 6, 60 kg × 8 · 7', 'a max of 88 says more than that');
   assert.deepEqual(said([4, 4, 7], [65, 65, o]), ['60 kg × 8 · 8 · 8', 'Same weight, 1 more rep a set; 65 kg × 4 counts as 7 reps at 60 kg'], 'so were most');
   assert.deepEqual(said([5, 2, 6], [70, 80, o]), ['70 kg × 6 · 6, 60 kg × 7', 'Every set at its own weight, 1 more rep a set; 80 kg × 2 counts as 6 reps at 70 kg'], 'at the next one down that was right');
-  // Four weights, one of them too heavy: a top weight and one for the sets after it are enough.
-  assert.equal(tgtText(EX['A4-6'], next({ ...EX['A4-6'], k: 'bl', lo: 4, hi: 6 }, { kg: 60, r: [4, 1, 5, 8], k: [80, 95, 70, o] })), '80 kg × 5 · 5, 65 kg × 6 · 5');
+  // Four weights, one of them too heavy: a top weight and one for the sets after it are enough. 95 kg for 1 is a max of 98.2, and at 80 kg that is 6.
+  assert.equal(tgtText(EX['A4-6'], next({ ...EX['A4-6'], k: 'bl', lo: 4, hi: 6 }, { kg: 60, r: [4, 1, 5, 8], k: [80, 95, 70, o] })), '80 kg × 6 · 6, 65 kg × 6 · 5');
   // What a later set can take, those before it can too.
-  assert.deepEqual(said([8, 8, 7], [o, o, 65]), ['65 kg × 8 · 8 · 8', 'Same weight, 1 more rep a set']);
+  assert.deepEqual(said([8, 8, 7], [o, o, 65]), ['65 kg × 8 · 8 · 8', 'Start at 65 kg, the weight you came to last time; 1 more rep a set']);
   assert.equal(said([12, 7, 6], [50, o, o])[0], '60 kg × 8 · 8 · 7');
   assert.equal(said([7, 6, 8], [o, o, 57.5])[0], '60 kg × 8 · 7 · 7', 'caught up');
   assert.equal(said([7, 8, 8], [62.5, o, o])[0], '62.5 kg × 8 · 6 · 6', 'done there before');
   assert.equal(said([8, 8, 8], [55, 55, 55])[0], '57.5 kg × 6 · 6 · 6', 'whichever box it was typed in');
-  assert.equal(said([7, 7, 0], [o, o, 70])[0], '60 kg × 8 · 8 · 6', 'no rep says nothing');
+  assert.equal(said([7, 7, 0], [o, o, 70])[0], '60 kg × 8 · 8 · 8', 'no rep says nothing, and a set not done is asked for as many as the one before it');
   // A step that costs much waits for the reps that pay for it, unless a heavier set after shows that it can be taken.
-  const cable = (r, k) => tgtText(EX['A1-3'], after('A1-3', { kg: 15, r, k })); // 3 × 8–12, a machine
-  assert.equal(cable([12, 12, 12], [o, o, o]), '15 kg × 13 · 13 · 13');
-  assert.equal(cable([12, 12, 9], [o, o, 20]), '20 kg × 10 · 10 · 10');
-  assert.equal(cable([12, 12, 6], [o, o, 20]), '17.5 kg × 11 · 11 · 11');
-  assert.equal(cable([6, 12, 12], [20, o, o]), '17.5 kg × 10, 15 kg × 13 · 13', 'one before them shows it of itself alone');
+  const cable = (kg, r, k = [o, o, o]) => tgtText(EX['A1-3'], after('A1-3', { kg, r, k })); // 3 × 8–12, a machine
+  assert.equal(cable(10, [12, 12, 12]), '10 kg × 13 · 13 · 13');
+  assert.equal(cable(10, [12, 12, 8], [o, o, 12.5]), '12.5 kg × 9 · 9 · 9');
+  assert.equal(cable(10, [8, 12, 12], [12.5, o, o]), '12.5 kg × 9, 10 kg × 13 · 13', 'one before them shows it of itself alone');
+  // Six reps are enough to stay at a weight, and too few to bring the sets before them there: those get the step they showed.
+  assert.equal(cable(15, [12, 12, 6], [o, o, 20]), '17.5 kg × 11 · 11, 20 kg × 7');
+  // Of more sets than planned, one far too heavy before sets in the range was a try.
+  assert.equal(said([3, 7, 7, 6], [80, o, o, o])[0], '60 kg × 8 · 8 · 7');
   // Of the sets added that day a heavier one counts, and only for it.
   assert.equal(said([8, 8, 8, 7], [o, o, o, 65])[0], '65 kg × 8 · 8 · 8');
   assert.equal(said([7, 7, 7, 3], [o, o, o, 70])[0], '60 kg × 8 · 8 · 8');
@@ -438,10 +522,11 @@ check('every set goes on from the weight it was done at', () => {
   assert.equal(said([12, 10, 7, 7, 6], [30, 45, o, o, o])[0], said([7, 7, 6], [o, o, o])[0]);
   // Pull-ups that end on bodyweight.
   assert.equal(tgtText(EX['A2-2'], after('A2-2', { kg: 10, r: [10, 10, 7], k: [o, o, 0] })), '+12.5 kg × 6 · 6, bodyweight × 8');
-  // The weeks after are projected the same way, the table shows it, and it starts the next cycle.
+  // The weeks after are projected the same way, the table shows it, and it starts the next cycle. As many reps at 70 kg as at
+  // 60 kg say that weight costs this one little: 7 are enough for a step.
   const x = EX['A3-1'];
   const six = plan(ctxOf({ 'A3-1': { 1: { kg: 60, r: [6, 6, 6], k: [70, o, o] } } }), x, 1, 1);
-  assert.deepEqual(six.slice(1, 5).map((t) => cell(x, t, true)), ['70 × 7, 60 × 7/7', '70 × 8, 60 × 8/8', '72.5 × 6, 62.5 × 6/6', '72.5 × 7, 62.5 × 7/7']);
+  assert.deepEqual(six.slice(1, 5).map((t) => cell(x, t, true)), ['70 × 7, 60 × 7/7', '72.5 × 6, 62.5 × 6/6', '72.5 × 7, 62.5 × 7/7', '75 × 6, 65 × 6/6']);
   assert.equal(targetFor(ctxOf({ 'A2-2': { 5: { kg: 10, r: [10, 10, 4], k: [o, o, 0] } } }), EX['A2-2'], 2, 1).kg, 12.5);
   // A weight left blank is the one asked for, and no deload is at one that was too heavy.
   assert.equal(targetFor(ctxOf({ 'A3-1': { 2: [60, [8, 8, 7]], 3: { kg: o, r: [8, 8, 8], k: [o, o, 50] } } }), x, 1, 4).kg, 62.5);
@@ -723,6 +808,13 @@ check('what the log says to do next', () => {
   const later = say(day, '2026-01-13');
   applyEdits({});
   assert.deepEqual(later, ['The first set was too heavy in 2 of 3 exercises']);
+  // The weight that was right came only after the first set, in five of six.
+  const o = null;
+  const climb = dated(ctxOf({
+    'A1-1': { 2: { kg: 60, r: [8, 8, 8], k: [50, o, o] } }, 'A1-3': { 2: { kg: 40, r: [12, 10, 10], k: [35, o, o] } }, 'A1-4': { 2: { kg: 30, r: [12, 9], k: [25, o] } },
+    'A2-1': { 2: { kg: 100, r: [6, 5], k: [90, o] } }, 'A3-1': { 2: { kg: 50, r: [8, 8, 8], k: [40, o, o] } }, 'A4-6': { 2: [40, [12, 11, 10, 10]] },
+  }, 1, { 'b:2026-01-12': { bw: 80, wa: 90, ar: 40 } }));
+  assert.ok(say(climb, '2026-01-13').includes('You came to your weight late in 5 of 6 exercises'), say(climb, '2026-01-13').join(' | '));
   // The next session asks for more than the best so far.
   const next3 = dated(ctxOf({ 'A3-1': { 1: [60, [6, 6, 6]] }, 'A2-1': { 2: [100, [5, 5]] } }, 1, { 'b:2026-01-12': { bw: 80, wa: 90 } }));
   assert.ok(say(next3, '2026-01-14').includes('1 record within reach'), say(next3, '2026-01-14').join(' | '));
@@ -1097,9 +1189,9 @@ check('a machine is asked for the weights it has, learnt from the log', () => {
       assert.deepEqual([pins('plates'), fit(ctx, { ...x('a'), k: 'bb' }).pins], [undefined, undefined], 'plates go up as they always did');
       assert.deepEqual(pins('light').slice(0, 4), [2.5, 5, 7.5, 10]);
       const after = (mv, kg, r, more) => next(fit(ctx, x(mv, more)), { kg, r });
-      // 32 kg to 39 is a fifth more: 12 reps are not enough for that, and 16 are.
+      // 32 kg to 39 is a fifth more: 12 reps are not enough for that, and 14 are, for 6 there.
       assert.deepEqual([after('a', 32, [12, 12, 12]).kg, after('a', 32, [12, 12, 12]).r], [32, [13, 13, 13]]);
-      assert.match(after('a', 32, [12, 12, 12]).why, /^Every set hit 12, but the next weight, 39 kg, is 22% more: go on to 16 reps first$/);
+      assert.match(after('a', 32, [12, 12, 12]).why, /^Every set hit 12, but the next weight, 39 kg, is 22% more: go on to 14 reps first$/);
       assert.deepEqual([after('a', 32, [16, 16, 16]).kg, after('a', 32, [16, 16, 16]).why], [39, 'Every set hit 12: go up to 39 kg, back to 8']);
       // Five past the top is as far as it goes. The step is taken then, for what the reps were worth there, and it is not taken back.
       assert.deepEqual([after('a', 18, [17, 17, 17]).kg, after('a', 18, [17, 17, 17]).r], [25, [4, 4, 4]]);
