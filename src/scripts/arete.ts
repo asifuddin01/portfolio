@@ -24,8 +24,8 @@ import {
   targetFor, tgtText, lastLog, cell, fmt, kgText, rng, unitOf, got, history, metricOf, volume, plannedVolume,
   tonnage, daysDone, sessionSets, setsTyped, clock, lasted, recoveryFlag, nextUp, dayInfo, e1rm, logText, lower, logged, kgAt, repsAt, fromHere, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp,
   weekOrder, weekWords, dayMinutes, MEASURES, TAPE, TAPE_DAYS, bodyweightAt, readings, trend, still, leaner, tapeDay, tapeSteps, cardioWeek, liftTrend, verdict, stranded,
-  fit, strength, plannedAt, nextSet, upNow, lastDone, setText, wasText, versus, against, ahead, blockGoal, record, liftGoal, inGym, advice, measure, openAt, comesBack, next, taught, tenth, offBy, holds,
-  type Ctx, type Session, type Entry, type Check, type Measure, type Docs, type Point, type Ahead, type Aims, type LiftGoal, type Row,
+  fit, strength, plannedAt, nextSet, upNow, lastDone, setText, wasText, dropsAfter, goesBy, tiredAt, versus, against, ahead, blockGoal, record, liftGoal, inGym, advice, measure, openAt, comesBack, next, taught, tenth, offBy, holds,
+  type Ctx, type Session, type Entry, type Drop, type Check, type Measure, type Docs, type Point, type Ahead, type Aims, type LiftGoal, type Row,
 } from '../lib/arete/engine.ts';
 
 import { aheadFacts, comesNext, invented, lastTrained, noteLines, recordFacts, sessionFacts, TASKS } from '../lib/arete/coach.ts';
@@ -37,6 +37,8 @@ const CACHE = 'arete-cache-v1';
 const PROGRAM = 'arete-program';
 /** Sets an exercise can hold in one session, and exercises a day; the Worker refuses more. */
 const MAX_SETS = 8;
+/** Drops on one card, after all its sets together: as many as the log keeps. */
+const MAX_DROPS = 24;
 const MAX_DAY = 20;
 const UI_KEY = 'arete-ui';
 const REST_KEY = 'arete-rest';
@@ -819,23 +821,34 @@ function card(x: Exercise, into?: string): HTMLElement {
   if (kgIn) log.append(h('label', { class: 'pl-field kg' }, h('span', {}, x.k === 'bx' || k.bw ? 'Added kg' : sign < 0 ? 'kg of help' : x.k === 'st' || x.hint?.includes('per dumbbell') ? 'kg each' : 'kg'), kgIn));
   /** The weight the sets are at: the one typed, else the one asked for. */
   const working = () => (kgIn ? (kgOf(kgIn) ?? t.kg) : null);
-  /** The weight asked of a set where that is one of its own, as long as the weight box is left as asked. One added past the plan is asked for what the last planned one is. */
-  const askedKg = (i: number): number | null => (working() === t.kg ? t.k?.[Math.min(i, planned - 1)] : null) ?? null;
+  /** The reps typed of each set, and what followed it. */
+  const typedIn = () => ({ r: sets.map((q) => typedNum(q.r.value, true)), dr: drops.map((q) => ({ kg: kgOf(q.kg), r: typedNum(q.r.value, true), i: q.at })) });
+  /** The weight asked of a set where that is one of its own, as long as the weight box is left as asked. */
+  const askedKg = (i: number): number | null => (working() === t.kg ? t.k?.[goesBy(x, t, typedIn(), i)] : null) ?? null;
   /** The card as it stands: a set's own weight is the one typed, else the one asked of it. */
-  const now = () => ({ kg: working(), k: sets.map((q, i) => kgOf(q.kg) ?? askedKg(i)), r: sets.map((q) => typedNum(q.r.value, true)) });
+  const now = () => ({ kg: working(), k: sets.map((q, i) => kgOf(q.kg) ?? askedKg(i)), ...typedIn() });
   // A target with no number (max reps) is done as planned without one: the sets are ticked, a count is optional.
   const numeric = t.r.slice(0, planned).some((v) => v != null) || t.kg != null;
   let ticked = !!L?.d;
 
-  /** A set, or what follows the last: its reps, and under them its weight, in grey until it has one of its own. */
+  /** A set, or what follows one: its reps, and under them its weight, in grey until it has one of its own. */
   interface Col {
     el: HTMLElement;
     r: HTMLInputElement;
     kg: HTMLInputElement | null;
+    /** Its name over the box, and in full for a screen reader. */
+    call: (name: string, say: string) => void;
+  }
+  /** What follows a set with no rest: a drop or a rest-pause, and the place of that set. */
+  interface After extends Col {
+    kind: string;
+    at: number;
   }
   const sets: Col[] = [];
-  /** What follows the last set with no rest: what the technique asks for, then any drop the owner added. */
-  const drops: Col[] = [];
+  /** What follows the sets, in the order it was put there: what the technique asks for after the last, and any drop the owner added. */
+  const drops: After[] = [];
+  const after = (i: number) => drops.filter((q) => q.at === i);
+  const empty = (q: Col) => typedNum(q.r.value, true) == null && kgOf(q.kg) == null;
   /** The sets asked for today: the planned ones, less any taken off. */
   const asked = () => Math.min(planned, sets.length);
   const want = (i: number) => repsAt(ctx(), own, t, now(), i);
@@ -843,8 +856,9 @@ function card(x: Exercise, into?: string): HTMLElement {
     const n = want(i);
     return n != null ? `${n}${t.up && i >= asked() - 1 ? '+' : ''}` : ticked && i < planned ? '✓' : k.bw ? 'max' : '';
   };
-  const column = (name: string, reps: number | null | undefined, kg: number | null | undefined, weighted: boolean, hint = ''): Col => {
-    const r = box(`${name.toLowerCase()}, ${k.sec ? 'seconds' : x.k === 'st' ? 'steps' : 'reps'}`, reps, {
+  const column = (reps: number | null | undefined, kg: number | null | undefined, weighted: boolean, hint = ''): Col => {
+    const name = h('span', {});
+    const r = box('', reps, {
       placeholder: hint,
       oninput: () => edited(r),
       onchange: () => {
@@ -861,8 +875,8 @@ function card(x: Exercise, into?: string): HTMLElement {
     });
     const weight = !weighted
       ? null
-      : box(`${name.toLowerCase()}, ${sign < 0 ? 'help' : 'weight'}`, kgSay(kg, ' kg'), {
-          class: 'pl-own', inputmode: 'decimal', tabindex: -1, title: `The ${sign < 0 ? 'help in' : 'weight of'} ${name.toLowerCase()} alone`,
+      : box('', kgSay(kg, ' kg'), {
+          class: 'pl-own', inputmode: 'decimal', tabindex: -1,
           oninput: (e: Event) => edited(e.currentTarget as HTMLInputElement),
           onchange: (e: Event) => {
             const inp = e.currentTarget as HTMLInputElement;
@@ -880,61 +894,111 @@ function card(x: Exercise, into?: string): HTMLElement {
             r.select();
           },
         });
-    return { el: h('div', { class: 'pl-set' }, h('label', { class: 'pl-field' }, h('span', {}, name + unitOf(x)), r), weight), r, kg: weight };
+    const call = (over: string, say: string) => {
+      name.textContent = over + unitOf(x);
+      r.setAttribute('aria-label', `${x.name}: ${say}, ${k.sec ? 'seconds' : x.k === 'st' ? 'steps' : 'reps'}`);
+      weight?.setAttribute('aria-label', `${x.name}: ${say}, ${sign < 0 ? 'help' : 'weight'}`);
+      if (weight) weight.title = `The ${sign < 0 ? 'help in' : 'weight of'} ${say} alone`;
+    };
+    return { el: h('div', { class: 'pl-set' }, h('label', { class: 'pl-field' }, name, r), weight), r, kg: weight, call };
   };
-  /** Boxes taken off, kept as they were typed: the button that adds one brings it back. */
-  const off: Col[] = [];
-  const undropped: Col[] = [];
+  /** Sets and drops taken off, kept as they were typed: the button that adds one brings it back. */
+  const off: { set: Col; its: After[] }[] = [];
+  const undropped: After[] = [];
   const addSet = () => {
     const i = sets.length;
     // Done at the weight box's where another was asked of it: said, or it would read as done at that.
     const kg = L?.k?.[i] ?? (t.k?.[i] != null && L?.r?.[i] != null ? L.kg : null);
-    const s2 = off.pop() ?? column(`Set ${i + 1}`, L?.r?.[i], kg, !!kgIn);
-    sets.push(s2);
-    log.insertBefore(s2.el, drops[0]?.el ?? null);
+    const { set, its } = off.pop() ?? { set: column(L?.r?.[i], kg, !!kgIn), its: [] };
+    sets.push(set);
+    drops.push(...its);
+  };
+  const then = afterSets(x, w);
+  const due = then?.n ?? 0;
+  /** What the technique puts straight after the last set, whichever that is. Any drop the owner added there comes after it. */
+  const dues = () => after(sets.length - 1).slice(0, due);
+  const addDrop = (at: number, was?: Drop) => {
+    const kind = then && ((at === sets.length - 1 && dues().length < due) || (was?.r != null && was.kg == null)) ? then.label : 'Drop';
+    drops.push({ ...column(was?.r, was?.kg, !!kgIn && kind === 'Drop', 'max'), kind, at });
+  };
+  const drop = (q: After) => {
+    drops.splice(drops.indexOf(q), 1);
+    q.el.remove();
+  };
+  /** Every box in its place: a set, then what followed it, numbered where there are more of a kind. */
+  const lay = () => {
+    while (dues().length < due) addDrop(sets.length - 1);
+    sets.forEach((q, i) => {
+      q.call(`Set ${i + 1}`, `set ${i + 1}`);
+      const its = after(i);
+      for (const o of its) {
+        const like = its.filter((y) => y.kind === o.kind);
+        const name = o.kind + (like.length > 1 ? ` ${like.indexOf(o) + 1}` : '');
+        o.call(name, `${name.toLowerCase()} after set ${i + 1}`);
+      }
+      log.append(q.el, ...its.map((o) => o.el));
+    });
   };
   // The planned sets, or as many as the log's `r` holds: those added or taken off are kept there, done or not.
   for (let n = L?.r?.length || planned; n > 0; n--) addSet();
-  // Then what the technique puts straight after the last one, and the drops the owner added to that.
-  const then = afterSets(x, w);
-  const due = then?.n ?? 0;
-  const addDrop = () => {
-    const i = drops.length;
-    const label = then && i < due ? then.label : 'Drop';
-    // Numbered among its own kind, where there are more of them.
-    const nth = i + 1 - (label === then?.label ? 0 : due);
-    const was = L?.dr?.[i];
-    const s2 = undropped.pop() ?? column(label + (nth > 1 || (label === then?.label && due > 1) ? ` ${nth}` : ''), was?.r, was?.kg, !!kgIn && label === 'Drop', 'max');
-    drops.push(s2);
-    log.append(s2.el);
-  };
-  for (let n = Math.max(due, L?.dr?.length ?? 0); n > 0; n--) addDrop();
+  for (const s of L?.dr ?? []) addDrop(Math.min(s.i ?? Infinity, sets.length - 1), s);
 
   const acts = h('div', { class: 'pl-acts' });
   const sizer = (text: string, label: string, title: string, onclick: () => void) =>
     h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-fill', 'aria-label': `${label} ${x.name}`, title, onclick }, text);
-  const more = sizer('+ Set', 'Add a set to', 'Add a set', () => resize(sets, 1));
-  const less = sizer('− Set', 'Take a set off', 'Take a set off, today only', () => resize(sets, -1));
-  const plus = sizer('+ Drop set', 'Add a drop set to', 'Add a drop straight after the last set, today only', () => resize(drops, 1));
-  const minus = sizer('− Drop set', 'Take the added drop set off', 'Take the added drop off again', () => resize(drops, -1));
-  const resize = (cols: Col[], by: 1 | -1) => {
-    const [add, gone, up1, down1] = cols === sets ? [addSet, off, more, less] : [addDrop, undropped, plus, minus];
-    if (by > 0) add();
+  const more = sizer('+ Set', 'Add a set to', 'Add a set', () => resize(1));
+  const less = sizer('− Set', 'Take a set off', 'Take a set off, today only', () => resize(-1));
+  // A hold has no weight to take down.
+  const plus = h('div', { class: 'pl-after', role: 'group', 'aria-label': `Add a drop set to ${x.name}`, hidden: !!k.sec }, '+ Drop after set');
+  const minus = sizer('− Drop', 'Take the added drop off', 'Take the drop added last off again', () => {
+    const q = added().at(-1)!;
+    drop(q);
+    undropped.push(q);
+    count();
+    if (minus.hidden) (plus.children[q.at] as HTMLElement).focus();
+    commit();
+  });
+  /** The drops the owner added, which can be taken off again. */
+  const added = () => drops.filter((q) => !dues().includes(q));
+  /** A set more or a set less. What is done stays with the set it was done after; what the technique asks for goes on to the new last one. */
+  const resize = (by: 1 | -1) => {
+    for (const q of dues()) if (empty(q)) drop(q);
+    if (by > 0) addSet();
     else {
-      gone.push(cols.pop()!);
-      gone.at(-1)!.el.remove();
+      const set = sets.pop()!;
+      set.el.remove();
+      // A drop typed after a set that was not done followed the one before it.
+      if (!set.r.value.trim()) for (const q of after(sets.length)) if (!empty(q)) q.at--;
+      const its = after(sets.length);
+      its.forEach(drop);
+      off.push({ set, its });
     }
     count();
-    if (down1.disabled || down1.hidden) up1.focus();
-    else if (up1.disabled) down1.focus();
+    if (less.disabled) more.focus();
+    else if (more.disabled) less.focus();
     commit();
   };
   const count = () => {
+    lay();
     more.disabled = sets.length >= MAX_SETS;
     less.disabled = sets.length <= 1;
-    plus.hidden = !!k.sec; // a hold has no weight to take down
-    plus.disabled = drops.length >= MAX_SETS;
-    minus.hidden = drops.length <= due;
+    minus.hidden = !added().length;
+    for (let i = plus.children.length; i < sets.length; i++) {
+      plus.append(h('button', {
+        type: 'button', class: 'pl-btn pl-btn-quiet pl-fill', 'aria-label': `Drop after set ${i + 1}`, title: `Add a drop straight after set ${i + 1}, today only`,
+        onclick: () => {
+          const was = undropped.findLastIndex((q) => q.at === i);
+          if (was < 0) addDrop(i);
+          else drops.push(...undropped.splice(was, 1));
+          count();
+          commit();
+        },
+      }, i + 1));
+    }
+    [...plus.children].forEach((b, i) => {
+      (b as HTMLButtonElement).hidden = i >= sets.length;
+      (b as HTMLButtonElement).disabled = drops.length >= MAX_DROPS;
+    });
   };
   count();
   const fillBtn = h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-fill', 'aria-pressed': numeric ? null : String(ticked) });
@@ -983,14 +1047,17 @@ function card(x: Exercise, into?: string): HTMLElement {
       inp.style.visibility = v == null && !inp.value ? 'hidden' : '';
     };
     sets.forEach((q, i) => q.kg && grey(q.kg, askedKg(i) ?? working()));
-    let from = kgAt(now(), sets.length - 1);
-    drops.forEach((q, i) => {
-      if (!q.kg) return;
-      // A pull-up with no weight on has none to drop: only a box the owner added stays.
-      q.el.hidden = i < due && x.k === 'bx' && !from && q.r.value.trim() === '';
-      const to = from ? dropTo(own, from) : from; // the body alone has nothing to take off
-      grey(q.kg, to);
-      from = kgOf(q.kg) ?? to;
+    const asks = dues();
+    sets.forEach((_, i) => {
+      let from = kgAt(now(), i);
+      for (const q of after(i)) {
+        if (!q.kg) continue;
+        // A pull-up with no weight on has none to drop: only a box the owner added stays.
+        q.el.hidden = asks.includes(q) && x.k === 'bx' && !from && q.r.value.trim() === '';
+        const to = from ? dropTo(own, from) : from; // the body alone has nothing to take off
+        grey(q.kg, to);
+        from = kgOf(q.kg) ?? to;
+      }
     });
     const top = kgAt(now(), 0); // the warm-up leads to the first set
     const ramp = top ? warmUp(own, top) : '';
@@ -1031,9 +1098,10 @@ function card(x: Exercise, into?: string): HTMLElement {
   const read = (): Entry | null => {
     const r = sets.map((q) => typedNum(q.r.value, true));
     const kgs = sets.map((q) => kgOf(q.kg));
-    const dr = drops.map((q) => ({ kg: kgOf(q.kg), r: typedNum(q.r.value, true) }));
     // What the technique asks for is there anyway. A drop the owner added stays, done or not, as an added set does.
-    while (dr.length && dr.length <= due && dr.at(-1)!.kg == null && dr.at(-1)!.r == null) dr.pop();
+    const end = after(sets.length - 1);
+    while (end.length && end.length <= due && empty(end.at(-1)!)) end.pop();
+    const dr = sets.flatMap((_, i, { length }) => (i < length - 1 ? after(i) : end).map((q) => ({ kg: kgOf(q.kg), r: typedNum(q.r.value, true), ...(i < length - 1 ? { i } : {}) })));
     const kg = kgOf(kgIn);
     const n = $<HTMLTextAreaElement>('textarea', note)?.value.trim() ?? '';
     const blank = [kg, ...r, ...kgs].every((v) => v == null) && !dr.length && !n && !ticked && r.length === planned;
@@ -1047,7 +1115,8 @@ function card(x: Exercise, into?: string): HTMLElement {
       const goal = i < planned ? want(i) : null;
       q.r.classList.toggle('met', v != null && goal != null && v >= goal);
       const plan = i < planned ? plannedAt(ctx(), own, t, now(), i) : null;
-      q.r.classList.toggle('miss', v != null && plan != null && x.lo != null && !k.sec && v < Math.min(x.lo, plan) && ph !== 'deload');
+      // Fewer after a drop is no miss.
+      q.r.classList.toggle('miss', v != null && plan != null && x.lo != null && !k.sec && v < Math.min(x.lo, plan) && ph !== 'deload' && !tiredAt(typedIn(), i));
     });
     // Out of the range with sets still to do: the rest go heavier, or lighter.
     const { r } = now();
@@ -1148,10 +1217,12 @@ function card(x: Exercise, into?: string): HTMLElement {
         inp.value = v;
         filled.push(inp);
       };
+      // What each is asked for now, before the boxes are filled one after the other.
+      const asks = sets.map((_, i) => [kgSay(askedKg(i), ' kg'), i < planned ? fmt(want(i)) : '']);
       put(kgIn, kgSay(t.kg));
       sets.forEach((q, i) => {
-        put(q.kg, kgSay(askedKg(i), ' kg'));
-        put(q.r, i < planned ? fmt(want(i)) : '');
+        put(q.kg, asks[i][0]);
+        put(q.r, asks[i][1]);
       });
     }
     commit();
@@ -2219,8 +2290,11 @@ function downloadCSV(): void {
       const row = (set: string | number, kg: number | null, r: number | null, n?: string) => {
         if (r != null) out.push([c, w, d, sx.t, x.id, x.name, set, kg, r, n].map(q).join(','));
       };
-      (L.r ?? []).forEach((r, i) => row(i + 1, kgAt(L, i), r, i === 0 ? L.n : ''));
-      (L.dr ?? []).forEach((s2, i) => row(s2.kg == null ? afterName(x) : `drop ${i + 1}`, s2.kg ?? kgAt(L, L.r.length - 1), s2.r));
+      (L.r ?? []).forEach((r, i, all) => {
+        row(i + 1, kgAt(L, i), r, i === 0 ? L.n : '');
+        const which = i < all.length - 1 ? ` after set ${i + 1}` : '';
+        dropsAfter(L, i).forEach((s2, j) => row((s2.kg == null ? afterName(x) : `drop ${j + 1}`) + which, s2.kg ?? kgAt(L, i), s2.r));
+      });
     }
   }
   const url = URL.createObjectURL(new Blob([out.join('\n')], { type: 'text/csv' }));

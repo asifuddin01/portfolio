@@ -603,6 +603,54 @@ check('a log reads back with each weight and what followed the last set', () => 
   assert.equal(logged({ kg: null, r: [null, null, null], dr: [{ kg: null, r: null }] }), false, 'nor is a drop added and not done yet');
 });
 
+check('a drop after any set: read back in its place, and the sets before it decide', () => {
+  const x = EX['A3-1']; // 3 × 6–8, a barbell
+  const D = (i, r = 9, kg = 42.5) => ({ kg, r, i });
+  const said = (r, dr, more) => [logText(x, { kg: 60, r, dr, ...more }), cell(x, { kg: 60, r, dr, ...more })];
+  assert.deepEqual(said([8, 8, 6], [D(1)]), ['60 kg × 8 · 8, drop to 42.5 kg × 9, 60 kg × 6', '60 × 8/8, ↓ 42.5 × 9, 60 × 6']);
+  assert.deepEqual(said([8, 7, 6], [D(0), D(0, 7, 30), { kg: 42.5, r: 8 }]), ['60 kg × 8, drop to 42.5 kg × 9, drop to 30 kg × 7, 60 kg × 7 · 6, drop to 42.5 kg × 8', '60 × 8, ↓ 42.5 × 9, ↓ 30 × 7, 60 × 7/6, ↓ 42.5 × 8']);
+  assert.deepEqual(said([8, 8, 6], [D(1, null)]), said([8, 8, 6]), 'one put in and not done says nothing');
+  assert.deepEqual(said([8, 8], [D(4)]), said([8, 8], [{ kg: 42.5, r: 9 }]), 'nor is one lost whose set was taken off');
+
+  const logs = (r, dr, more) => ctxOf({ 'A3-1': { 2: { kg: 60, r, dr, ...more } } });
+  const then = (r, dr, more, w = 3) => tgtText(x, targetFor(logs(r, dr, more), x, 1, w));
+  assert.deepEqual([then([8, 8, 4]), then([8, 8, 4], [D(1)])], ['62.5 kg × 6 · 6, 60 kg × 5', '62.5 kg × 6 · 6, 55 kg × 6']);
+  assert.deepEqual([then([7, 7, 5]), then([7, 7, 5], [D(1)])], ['60 kg × 8 · 8 · 6', '60 kg × 8 · 8 · 6']);
+  assert.equal(then([7, 7, 6], [D(1)], { k: [null, null, 50] }), '60 kg × 8 · 8, 50 kg × 7', 'a lighter one goes on at its own weight');
+  assert.equal(then([8, 7, 6], [D(0), D(1), { kg: 42.5, r: 8 }]), '62.5 kg × 6, 60 kg × 8 · 7', 'one after every set');
+  assert.equal(then([6, 7, 7], [D(0)]), '60 kg × 8 · 8 · 8', 'what can be done tired can be done fresh');
+  assert.equal(then([8, 8, null], [D(1)]), '62.5 kg × 6 · 6 · 6', 'the set after it left out');
+  assert.equal(then([6, 6, 6, 3], [D(2)]), then([6, 6, 6]), 'one added after it');
+  assert.equal(then([8, 8, 5], [D(1)], {}, 4), '62.5 kg × 7 · 7, 60 kg × 7', 'and the week after that');
+  assert.equal(targetFor(logs([8, 8, 5], [D(1)]), x, 1, 3).why, 'Before your drop: every set hit 8: add 2.5 kg, back to 6; after it: 1 more rep a set');
+  assert.deepEqual([[], [D(0)]].map((dr) => fromHere(ctxOf({}), x, { kg: 60, r: [11, null, null], dr })), [65, null], 'no heavier right after one');
+  // On the day: a set after a drop is asked for no more than the one before the drop did. One planned for after a drop is a fresh one where it is left out.
+  const next = (was, now) => { const { docs } = ctxOf({ 'A3-1': { 2: was, 3: now } }); return setText(nextSet({ docs, lifts: LIFTS }, x, 1, 3)); };
+  const six = { kg: 60, r: [6, 6, 6] };
+  assert.deepEqual([[8, []], [8, [D(1)]], [5, [D(1)]]].map(([r, dr]) => next(six, { kg: 60, r: [7, r, null], dr })), ['Set 3 of 3: 60 kg × 8', 'Set 3 of 3: 60 kg × 7', 'Set 3 of 3: 60 kg × 5']);
+  const tired = { kg: 60, r: [8, 8, 5], dr: [D(1)] };
+  assert.deepEqual([[], [D(1)]].map((dr) => next(tired, { kg: 62.5, r: [6, 6, null], dr })), ['Set 3 of 3: 62.5 kg × 6', 'Set 3 of 3: 60 kg × 6']);
+  assert.equal(next(tired, { kg: null, r: [null, null, null] }), 'Set 1 of 3: 62.5 kg × 6');
+});
+
+check('a set done tired after a drop counts as work, and against nothing', () => {
+  const D = { kg: 42.5, r: 9, i: 1 };
+  const week = (e) => ctxOf({ 'A3-1': { 1: [60, [7, 7, 7]], 2: { kg: 60, ...e } } });
+  const [with3, two] = [week({ r: [8, 8, 3], dr: [D] }), week({ r: [8, 8] })];
+  assert.deepEqual(taught(with3), taught(two), 'the page learns nothing from it');
+  const vs = (ctx) => versus(...history(ctx, 'overhead').reverse());
+  assert.deepEqual([vs(with3).say, vs(week({ r: [8, 8, 3] })).say], [vs(two).say, '−2 reps']);
+  assert.equal(history(with3, 'overhead').at(-1).m, history(two, 'overhead').at(-1).m);
+  assert.deepEqual(sessionSets(with3, 1, 2, 3), { done: 3, planned: 3, extra: 0 });
+  assert.equal(tonnage(with3, 1, 2, 3), Math.round(60 * 19 + 42.5 * 9));
+  const pause = ctxOf({ 'A1-3': { 2: { kg: 40, r: [12, 11, 10], k: [null, 35, null], dr: [{ kg: null, r: 6, i: 1 }] } } });
+  assert.equal(tonnage(pause, 1, 2, 1), 40 * 22 + 35 * 11 + 35 * 6, 'a rest-pause is at the weight of the set it followed');
+  const facts = (ctx) => sessionFacts(ctx, lastTrained(ctx), []);
+  const fell = /reps fell by three or more/;
+  const both = (dr) => ({ docs: { 's:c1-w2-d1': { t: '2026-01-08', x: Object.fromEntries(['A1-1', 'A1-3'].map((id) => [id, { kg: 60, r: [9, 9, 5], dr }])) } }, lifts: LIFTS });
+  assert.deepEqual([fell.test(facts(both())), fell.test(facts(both([D])))], [true, false], 'nor is the coach told that the rest was too short');
+});
+
 check('the technique says what follows the last set, and the weights are worked out', () => {
   const x = (t, k = 'mc') => ({ ...EX['A1-3'], k, t });
   assert.deepEqual(afterSets(x('finish on a drop set')), { label: 'Drop', n: 1 });

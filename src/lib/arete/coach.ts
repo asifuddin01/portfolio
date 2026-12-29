@@ -12,7 +12,7 @@
  * caught here (`invented`).
  */
 import {
-  advice, against, bestBefore, blockGoal, bodyweightAt, cameLate, comesBack, dayMinutes, fmt, history, kgAt, lasted, liftGoal, logText, lower, plannedVolume, record, rng, session, sessionSets, stuck, taught, targetFor, tenth, tgtText, trend, volume,
+  advice, against, bestBefore, blockGoal, bodyweightAt, cameLate, comesBack, dayMinutes, fmt, history, kgAt, lasted, liftGoal, logText, lower, plannedVolume, record, rng, session, sessionSets, stuck, taught, targetFor, tenth, tgtText, tiredAt, trend, volume,
   type Ahead, type Aims, type Ctx, type Entry, type LiftGoal, type Row, type Session, type Versus,
 } from './engine.ts';
 import { AIMS, DAYS, dayList, grouped, phaseOf, sessionKey, type Exercise } from './program.ts';
@@ -48,9 +48,9 @@ const SEEN = {
   fell: ['the reps fell by three or more from one set to the next at the same weight, most often a sign of too little rest', 'rest a minute longer before the next set'],
 } as const;
 type Mark = keyof typeof SEEN;
-/** What stood out in the sets of an exercise, and how much: the largest of it is the example to give. */
+/** What stood out in the sets of an exercise, and how much: the largest of it is the example to give. One done tired after a drop is weaker for that alone. */
 function seen(x: Exercise, e: Entry): Map<Mark, number> {
-  const sets = e.r.flatMap((r, i) => (r ? [{ r, kg: kgAt(e, i) ?? 0 }] : []));
+  const sets = e.r.flatMap((r, i) => (r && !tiredAt(e, i) ? [{ r, kg: kgAt(e, i) ?? 0 }] : []));
   const out = new Map<Mark, number>();
   if (x.lo == null || x.hi == null || !sets.length) return out;
   const [kgs, reps] = [sets.map((s) => s.kg), sets.map((s) => s.r)];

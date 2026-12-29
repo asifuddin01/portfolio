@@ -116,7 +116,7 @@ function invalid(key, doc) {
   // What a machine takes off the body, as help with a pull-up, is a weight under none.
   const kilos = (v) => num(typeof v === 'number' ? Math.abs(v) : v);
   const flag = (v) => v == null || typeof v === 'boolean';
-  const list = (v, ok) => Array.isArray(v) && v.length <= 8 && v.every(ok);
+  const list = (v, ok, most = 8) => Array.isArray(v) && v.length <= most && v.every(ok);
   if (key.startsWith('s:')) {
     if (doc.x != null && (typeof doc.x !== 'object' || Array.isArray(doc.x))) return 'A session keeps its exercises in `x`.';
     if (!flag(doc.f)) return 'Complete or not, `f` is true or false.';
@@ -125,9 +125,10 @@ function invalid(key, doc) {
       if (!e || typeof e !== 'object' || !kilos(e.kg) || !list(e.r, num) || !flag(e.d)) {
         return `${id} needs a weight and a list of reps.`;
       }
-      // A set's own weight, by its place in `r`; and what followed the last set.
-      if ((e.k != null && !list(e.k, kilos)) || (e.dr != null && !list(e.dr, (s) => s && typeof s === 'object' && kilos(s.kg) && num(s.r)))) {
-        return `${id}: a set's own weight is a number, and a drop is a weight and reps.`;
+      // A set's own weight, by its place in `r`; and what followed a set: the last, or the one at the place it names.
+      const place = (i) => i == null || (Number.isInteger(i) && i >= 0 && i < 8);
+      if ((e.k != null && !list(e.k, kilos)) || (e.dr != null && !list(e.dr, (s) => s && typeof s === 'object' && kilos(s.kg) && num(s.r) && place(s.i), 24))) {
+        return `${id}: a set's own weight is a number, and a drop is a weight and reps, after one of the sets.`;
       }
     }
   } else if (key.startsWith('p:')) {

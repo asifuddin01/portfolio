@@ -147,9 +147,11 @@ const VIEWS = [
         Sets in Edit day.
       </p>
       <p class="pl-note">
-        + Drop set adds a drop straight after the last set, for that day, with its weight worked
-        out: tap it again for one more. To have one every week, choose it in Edit day, under After
-        the last set. It is written into the exercise's note, and the card then brings its box.
+        + Drop after set, under More, adds a drop straight after the set you tap, for that day, with
+        its weight worked out: tap the number again for one more, and − Drop to take the last one
+        off. The sets before a drop decide next week's weight. A set done tired after one has only
+        itself to beat. To have a drop after the last set every week, choose it in Edit day, under
+        After the last set. It is written into the exercise's note, and the card then brings its box.
       </p>
       <p class="pl-note">
         On a machine that takes some of your weight off, the box is the kilos of help. Less help is
@@ -359,6 +361,7 @@ const VIEWS = [
     .pl-tabs a { padding-inline: 0.6rem; letter-spacing: 0.08em; }
   }
   @media (max-width: 22rem) { /* the smallest phones */
+    .pl .pl-own { letter-spacing: -0.06em; } /* 42.5 kg in full */
     .pl-day, .pl-restday { font-size: 0.7rem; }
     .pl-restday { padding: 0 0.2rem; }
   }
@@ -465,6 +468,8 @@ const VIEWS = [
   .pl-field input.met { border-color: var(--pl-done); box-shadow: inset 0 -2px 0 var(--pl-done); }
   .pl-field input.miss { border-color: var(--oxblood); }
   .pl-fill { height: 2.6rem; }
+  .pl-after { display: inline-flex; align-items: center; gap: 0.35rem; font-size: var(--t-sm); color: var(--ink-soft); }
+  .pl-after .pl-btn { min-width: 2.6rem; justify-content: center; color: var(--ink); }
   .pl-fill[aria-pressed='true'] { background: var(--pl-done); border-color: var(--pl-done); color: var(--paper); }
   .pl-ph[data-phase='done'] { color: var(--pl-done); }
   /* Changing a day: the same cards, as fields. */
