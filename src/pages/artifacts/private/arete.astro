@@ -700,6 +700,7 @@ const VIEWS = [
   .pl-tapefig text { fill: var(--ink-soft); font-size: 13px; }
   .pl-tapefig .name { font-family: var(--font-mono); font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; }
   .pl-tapefig .value { fill: var(--ink); font-family: var(--font-display); font-size: 20px; font-variant-numeric: lining-nums; }
+  .pl .pl-goals.pl-tapes { grid-template-columns: minmax(0, 1fr); }
   @media (min-width: 52rem) {
     .pl .pl-tapes:has(.pl-goal) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .pl-tapes:has(.pl-goal):not(:has(.pl-chart)) > :first-child { grid-row: span 3; }
