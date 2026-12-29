@@ -191,15 +191,17 @@ export const setsTyped = (L: Entry | null | undefined): number => typed([...(L?.
 const MIN = 60_000;
 /** Minutes a workout can last: less is the page being tried, more is a set typed in long after it. */
 const LASTS = [10, 240] as const;
+/** Whether a workout is going on. On a day marked complete, or over two hours after its last set, one typed was done before and is only typed now. */
+export const going = ({ b, f }: Session, now: number): boolean => !f && b != null && now - b <= 120 * MIN;
 /**
  * When a session's first set and its last were done, now that one more is
- * typed. On a day marked complete, or over two hours after the last, that one
- * was done before and only typed now, so the times stay; but where nothing is
- * there yet that could be a workout, it starts here.
+ * typed. In a workout that is over the times stay; but where nothing is there
+ * yet that could be one, it starts here.
  */
-export function clock({ a, b, f }: Session, now: number): Pick<Session, 'a' | 'b'> {
+export function clock(s: Session, now: number): Pick<Session, 'a' | 'b'> {
+  const { a, b, f } = s;
   if (f) return { a, b };
-  if (a != null && b != null && now - b <= 120 * MIN) return { a, b: now };
+  if (a != null && going(s, now)) return { a, b: now };
   return a != null && b != null && b - a >= LASTS[0] * MIN ? { a, b } : { a: now, b: now };
 }
 /** Minutes from a session's first set to its last; 0 where that cannot be one workout. */

@@ -22,7 +22,7 @@ import { bodyMap, TAGS, TAPES, type Part, type View } from '../lib/arete/anatomy
 import { Player, timing, phase, type Timing } from '../lib/arete/figure.ts';
 import {
   targetFor, tgtText, lastLog, cell, fmt, kgText, rng, unitOf, got, history, metricOf, volume, plannedVolume,
-  tonnage, daysDone, sessionSets, setsTyped, clock, lasted, recoveryFlag, nextUp, dayInfo, e1rm, logText, lower, logged, kgAt, repsAt, fromHere, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp,
+  tonnage, daysDone, sessionSets, setsTyped, clock, going, lasted, recoveryFlag, nextUp, dayInfo, e1rm, logText, lower, logged, kgAt, repsAt, fromHere, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp,
   weekOrder, weekWords, dayMinutes, MEASURES, TAPE, TAPE_DAYS, bodyweightAt, readings, trend, still, leaner, tapeDay, tapeSteps, cardioWeek, liftTrend, verdict, stranded,
   fit, strength, plannedAt, nextSet, upNow, lastDone, setText, wasText, dropsAfter, goesBy, tiredAt, versus, against, ahead, blockGoal, record, liftGoal, inGym, advice, measure, openAt, comesBack, next, taught, tenth, offBy, holds,
   type Ctx, type Session, type Entry, type Drop, type Check, type Measure, type Docs, type Point, type Ahead, type Aims, type LiftGoal, type Row,
@@ -862,7 +862,8 @@ function card(x: Exercise, into?: string): HTMLElement {
       placeholder: hint,
       oninput: () => edited(r),
       onchange: () => {
-        if (r.value.trim() === '' || into) return; // straight into the next of the superset
+        // Straight into the next of the superset, or a set done before and only typed now: no rest.
+        if (r.value.trim() === '' || into || !going(sessOf(c, w, d), Date.now())) return;
         startRest(restOf(x), nextWords(x));
       },
       // Tab goes from set to set, over the weights: the arrows reach those.
@@ -1478,6 +1479,7 @@ function complete(c: number, w: number, d: number): void {
   const cur = sessOf(c, w, d);
   const f = !cur.f;
   save(sessionKey(c, w, d), { ...cur, f: f || undefined, t: cur.t ?? (f ? today() : undefined) });
+  if (f && !rest.drill && going(cur, Date.now())) stopRest(); // the workout it was a rest of is over; a stretch goes on
   render();
   toast(f ? `Week ${w}, day ${d}: complete` : `Week ${w}, day ${d}: open again`);
 }

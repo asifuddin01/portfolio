@@ -18,7 +18,7 @@ import {
 import { MOVES, TOOLS, MUSCLE_NAMES, altsOf, swapsFor, groupsOf, musclesOf, movesChanged, restOf, restText } from '../src/lib/arete/moves.ts';
 import { bodyMap, TAGS } from '../src/lib/arete/anatomy.ts';
 import {
-  plan, next, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, metricOf, e1rm, bestBefore, sessionSets, setsTyped, clock, lasted, daysDone, logged, cell,
+  plan, next, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, metricOf, e1rm, bestBefore, sessionSets, setsTyped, clock, going, lasted, daysDone, logged, cell,
   logText, lastLog, tonnage, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp, dayMinutes, weekOrder, weekWords, trend, tapeDay, tapeSteps, cardioWeek, liftTrend, verdict, fromHere, repsAt, stranded, fit, strength,
   nextSet, upNow, setText, wasText, versus, against, ahead, blockGoal, record, pace, liftGoal, inGym, advice, openAt, taught, tenth, offBy, holds, measure,
 } from '../src/lib/arete/engine.ts';
@@ -1176,6 +1176,8 @@ check('a workout lasts from its first set to its last, whatever is typed in late
   const long = day([16, 16.5, 17.6]);
   assert.equal(lasted(long), 96);
   assert.equal(lasted(day([22], long)), 96, 'a forgotten set, typed in at night');
+  const at = (s, h) => going(s, Date.UTC(2026, 0, 5) + h * 3_600_000);
+  assert.deepEqual([at(long, 17.7), at(long, 22), at({ ...long, f: true }, 17.7), at({}, 16)], [true, false, false, false], 'only one going on has a rest after a set');
   assert.equal(lasted(day([18], { ...long, f: true })), 96, 'a complete day keeps its length');
   assert.equal(lasted(day([18], long)), 120, 'and one that goes on does not');
   assert.equal(lasted(day([-18, -17.99, 16, 17, 17.5])), 90, 'the page was tried the day before');
