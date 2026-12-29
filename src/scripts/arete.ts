@@ -2373,7 +2373,7 @@ function nextPanel(k: Ctx, days: readonly Ahead[]): HTMLElement {
       h('div', {}, h('h2', {}, 'What to do next'),
         h('p', { class: 'pl-note' }, `${when.charAt(0).toUpperCase()}${when.slice(1)}: week ${w}, Day ${d}, ${DAYS[d - 1].name.toLowerCase()}, about ${dayMinutes(dayList(w, d, c), w)} min of lifting.`)),
       h('button', { type: 'button', class: 'pl-btn', onclick: () => go(c, w, d, 'session') }, 'Open it')),
-    h('ul', { class: 'pl-tips' }, ...advice(k, today(), days, cardioPlan()).slice(0, 5).map((a) =>
+    h('ul', { class: 'pl-tips' }, ...advice(k, today(), days, cardioPlan()).slice(0, 6).map((a) =>
       h('li', {}, h('b', {}, a.head), h('span', {}, a.say, a.mv ? ' ' : '', a.mv ? h('button', { type: 'button', class: 'pl-link', onclick: () => pickLift(a.mv!) }, 'Its record') : '')))));
 }
 
