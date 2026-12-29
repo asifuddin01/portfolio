@@ -1082,10 +1082,10 @@ export function cell(x: Exercise, e: Entry | Target, sug = false): string {
 /** The last time the movement was trained, wherever that was. */
 const previous = (ctx: Ctx, x: Exercise, c: number, w: number): Point | undefined =>
   history(ctx, x.mv).filter((p) => order(p.c, p.w, p.day) < order(c, w, x.day)).at(-1);
-/** What was logged then. */
+/** What was logged then, and on which day where that was another: a target goes by the exercise's own day. */
 export function lastLog(ctx: Ctx, x: Exercise, c: number, w: number): string {
   const was = trained(ctx, x.mv).filter((p) => order(p.c, p.w, p.day) < order(c, w, x.day)).at(-1);
-  return was ? `${was.c === c ? '' : `cycle ${was.c} `}week ${was.w}, ${logText(was.x, was.e)}${was.e.n ? ` (${was.e.n})` : ''}` : '';
+  return was ? `${was.c === c ? '' : `cycle ${was.c} `}week ${was.w}${was.day === x.day ? '' : `, Day ${was.day}`}, ${logText(was.x, was.e)}${was.e.n ? ` (${was.e.n})` : ''}` : '';
 }
 
 /* -------------------------------------------------------- the record --- */

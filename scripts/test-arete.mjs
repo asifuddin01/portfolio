@@ -621,7 +621,7 @@ check('a drop after any set: read back in its place, and the sets before it deci
   assert.equal(then([6, 7, 7], [D(0)]), '60 kg × 8 · 8 · 8', 'what can be done tired can be done fresh');
   assert.equal(then([8, 8, null], [D(1)]), '62.5 kg × 6 · 6 · 6', 'the set after it left out');
   assert.equal(then([6, 6, 6, 3], [D(2)]), then([6, 6, 6]), 'one added after it');
-  assert.equal(then([8, 8, 5], [D(1)], {}, 4), '62.5 kg × 7 · 7, 60 kg × 7', 'and the week after that');
+  assert.deepEqual([then([7, 7, 5], undefined, {}, 4), then([7, 7, 5], [D(1)], {}, 4)], ['60 kg × 8 · 8 · 7', '62.5 kg × 6 · 6, 60 kg × 7'], 'and the week after that');
   assert.equal(targetFor(logs([8, 8, 5], [D(1)]), x, 1, 3).why, 'Before your drop: every set hit 8: add 2.5 kg, back to 6; after it: 1 more rep a set');
   assert.deepEqual([[], [D(0)]].map((dr) => fromHere(ctxOf({}), x, { kg: 60, r: [11, null, null], dr })), [65, null], 'no heavier right after one');
   // On the day: a set after a drop is asked for no more than the one before the drop did. One planned for after a drop is a fresh one where it is left out.
@@ -1233,6 +1233,7 @@ check('an exercise starts from the last time its movement was trained, on any da
   // Last time, whichever cycle that was.
   assert.equal(lastLog(pressed, on(2, 7), 2, 7), 'cycle 1 week 6, 50 kg × 6 · 6');
   assert.equal(lastLog(pressed, on(1, 6), 1, 6), 'week 5, 70 kg × 8 · 8 · 8');
+  assert.equal(lastLog(pressed, { ...on(1, 6), day: 3 }, 1, 6), 'week 6, Day 1, 50 kg × 6 · 6', 'and on which day, where that is another');
   assert.equal(lastLog(log({ 's:c1-w5-d1': { 'A1-1': { kg: 70, r: [8], n: 'Seat on 4' } } }), on(1, 6), 1, 6), 'week 5, 70 kg × 8 (Seat on 4)', 'and what was noted with it');
 });
 
