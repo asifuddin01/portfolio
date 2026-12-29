@@ -20,7 +20,7 @@ import { bodyMap, TAGS } from '../src/lib/arete/anatomy.ts';
 import {
   plan, next, targetFor, tgtText, volume, plannedVolume, recoveryFlag, nextUp, history, metricOf, e1rm, bestBefore, sessionSets, setsTyped, clock, lasted, daysDone, logged, cell,
   logText, lastLog, tonnage, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp, dayMinutes, weekOrder, weekWords, trend, tapeDay, tapeSteps, cardioWeek, liftTrend, verdict, fromHere, repsAt, stranded, fit, strength,
-  nextSet, upNow, setText, wasText, versus, against, ahead, blockGoal, record, pace, liftGoal, inGym, advice, openAt, taught, tenth, offBy,
+  nextSet, upNow, setText, wasText, versus, against, ahead, blockGoal, record, pace, liftGoal, inGym, advice, openAt, taught, tenth, offBy, holds, measure,
 } from '../src/lib/arete/engine.ts';
 
 let passed = 0;
@@ -296,6 +296,27 @@ check('weighted pull-ups start at bodyweight and add weight at the top of the ra
   assert.equal(tgtText(EX['A2-2'], t), '+2.5 kg × 6 · 6 · 6');
 });
 
+check('leg raises past their range: a weight to hold, not reps without end', () => {
+  MOVES.raise = { ...MOVES.hold, name: 'Hanging leg raise', p: ['abs'], k: 'bw' };
+  MOVES.side = { ...MOVES.raise, name: 'Side raise', hold: { of: '', use: '', or: [['Hands at the head', ''], ['Plate at the chest', '']] } };
+  MOVES.wheel = { ...MOVES.raise, name: 'Wheel rollout' };
+  const raise = { ...EX['A1-3'], k: 'bw', s: 2, lo: 12, hi: 15, mv: 'raise', t: '' };
+  const go = (e, x = raise) => { const t = next(x, e, 0); return [t.kg, t.r, t.why]; };
+  assert.deepEqual([raise, { ...raise, mv: 'side' }, { ...raise, mv: 'wheel' }, { ...raise, lo: null, hi: null }, EX['A1-3']].map(holds), ['dumbbell between the feet', 'plate at the chest', null, null, null]);
+  assert.deepEqual(go({ kg: null, r: [18, 18] }), [2.5, [12, 12], 'Every set hit 15: hold 2.5 kg (dumbbell between the feet), back to 12']);
+  assert.deepEqual(go({ kg: 2.5, r: [15, 15] }), [5, [12, 12], 'Every set hit 15: add 2.5 kg, back to 12']);
+  assert.deepEqual([go({ kg: 2.5, r: [13, 12] }).slice(0, 2), go({ kg: null, r: [18, 13] }).slice(0, 2)], [[2.5, [14, 13]], [0, [18, 14]]], 'one more rep, but none past the top');
+  assert.deepEqual(go({ kg: null, r: [18, 18] }, { ...raise, mv: 'wheel' }).slice(0, 2), [null, [19, 19]], 'on a wheel there is nothing to hold');
+  assert.deepEqual([tgtText(raise, { kg: 0, r: [18, 14], why: '' }), tgtText(raise, { kg: 2.5, r: [12, 12], why: '', up: true }), logText(raise, { kg: 0, r: [18, 14] }), logText(raise, { kg: 2.5, r: [12, 12] }), cell(raise, { kg: 2.5, r: [12, 11] })],
+    ['18 · 14', '+2.5 kg × 12 · 12+', '18 · 14', '+2.5 kg × 12 · 12', '+2.5 × 12/11']);
+  // What it measures goes on in reps: 12 with 2.5 kg are worth 16 without, so a record stays one.
+  const reps = (e) => measure({ docs: {}, lifts: {} }, raise, e);
+  assert.deepEqual([reps({ kg: null, r: [18, 18] }), reps({ kg: 2.5, r: [12, 12] }), reps({ kg: 2.5, r: [15, 15] }), reps({ kg: 5, r: [12, 12] })], [36, 32, 38, 40]);
+  const point = (e) => ({ x: raise, e, m: reps(e) });
+  assert.deepEqual(versus(point({ kg: 2.5, r: [12, 12] }), point({ kg: null, r: [18, 18] })), { d: 1, say: '+2.5 kg' }, 'the weight that was asked for is no step back');
+  assert.equal(versus(point({ kg: 0, r: [19, 18] }), point({ kg: null, r: [18, 18] })).say, '+1 rep');
+});
+
 check('a machine that helps: less help is more weight', () => {
   const x = { ...EX['A2-2'], k: 'as', lo: 8, hi: 12 };
   const after = (kg, r, body) => {
@@ -504,6 +525,7 @@ check('every set goes on from the weight it was done at', () => {
   assert.equal(said([7, 8, 8], [62.5, o, o])[0], '62.5 kg × 8 · 6 · 6', 'done there before');
   assert.equal(said([8, 8, 8], [55, 55, 55])[0], '57.5 kg × 6 · 6 · 6', 'whichever box it was typed in');
   assert.equal(said([7, 7, 0], [o, o, 70])[0], '60 kg × 8 · 8 · 8', 'no rep says nothing, and a set not done is asked for as many as the one before it');
+  assert.equal(tgtText(EX['A3-1'], after('A3-1', { kg: 70, r: [4, 6], k: [o, 60] })), '60 kg × 8 · 7 · 7', 'also where the others were at two weights');
   // A step that costs much waits for the reps that pay for it, unless a heavier set after shows that it can be taken.
   const cable = (kg, r, k = [o, o, o]) => tgtText(EX['A1-3'], after('A1-3', { kg, r, k })); // 3 × 8–12, a machine
   assert.equal(cable(10, [12, 12, 12]), '10 kg × 13 · 13 · 13');
@@ -513,6 +535,8 @@ check('every set goes on from the weight it was done at', () => {
   assert.equal(cable(15, [12, 12, 6], [o, o, 20]), '17.5 kg × 11 · 11, 20 kg × 7');
   // Of more sets than planned, one far too heavy before sets in the range was a try.
   assert.equal(said([3, 7, 7, 6], [80, o, o, o])[0], '60 kg × 8 · 8 · 7');
+  // Both far past the top: 30 kg for 20 is a max of 50, and for 8 with one in hand 38.5. The lighter one goes there with it, for as many.
+  assert.equal(cable(30, [20, 20], [25, o]), '37.5 kg × 8 · 8 · 8');
   // Of the sets added that day a heavier one counts, and only for it.
   assert.equal(said([8, 8, 8, 7], [o, o, o, 65])[0], '65 kg × 8 · 8 · 8');
   assert.equal(said([7, 7, 7, 3], [o, o, o, 70])[0], '60 kg × 8 · 8 · 8');
@@ -1213,6 +1237,10 @@ check('added weight and steps in another rep range', () => {
   // 80 + 10 for 10 is a max of 120; for 5 with 1 in hand 100, of which 80 is the body.
   assert.equal(targetFor(log(dips, { 'b:2026-01-01': { bw: 80 } }), dip, 2, 1).kg, 20);
   assert.equal(targetFor(log({ 'A5-1': { kg: 12.5, r: [20, 20, 20] } }), dayList(1, 5, 2)[0], 2, 1).kg, 12.5, 'more steps, the same dumbbells');
+  // In another range, with nothing on the bar the last time: there is no max to work it out from.
+  const press = dayList(7, 1, 2)[0];
+  const bare = targetFor({ lifts: {}, docs: { 's:c1-w5-d1': { x: { 'A1-1': { kg: 0, r: [8, 8, 8] } } } } }, press, 2, 7);
+  assert.deepEqual([bare.kg, bare.r], [0, [press.lo, press.lo, press.lo]]);
 });
 
 check('what can stand in for an exercise: what its guide names, then the closest, and nothing for other muscles', () => {

@@ -24,7 +24,7 @@ import {
   targetFor, tgtText, lastLog, cell, fmt, kgText, rng, unitOf, got, history, metricOf, volume, plannedVolume,
   tonnage, daysDone, sessionSets, setsTyped, clock, lasted, recoveryFlag, nextUp, dayInfo, e1rm, logText, logged, kgAt, repsAt, fromHere, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp,
   weekOrder, weekWords, dayMinutes, MEASURES, TAPE, TAPE_DAYS, bodyweightAt, readings, trend, still, leaner, tapeDay, tapeSteps, cardioWeek, liftTrend, verdict, stranded,
-  fit, strength, plannedAt, nextSet, upNow, lastDone, setText, wasText, versus, against, ahead, blockGoal, record, liftGoal, inGym, advice, measure, openAt, comesBack, next, taught, tenth, offBy,
+  fit, strength, plannedAt, nextSet, upNow, lastDone, setText, wasText, versus, against, ahead, blockGoal, record, liftGoal, inGym, advice, measure, openAt, comesBack, next, taught, tenth, offBy, holds,
   type Ctx, type Session, type Entry, type Check, type Measure, type Docs, type Point, type Ahead, type Aims, type LiftGoal, type Row,
 } from '../lib/arete/engine.ts';
 
@@ -791,7 +791,7 @@ function card(x: Exercise, into?: string): HTMLElement {
       onclick: (e: Event) => (e.currentTarget as HTMLInputElement).select(),
       ...attrs,
     });
-  const kgIn = k.bw || k.sec
+  const kgIn = (k.bw && !holds(x)) || k.sec
     ? null
     : box(sign < 0 ? 'help from the machine' : 'weight', kgSay(L?.kg), {
         inputmode: 'decimal', placeholder: kgSay(t.kg),
@@ -801,7 +801,7 @@ function card(x: Exercise, into?: string): HTMLElement {
           commit();
         },
       });
-  if (kgIn) log.append(h('label', { class: 'pl-field kg' }, h('span', {}, x.k === 'bx' ? 'Added kg' : sign < 0 ? 'kg of help' : x.k === 'st' || x.hint?.includes('per dumbbell') ? 'kg each' : 'kg'), kgIn));
+  if (kgIn) log.append(h('label', { class: 'pl-field kg' }, h('span', {}, x.k === 'bx' || k.bw ? 'Added kg' : sign < 0 ? 'kg of help' : x.k === 'st' || x.hint?.includes('per dumbbell') ? 'kg each' : 'kg'), kgIn));
   /** The weight the sets are at: the one typed, else the one asked for. */
   const working = () => (kgIn ? (kgOf(kgIn) ?? t.kg) : null);
   /** The weight asked of a set where that is one of its own, as long as the weight box is left as asked. One added past the plan is asked for what the last planned one is. */
@@ -973,7 +973,7 @@ function card(x: Exercise, into?: string): HTMLElement {
       if (!q.kg) return;
       // A pull-up with no weight on has none to drop: only a box the owner added stays.
       q.el.hidden = i < due && x.k === 'bx' && !from && q.r.value.trim() === '';
-      const to = from != null ? dropTo(own, from) : null;
+      const to = from ? dropTo(own, from) : from; // the body alone has nothing to take off
       grey(q.kg, to);
       from = kgOf(q.kg) ?? to;
     });

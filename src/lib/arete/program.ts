@@ -27,7 +27,7 @@ export interface KindSpec {
   inc: number;
   rnd: number;
   rir: number;
-  /** Bodyweight: reps only. */
+  /** Bodyweight: reps, and a weight held once they are past the range. */
   bw?: true;
   /** A hold, in seconds. */
   sec?: true;
@@ -40,7 +40,7 @@ export const KINDS: Record<Kind, KindSpec> = {
   ds: { inc: 1, rnd: 1, rir: 0 }, // light dumbbell raises
   mc: { inc: 2.5, rnd: 2.5, rir: 0 }, // machines and cables
   m5: { inc: 5, rnd: 5, rir: 0 }, // hack squat, leg press, calf machines
-  bw: { inc: 0, rnd: 0, rir: 0, bw: true },
+  bw: { inc: 2.5, rnd: 2.5, rir: 0, bw: true },
   bx: { inc: 2.5, rnd: 2.5, rir: 1 }, // weighted pull-ups: added weight
   as: { inc: 2.5, rnd: 2.5, rir: 0 }, // assisted pull-ups: weight taken off, so its kilograms are kept as less than none
   sec: { inc: 0, rnd: 0, rir: 0, sec: true },
