@@ -14,7 +14,16 @@
  * Workers AI runs in the account the log is kept in. Nothing is stored here,
  * and an error is logged without what was asked.
  */
-const MODELS = ['@cf/google/gemma-4-26b-a4b-it', '@cf/zai-org/glm-4.7-flash', '@cf/ibm-granite/granite-4.0-h-micro'];
+/** The words are all that is asked for: a model that thinks first takes a minute over them, and can spend its whole answer on it. */
+const still = { chat_template_kwargs: { enable_thinking: false } };
+const MODELS = [
+  ['@cf/google/gemma-4-26b-a4b-it', still],
+  ['@cf/zai-org/glm-4.7-flash', still],
+  ['@cf/mistralai/mistral-small-3.1-24b-instruct'],
+  ['@cf/openai/gpt-oss-20b', { reasoning_effort: 'low' }],
+  ['@cf/deepseek-ai/deepseek-v4.1-flash-1214', { reasoning_effort: 'none' }],
+  ['@cf/meta/llama-3.3-70b-instruct-fp8-fast'],
+];
 /** The whole log in short is a third of it. */
 const MAX_CHARS = 40_000;
 
@@ -36,19 +45,21 @@ export async function coach(request, env) {
   }
   if (system.length + user.length > MAX_CHARS) return json({ error: 'too-long', message: 'That is more than the coach reads at once.' }, 413);
 
+  const [model, own] = MODELS[n];
   try {
-    const out = await env.AI.run(MODELS[n], {
+    const out = await env.AI.run(model, {
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-      max_tokens: 3000, // some think first, and that counts
+      max_tokens: 1500,
       temperature: 0.2,
+      ...own,
     });
     // One family answers in `response`, the others as OpenAI does; and one leaves its thoughts in the answer.
     const text = String(out?.choices?.[0]?.message?.content ?? out?.response ?? '').replace(/^[\s\S]*<\/think>/, '').trim();
-    if (!text) throw new Error('no answer');
-    return json({ text, model: MODELS[n].split('/').at(-1) });
+    if (!text) throw new Error(`no answer (${out?.choices?.[0]?.finish_reason ?? 'empty'})`);
+    return json({ text, model: model.split('/').at(-1) });
   } catch (err) {
     // Most often the account's free allowance for the day is spent, or a model was taken out of service.
-    console.error('coach:', MODELS[n], err?.message);
-    return json({ error: 'model', message: 'The coach could not answer just now.' }, 503);
+    console.error('coach:', model, err?.message);
+    return json({ error: 'model', message: 'The coach could not answer just now.', why: String(err?.message ?? err) }, 503);
   }
 }
