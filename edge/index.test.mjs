@@ -727,6 +727,49 @@ test('the tutor answers POST only', () => withTutor(async () => {
   assert.equal((await call('/api/tutor', {}, null)).status, 405);
 }));
 
+/* --- the training log's coach --------------------------------------------- */
+
+const COACH = '/artifacts/private/api/arete/coach';
+const coachAsk = (body, headers = {}, jwt) =>
+  call(COACH, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', origin: 'https://asifuddin.com', ...headers } }, jwt);
+/** Workers AI with a set answer, or one worked out from what it is asked. */
+const withCoach = async (answer, fn) => {
+  const seen = [];
+  env.AI = { async run(model, input) { seen.push({ model, input }); return typeof answer === 'function' ? answer(model) : answer; } };
+  try { await fn(seen); } finally { delete env.AI; }
+};
+
+test('the coach answers the owner alone, in whichever shape the model does', async () => {
+  await withCoach({ response: 'Two reps up.' }, async (seen) => {
+    assert.equal((await coachAsk({ system: 'Be short.', user: 'Facts' }, {}, null)).status, 401);
+    assert.equal((await coachAsk({ system: 'Be short.', user: 'Facts' }, { origin: 'https://elsewhere.example' })).status, 403);
+    assert.equal(seen.length, 0, 'the model was never asked');
+    const res = await coachAsk({ system: 'Be short.', user: 'Facts' });
+    assert.deepEqual([res.status, (await res.json()).text], [200, 'Two reps up.']);
+    assert.deepEqual(seen[0].input.messages.map((m) => m.content), ['Be short.', 'Facts']);
+  });
+  await withCoach({ choices: [{ message: { content: '<think>7 or 8?</think>\n\nEight.' } }] }, async (seen) => {
+    const { text, model } = await (await coachAsk({ system: 's', user: 'u', n: 1 })).json();
+    assert.equal(text, 'Eight.');
+    assert.ok(seen[0].model.endsWith(model) && !model.includes('/'));
+  });
+});
+
+test('the coach refuses what it cannot read, and a model that fails is a 503', async () => {
+  await withCoach({ response: 'x' }, async (seen) => {
+    for (const bad of [null, {}, { system: 's', user: ' ' }, { system: 's', user: 'u', n: 9 }, { system: 's', user: 'u', n: 'length' }]) {
+      assert.equal((await coachAsk(bad)).status, 400, JSON.stringify(bad));
+    }
+    assert.equal((await coachAsk({ system: 's', user: 'x'.repeat(40_001) })).status, 413);
+    assert.equal((await call(COACH)).status, 405);
+    assert.equal(seen.length, 0);
+  });
+  for (const answer of [() => { throw new Error('3036: daily free allocation exceeded'); }, { response: '' }, undefined]) {
+    await withCoach(answer, async () => assert.equal((await coachAsk({ system: 's', user: 'u' })).status, 503));
+  }
+  assert.equal((await coachAsk({ system: 's', user: 'u' })).status, 503, 'nor without the binding');
+});
+
 /* ---- Byte ranges for media ------------------------------------------------
    Safari will not play a video unless the server answers Range with 206, and
    the static-asset layer answers it with the whole file. The Worker slices. */

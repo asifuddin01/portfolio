@@ -22,12 +22,17 @@
  *   arete-media:<name>                its videos and drawings, a prefix apart so
  *                                         the documents' listing never reads them
  *
+ * Next to it, /coach asks a small language model to put what the page worked
+ * out into words (coach.js).
+ *
  * A key per session rather than one log, because KV has no transactions: two
  * saves of one document could lose one, but a save of Tuesday's session can
  * never overwrite Monday's. Nothing is deleted. Clearing a session saves it
  * empty, so a stale copy on another device cannot bring it back: every
  * document carries `u`, when it last changed, and the page keeps the newer.
  */
+
+import { coach } from './coach.js';
 
 const PREFIX = 'arete:';
 const MEDIA_PREFIX = 'arete-media:';
@@ -59,6 +64,7 @@ export async function arete(request, env, rest) {
     if (request.method !== 'GET') return oops(405, 'method', 'GET only.');
     return json({ docs: await all(env) });
   }
+  if (rest[0] === 'coach' && rest.length === 1) return coach(request, env);
   if (rest[0] === 'media' && rest.length === 2) return media(request, env, decodeURIComponent(rest[1]));
   if (rest[0] !== 'doc' || rest.length !== 2) return oops(404, 'not-found', 'No such endpoint.');
 
