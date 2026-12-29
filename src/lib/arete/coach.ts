@@ -15,7 +15,7 @@ import {
   advice, against, bestBefore, blockGoal, bodyweightAt, cameLate, comesBack, dayMinutes, fmt, history, kgAt, lasted, liftGoal, logText, lower, plannedVolume, record, rng, session, sessionSets, stuck, taught, targetFor, tenth, tgtText, trend, volume,
   type Ahead, type Aims, type Ctx, type Entry, type LiftGoal, type Row, type Session, type Versus,
 } from './engine.ts';
-import { AIMS, DAYS, dayList, grouped, sessionKey, type Exercise } from './program.ts';
+import { AIMS, DAYS, dayList, grouped, phaseOf, sessionKey, type Exercise } from './program.ts';
 import { GROUPS, MOVES } from './moves.ts';
 
 /** A session by its place in the program, and the day it was trained. */
@@ -105,8 +105,9 @@ export function sessionFacts(ctx: Ctx, at: Place, days: readonly Ahead[]): strin
   const were = earlier.flatMap((p) => [...marksOf(ctx, p).values()]);
   const same = earlier.filter((p) => p.d === d).at(-1);
   const took = same && lasted((session(ctx, sessionKey(same.c, same.w, same.d)) ?? {}) as Session);
-  /** What stood out, the most frequent first, each with the exercise that shows it best. */
-  const stood = (Object.keys(SEEN) as Mark[])
+  /** What stood out, the most frequent first, each with the exercise that shows it best. Nothing does in a light week: it is light on purpose. */
+  const light = phaseOf(w) === 'deload';
+  const stood = (light ? [] : (Object.keys(SEEN) as Mark[]))
     .map((k) => ({ k, of: [...marks].filter(([, m]) => m.has(k)).sort((a, b) => b[1].get(k)! - a[1].get(k)!).map(([x]) => x) }))
     .filter(({ of }) => of.length > 1)
     .sort((a, b) => b.of.length - a.of.length)
@@ -120,7 +121,8 @@ export function sessionFacts(ctx: Ctx, at: Place, days: readonly Ahead[]): strin
     });
   // A day on which nothing went wrong twice has something to show too.
   const top = best[0] ?? [...went.values()].find((v) => v.d > 0)?.x ?? [...marks.keys()][0];
-  if (!stood.length && top) stood.push(`- Nothing went wrong in two exercises or more.${went.size ? ` ${n(1)} of ${went.size} went better than the last time.` : ''} ${show(top)} What helps: go on like this, with the weight on the card and every rep there is on the last set.`);
+  if (light) stood.push('- It was the light week, with less weight and fewer sets on purpose, so that the body can catch up. What helps: hold back until it is over, and start the next block fresh.');
+  else if (!stood.length && top) stood.push(`- Nothing went wrong in two exercises or more.${went.size ? ` ${n(1)} of ${went.size} went better than the last time.` : ''} ${show(top)} What helps: go on like this, with the weight on the card and every rep there is on the last set.`);
   return [
     `LAST WORKOUT (${day(at.t)}): Day ${d}, ${DAYS[d - 1].name}, week ${w} of 12; ${done} of ${planned} sets done${minutes ? `, in ${minutes} minutes` : ''}.`,
     same ? `The same day the time before: ${sessionSets(ctx, same.c, same.w, same.d).done} sets${took ? `, in ${took} minutes` : ''}.` : '',
@@ -156,14 +158,15 @@ const toward = (g: LiftGoal): string => `${g.steps[0].say}, about ${day(g.steps[
 export function comesNext(ctx: Ctx, days: readonly Ahead[], now: string, aims: Aims = {}): string {
   const { c, w, d, t } = days[0];
   const list = dayList(w, d, c);
-  const goals = goalsAhead(ctx, days, now, aims);
+  const light = phaseOf(w) === 'deload'; // it moves no goal, and is not meant to
+  const goals = light ? [] : goalsAhead(ctx, days, now, aims);
   /** The goal a lift of this workout moves: its own, or that of the lift it stands in for. */
   const goal = (x: Exercise): LiftGoal | undefined => goals.find(({ next: n }) => n && n.x.id === x.id && n.c === c && n.w === w && n.d === d);
   const main = list.find((x) => goal(x));
   const g = main ? goal(main) : goals[0];
   const at = (x: Exercise): string => `${lower(x.name)} at ${lower(tgtText(x, targetFor(ctx, x, c, w)))}`;
   return [
-    `Day ${d}, ${DAYS[d - 1].name}, on ${day(t)}.`,
+    `Day ${d}, ${DAYS[d - 1].name}, on ${day(t)}${light ? ', in the light week' : ''}.`,
     `Start with the ${at(list[0])}.`,
     g && (main
       ? `${main === list[0] ? 'That' : `The ${at(main)}`} brings your goal for the ${lower(MOVES[g.mv].name)} closer: ${toward(g)}.`
@@ -180,7 +183,7 @@ export function aheadFacts(ctx: Ctx, days: readonly Ahead[], now: string, aims: 
   const body = bodyweightAt(ctx, now);
   const [kg, cm] = [trend(ctx, 'bw', now), trend(ctx, 'wa', now)];
   return [
-    `NEXT WORKOUT (${day(t)}): Day ${d}, ${DAYS[d - 1].name}, week ${w}, about ${dayMinutes(list, w)} minutes. Its targets, set by set (a + after the last: as many as possible, at least that):`,
+    `NEXT WORKOUT (${day(t)}): Day ${d}, ${DAYS[d - 1].name}, week ${w}${phaseOf(w) === 'deload' ? ', the light week, held back on purpose' : ''}, about ${dayMinutes(list, w)} minutes. Its targets, set by set (a + after the last: as many as possible, at least that):`,
     ...list.map((x) => {
       const by = blockGoal(ctx, x, c, w);
       return `- ${say(`${x.name}: ${tgtText(x, targetFor(ctx, x, c, w))}`, by && by.t.kg != null && `by week ${by.w} ${tgtText(x, by.t)}`)}.`;
@@ -237,14 +240,14 @@ export function recordFacts(ctx: Ctx, days: readonly Ahead[], now: string, cardi
 const COACH =
   'You are a strength coach. You write to the lifter whose training log is summed up below, and call them "you". ' +
   'A program has already worked out every number, pattern and reason. Copy numbers from the facts exactly as they stand there, each with the exercise it belongs to; never work out or guess one. ' +
-  'The lifter wants maximum strength and muscle and trains to failure, so never tell them to take it easy. ' +
+  'The lifter wants maximum strength and muscle and trains to failure, so never tell them to take it easy, but for a light week. ' +
   'Short sentences and everyday words: English is not their first language. No greeting, no headings, no bold type.\n\n';
 export const TASKS = {
   note:
     COACH +
     'Write exactly two lines, each of two short sentences:\n' +
     'I see: the first of the patterns, said simply: in how many exercises, the reason, and the exercise that shows it best with its sets.\n' +
-    'Change: what helps against that, as one clear order, and what that exercise is asked for the next time.\n\n' +
+    'Change: what helps, as one clear order, and what that exercise is asked for the next time.\n\n' +
     'This is how it reads for another lifter:\n' +
     'I see: You left out the last set in 3 of 12 exercises, because the time ran out. The leg curl shows it best: 30 kg × 11 · 10, then nothing.\n' +
     'Change: Do the exercise you cut short first, while there is time. The leg curl is then 30 kg × 12 · 11 · 11.',

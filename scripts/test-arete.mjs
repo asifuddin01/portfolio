@@ -870,11 +870,16 @@ check('the coach is told what was done, counted and compared, and no number of i
   Object.assign(ctx.docs['s:c1-w2-d1'].x, { 'A1-2': { kg: 100, r: [2, 2, 2] } });
   assert.match(sessionFacts(ctx, at, days), new RegExp(`- In 2 of 4 exercises no set came near the planned reps, so the weight was too heavy for them\\. ${EX['A1-2'].name} shows it best: 100 kg × 2 · 2 · 2 for [^.]+ reps, and next time [^A]+ Also ${EX['A1-3'].name}\\.`));
   assert.ok(!said.includes('shoulder hurt'), "the owner's own notes stay on the page");
+  // Sets past their range say nothing in a week that is light on purpose.
+  ctx.docs['s:c1-w6-d1'] = { x: { 'A1-1': { kg: 60, r: [15, 15] }, 'A1-3': { kg: 30, r: [20, 20] } }, t: '2026-02-09', f: true };
+  assert.match(sessionFacts(ctx, lastTrained(ctx), days), /PATTERNS[^\n]*\n- It was the light week.*\nITS/);
+  delete ctx.docs['s:c1-w6-d1'];
   const all = [said, aheadFacts(ctx, days, '2026-01-12'), recordFacts(ctx, days, '2026-01-12', 90)].join('\n');
   assert.ok(!/undefined|NaN|\[object|null/.test(all), all.match(/.{30}(undefined|NaN|\[object|null).{30}/)?.[0]);
   assert.match(all, /NEXT WORKOUT \(13 January\)/);
   // What comes next is the page's own sentence, and so is the goal in it.
   assert.match(comesNext(ctx, days, '2026-01-12'), /^Day 2, [^.]+, on 13 January\. Start with the .+\.$/);
+  assert.match(comesNext(ctx, [{ ...days[0], w: 6 }], '2026-01-12'), /in the light week\. Start with the [^.]+(\.5[^.]*)?\.$/, 'and that moves no goal');
   // What it says is held against that: a number that is nowhere in it was made up, and so is one of another exercise.
   const [kept, press, row] = [MOVES['press-a'].name, 'Cable row', 'Leg curl'];
   [MOVES['press-a'].name, MOVES.curl.name] = [press, row];

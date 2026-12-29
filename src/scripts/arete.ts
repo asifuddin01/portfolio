@@ -2451,7 +2451,7 @@ const showCoach = (): void => {
 async function readWorkout(again = false): Promise<void> {
   const k = ctx();
   const at = lastTrained(k);
-  if (!at || coach.busy) return;
+  if (!at || coach.busy || phaseOf(at.w) === 'deload') return;
   const key = sessionKey(at.c, at.w, at.d);
   if (!again && (coach.note?.key === key || coach.failed || !(sessOf(at.c, at.w, at.d).f || at.t !== today()))) return;
   Object.assign(coach, { busy: 'note', failed: '' });
@@ -2492,10 +2492,13 @@ function noteParts(): Node[] {
   const mine = !!at && coach.note?.key === sessionKey(at.c, at.w, at.d);
   const again = (text: string) => h('button', { type: 'button', class: 'pl-link', onclick: () => void readWorkout(true) }, text);
   if (coach.busy === 'note') return [h('p', { class: 'pl-note' }, 'Reading your last workout…')];
+  // Said by the page, and now: it has every number right, and a rest day can have moved since the note was written.
+  const next = () => comesNext(k, ahead(k, restAfter(), today()), today(), aims());
+  // Nothing to read in a week that is light on purpose, and a model told the lifter not to hold back in it.
+  if (at && phaseOf(at.w) === 'deload') return [h('p', { class: 'pl-note' }, `The light week: less weight and fewer sets on purpose, so that your body can catch up. Hold back until it is over. ${next()}`)];
   if (mine) {
     const tips = coach.note!.lines.flatMap(([head, say]) => (LABELS[head.toLowerCase()] ? [[LABELS[head.toLowerCase()], say]] : []));
-    // Said by the page, and now: it has every number right, and a rest day can have moved since the note was written.
-    tips.push(['What comes next', comesNext(k, ahead(k, restAfter(), today()), today(), aims())]);
+    tips.push(['What comes next', next()]);
     return [
       h('ul', { class: 'pl-tips' }, ...tips.map(([head, say]) => h('li', {}, h('b', {}, head), h('span', {}, say)))),
       h('p', { class: 'pl-note' }, 'A small language model wrote the first two from the numbers on this page. It can be wrong: the cards decide your weights. ', again('Write it again')),
