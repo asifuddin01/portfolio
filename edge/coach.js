@@ -16,16 +16,10 @@
  */
 /** The words are all that is asked for: a model that thinks first takes a minute over them, and can spend its whole answer on it. */
 const still = { chat_template_kwargs: { enable_thinking: false } };
-const MODELS = [
-  ['@cf/google/gemma-4-26b-a4b-it', still],
-  ['@cf/zai-org/glm-4.7-flash', still],
-  ['@cf/mistralai/mistral-small-3.1-24b-instruct'],
-  ['@cf/openai/gpt-oss-20b', { reasoning_effort: 'low' }],
-  ['@cf/deepseek-ai/deepseek-v4.1-flash-1214', { reasoning_effort: 'none' }],
-  ['@cf/meta/llama-3.3-70b-instruct-fp8-fast'],
-];
-/** The whole log in short is a third of it. */
-const MAX_CHARS = 40_000;
+/** The best of six first, as tried on a real log: it alone never took the date of another goal. */
+const MODELS = [['@cf/google/gemma-4-26b-a4b-it', still], ['@cf/mistralai/mistral-small-3.1-24b-instruct'], ['@cf/zai-org/glm-4.7-flash', still]];
+/** A question takes the whole log in short: near 40,000 characters once all nine cycles are in it. */
+const MAX_CHARS = 100_000;
 
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), {

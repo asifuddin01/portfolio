@@ -115,8 +115,9 @@ const upper = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export const unitOf = (x: Exercise): string => (KINDS[x.k].sec ? ' s' : x.k === 'st' ? ' steps' : '');
 export const rng = (x: Exercise): string =>
   x.lo == null ? 'failure' : (x.lo === x.hi ? String(x.lo) : `${x.lo}–${x.hi}`) + unitOf(x);
-/** A name or a sentence as it goes on in another: "EZ-bar curl" and "V-bar pushdown" keep their capital. */
-const lower = (s: string): string => (/^.[a-z ]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
+const PROPER = /^(Arnold|Bayesian|Bulgarian|Copenhagen|Lu|Nordic|Pallof|Pendlay|Romanian|Russian|Smith|Spoto|Tate|Zercher|Zottman)\b/;
+/** A name or a sentence as it goes on in another: "EZ-bar curl", "V-bar pushdown" and "Romanian deadlift" keep their capital. */
+export const lower = (s: string): string => (/^.[a-z ]/.test(s) && !PROPER.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 
 export function session(ctx: Ctx, key: string): Session | null {
   const s = ctx.docs[key];
@@ -788,8 +789,12 @@ function level(x: Exercise, b: Pick<Entry, 'kg' | 'r'> & { proj?: boolean }, bod
   const best = Math.max(0, ...hit);
   // Who trains under the range by choice has a range of their own, from eight reps: more weight comes before more reps there too.
   const from = sized && best && best < lo - 1 ? lowered(x).lo! : lo;
-  /** Whether every set would still be in the range at a weight. */
-  const keeps = (kg: number): boolean => sized && best > 0 && lo < hi && able.every((v) => v == null || worth(v, kg) >= from);
+  /**
+   * Whether every set would still be in the range at a weight. The next pin can be a sixth more, and over a step like that the
+   * owner's own number is trusted only where the books leave reps enough too.
+   */
+  const keeps = (kg: number): boolean => sized && best > 0 && lo < hi
+    && able.every((v) => v == null || (worth(v, kg) >= from && goodFor(maxOf(was, v, BOOK.R), kg + body!) >= least(x)));
   let step = b.kg == null ? null : heavier(x, b.kg);
   // Where the steps are small for the weight, as many as make a twentieth of it.
   while (step != null && heavier(x, step) > step && heavier(x, step) + (body ?? 0) <= was * 1.05 && keeps(heavier(x, step))) step = heavier(x, step);
@@ -1572,6 +1577,10 @@ export function inGym(ctx: Ctx, mv: string, e: number): string {
   return `${fmt(kg)} kg × ${Math.max(1, Math.ceil(repsOf(e, kg) - 0.25))}`;
 }
 
+/** Whether sets of the plan went on the way up to a weight that was right: they are warm-ups, and the hard sets are fewer for it. */
+export const cameLate = (x: Exercise, e: Entry): boolean =>
+  e.r.filter(Boolean).length <= x.s && e.r.some((r, i) => r && r >= least(x) && kgAt(e, i)! > kgAt(e, 0)!);
+
 /** Something the log says to do: what was seen, what to do about it, and the movement to look at. */
 export interface Tip { head: string; say: string; mv?: string }
 
@@ -1608,8 +1617,7 @@ export function advice(ctx: Ctx, now: string, days: readonly Ahead[], cardio: nu
   const latest = [...new Map(recent.filter((p) => estimates(p.x, 0)).map((p) => [p.x.mv, p])).values()];
   const heavy = latest.filter((p) => (p.e.r?.[0] ?? 99) < least(p.x));
   if (heavy.length > 1) out.push({ head: `The first set was too heavy in ${heavy.length} of ${latest.length} exercises`, say: `${names(heavy.map((p) => p.x.mv))}. A first set far under its range leaves less for all the sets after it. The weights are worked out again: start at the one the card says.` });
-  // Sets on the way up to a weight that was right: they are warm-ups, and the hard sets are fewer for it.
-  const late = latest.filter(({ x, e }) => e.r.filter(Boolean).length <= x.s && e.r.some((r, i) => r && r >= least(x) && kgAt(e, i)! > kgAt(e, 0)!));
+  const late = latest.filter(({ x, e }) => cameLate(x, e));
   if (late.length > 4) out.push({ head: `You came to your weight late in ${late.length} of ${latest.length} exercises`, say: `${names(late.map((p) => p.x.mv))}. Do a light set first and leave it out of the log. Then start at the weight on the card, so that every set counts.` });
   // Left out of a session that was trained, and still there when that day comes back.
   const missed = [...new Set(recent.map((p) => `${p.c} ${p.w} ${p.day}`))].flatMap((key) => {

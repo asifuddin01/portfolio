@@ -22,11 +22,13 @@ import { bodyMap, TAGS, TAPES, type Part, type View } from '../lib/arete/anatomy
 import { Player, timing, phase, type Timing } from '../lib/arete/figure.ts';
 import {
   targetFor, tgtText, lastLog, cell, fmt, kgText, rng, unitOf, got, history, metricOf, volume, plannedVolume,
-  tonnage, daysDone, sessionSets, setsTyped, clock, lasted, recoveryFlag, nextUp, dayInfo, e1rm, logText, logged, kgAt, repsAt, fromHere, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp,
+  tonnage, daysDone, sessionSets, setsTyped, clock, lasted, recoveryFlag, nextUp, dayInfo, e1rm, logText, lower, logged, kgAt, repsAt, fromHere, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp,
   weekOrder, weekWords, dayMinutes, MEASURES, TAPE, TAPE_DAYS, bodyweightAt, readings, trend, still, leaner, tapeDay, tapeSteps, cardioWeek, liftTrend, verdict, stranded,
   fit, strength, plannedAt, nextSet, upNow, lastDone, setText, wasText, versus, against, ahead, blockGoal, record, liftGoal, inGym, advice, measure, openAt, comesBack, next, taught, tenth, offBy, holds,
   type Ctx, type Session, type Entry, type Check, type Measure, type Docs, type Point, type Ahead, type Aims, type LiftGoal, type Row,
 } from '../lib/arete/engine.ts';
+
+import { aheadFacts, invented, lastTrained, noteLines, recordFacts, sessionFacts, TASKS } from '../lib/arete/coach.ts';
 
 const API = '/artifacts/private/api/arete';
 const MEDIA = `${API}/media/`;
@@ -767,7 +769,7 @@ function card(x: Exercise, into?: string): HTMLElement {
       { class: 'pl-lines' },
       h('p', {}, h('b', {}, 'Target'), tgtText(x, t), ' ', h('span', { class: 'pl-why' }, `· ${t.why}`)),
       last ? h('p', {}, h('b', {}, 'Last'), last) : null,
-      goal && (goal.t.kg != null || ((k.bw || k.sec) && goal.t.r.some((v) => v != null))) ? h('p', {}, h('b', {}, 'Goal'), `week ${goal.w}: ${lowerFirst(tgtText(x, goal.t))}`) : null,
+      goal && (goal.t.kg != null || ((k.bw || k.sec) && goal.t.r.some((v) => v != null))) ? h('p', {}, h('b', {}, 'Goal'), `week ${goal.w}: ${lower(tgtText(x, goal.t))}`) : null,
       warm,
       h('p', { class: 'pl-why' }, [tempo, rest].filter(Boolean).join(' · ')),
       x.hint ? h('p', { class: 'pl-why' }, x.hint) : null,
@@ -1159,11 +1161,10 @@ function foldDone(e: Event): void {
   scrollBy({ top: at.getBoundingClientRect().top - y, behavior: 'instant' });
 }
 
-const lowerFirst = (t: string): string => t.charAt(0).toLowerCase() + t.slice(1);
 /** What comes after a set just done, for the rest timer: the next one, of this exercise or another. */
 function nextWords(x: Exercise): string {
   const n = upNow(ctx(), ui.c, ui.w, ui.d, x.id);
-  return n ? [`${n.x.id === x.id ? '' : `${n.x.n} ${n.x.name}, `}${n.x.id === x.id ? setText(n) : lowerFirst(setText(n))}`, wasText(n)].filter(Boolean).join(' · ') : 'Every set is done';
+  return n ? [`${n.x.id === x.id ? '' : `${n.x.n} ${n.x.name}, `}${n.x.id === x.id ? setText(n) : lower(setText(n))}`, wasText(n)].filter(Boolean).join(' · ') : 'Every set is done';
 }
 
 /* ---- alternatives ---- */
@@ -1294,6 +1295,10 @@ function renderEnd(end: HTMLElement): void {
   const went = against(k, c, w, d);
   const rests = restAfter().filter((r) => r === d).length;
   const restFirst = rests ? `${rests === 1 ? 'rest day' : `${rests} rest days`}, then ` : '';
+  // The coach reads the last workout once it is complete: its note stands under it.
+  const at = sx.f && lastTrained(k);
+  const read = at && at.c === c && at.w === w && at.d === d;
+  if (read) queueMicrotask(() => void readWorkout());
   end.replaceChildren(
     endNote ? h('p', { class: 'pl-lines' }, h('span', {}, h('b', {}, 'To finish'), endNote)) : '',
     dayChecks(sx.t ?? today(), DAYS[d - 1].cardio ?? 0),
@@ -1303,6 +1308,7 @@ function renderEnd(end: HTMLElement): void {
           h('summary', {}, 'Against last time', h('small', {}, tally(went))),
           h('ul', { class: 'pl-prs' }, ...went.map((v) => h('li', {}, h('span', {}, v.x.name), h('i', { 'data-d': v.d }, [v.say, v.max].filter(Boolean).join(', '))))))
       : '',
+    read ? h('div', { class: 'pl-coach', 'aria-live': 'polite' }, ...noteParts()) : '',
     h(
       'label',
       { class: 'pl-field' },
@@ -2377,6 +2383,122 @@ function nextPanel(k: Ctx, days: readonly Ahead[]): HTMLElement {
       h('li', {}, h('b', {}, a.head), h('span', {}, a.say, a.mv ? ' ' : '', a.mv ? h('button', { type: 'button', class: 'pl-link', onclick: () => pickLift(a.mv!) }, 'Its record') : '')))));
 }
 
+/* ---- the coach ---- */
+
+const NOTE = 'arete-note-v1';
+/**
+ * The coach: its note on the last workout, kept on this device so that the
+ * model is asked once for each; what it is busy with; what went wrong; and
+ * the last question with its answer.
+ */
+const coach: { note: { key: string; lines: [string, string][] } | null; busy: '' | 'note' | 'ask'; failed: string; q: string; a: string } = { note: null, busy: '', failed: '', q: '', a: '' };
+try {
+  coach.note = JSON.parse(localStorage.getItem(NOTE) ?? 'null');
+} catch {
+  /* it is written again */
+}
+const LABELS: Record<string, string> = { 'i see': 'What I see', change: 'Change this', next: 'What comes next' };
+
+/** What the model says to these facts, in a shape that will do and with no number of its own: from the first of the models that manages it. */
+async function askModel(task: keyof typeof TASKS, facts: string): Promise<string> {
+  let why = 'The coach could not answer just now.';
+  for (const n of [0, 1, 2]) {
+    let answer: { text?: string; why?: string } = {};
+    try {
+      const res = await call('/coach', { method: 'POST', body: JSON.stringify({ system: TASKS[task], user: facts, n }), signal: AbortSignal.timeout(25_000) });
+      answer = (await res.json()) as typeof answer;
+    } catch (e) {
+      // Offline, or signed out. Else it was slow, as one that was not asked for hours can be: the next one is quicker.
+      if (e instanceof TypeError || (e as { expired?: boolean }).expired) throw e;
+    }
+    const { text } = answer;
+    if (/free allocation/i.test(answer.why ?? '')) throw new Error("Today's free answers are used up. The coach is back tomorrow morning.");
+    if (!text || (task === 'note' && !noteLines(text))) continue;
+    if (!invented(text, facts).length) return text;
+    why = 'The coach used numbers that are not in your log, so its answer is left out.';
+  }
+  throw new Error(why);
+}
+
+const whyNot = (e: unknown): string =>
+  !navigator.onLine ? 'The coach needs the internet.'
+    : (e as { expired?: boolean }).expired ? 'You are signed out: open the page again, then ask.'
+    : e instanceof TypeError ? 'The coach could not be reached.' : (e as Error).message;
+
+/** Every place on the page that shows the coach, as it stands now. */
+const showCoach = (): void => {
+  for (const el of $$('.pl-coach')) el.replaceChildren(...noteParts());
+  $('#pl-answer')?.replaceChildren(...answerParts());
+};
+
+/** Has the last workout read, once it is over: marked complete, or of another day. */
+async function readWorkout(again = false): Promise<void> {
+  const k = ctx();
+  const at = lastTrained(k);
+  if (!at || coach.busy) return;
+  const key = sessionKey(at.c, at.w, at.d);
+  if (!again && (coach.note?.key === key || coach.failed || !(sessOf(at.c, at.w, at.d).f || at.t !== today()))) return;
+  Object.assign(coach, { busy: 'note', failed: '' });
+  showCoach();
+  try {
+    const days = ahead(k, restAfter(), today());
+    const lines = noteLines(await askModel('note', `${sessionFacts(k, at, days)}\n\n${aheadFacts(k, days, today(), aims())}`))!;
+    coach.note = { key, lines };
+    localStorage.setItem(NOTE, JSON.stringify(coach.note));
+  } catch (e) {
+    coach.failed = whyNot(e);
+  }
+  coach.busy = '';
+  showCoach();
+}
+
+/** Answers a question from the whole log. */
+async function askCoach(q: string): Promise<void> {
+  const k = ctx();
+  const at = lastTrained(k);
+  if (!q.trim() || !at || coach.busy) return;
+  Object.assign(coach, { busy: 'ask', q: q.trim(), a: '' });
+  showCoach();
+  try {
+    const days = ahead(k, restAfter(), today());
+    coach.a = await askModel('ask', [recordFacts(k, days, today(), cardioPlan()), sessionFacts(k, at, days), aheadFacts(k, days, today(), aims()), `QUESTION: ${coach.q}`].join('\n\n'));
+  } catch (e) {
+    coach.a = whyNot(e);
+  }
+  coach.busy = '';
+  showCoach();
+}
+
+/** The note, or why there is none yet. */
+function noteParts(): Node[] {
+  const at = lastTrained(ctx());
+  const mine = !!at && coach.note?.key === sessionKey(at.c, at.w, at.d);
+  const again = (text: string) => h('button', { type: 'button', class: 'pl-link', onclick: () => void readWorkout(true) }, text);
+  if (coach.busy === 'note') return [h('p', { class: 'pl-note' }, 'Reading your last workout…')];
+  if (mine) {
+    return [
+      h('ul', { class: 'pl-tips' }, ...coach.note!.lines.map(([head, say]) => h('li', {}, h('b', {}, LABELS[head.toLowerCase()] ?? head), h('span', {}, say)))),
+      h('p', { class: 'pl-note' }, 'Written by a small language model from the numbers on this page. It can be wrong: the cards decide your weights. ', again('Write it again')),
+    ];
+  }
+  return [h('p', { class: 'pl-note' }, ...(coach.failed ? [`${coach.failed} `, again('Try again')] : ['Complete the day, and the coach reads it.']))];
+}
+const answerParts = (): Node[] =>
+  coach.busy === 'ask' ? [h('p', { class: 'pl-note' }, 'Reading your log…')] : coach.a ? [h('p', {}, h('b', {}, coach.q)), h('p', {}, coach.a)] : [];
+
+/** The coach: its note on the last workout, and a question to it. */
+function coachPanel(k: Ctx): HTMLElement | null {
+  if (!lastTrained(k)) return null;
+  const q = h('input', { type: 'text', maxlength: 300, required: true, autocomplete: 'off', enterkeyhint: 'send', placeholder: 'Which lift is stuck?' });
+  return h('section', { class: 'pl-panel' },
+    h('h2', {}, 'Your coach'),
+    h('div', { class: 'pl-coach', 'aria-live': 'polite' }, ...noteParts()),
+    h('form', { class: 'pl-check', onsubmit: (e: Event) => { e.preventDefault(); void askCoach(q.value); q.value = ''; } },
+      h('label', { class: 'pl-field pl-enote' }, h('span', {}, 'Ask about your training'), q),
+      h('button', { type: 'submit', class: 'pl-btn' }, 'Ask')),
+    h('div', { id: 'pl-answer', class: 'pl-answer', role: 'status' }, ...answerParts()));
+}
+
 /** What the log has taught the targets, once there is enough in it to say so. */
 function taughtPanel(k: Ctx): HTMLElement | null {
   const me = taught(k);
@@ -2448,8 +2570,8 @@ function goalPanel(k: Ctx, days: readonly Ahead[]): HTMLElement | null {
       grown(k, g),
       gym && `You are at ${to.say} when you lift ${gym}. `,
       g.pace.own && `You gain ${fmt(+(g.pace.by * 100).toFixed(1))}% a month. `,
-      g.by.x.mv !== g.mv && `Worked out from your ${lowerFirst(g.by.x.name)}${g.by.t ? ` on ${nice(g.by.t)}` : ''}. `,
-      g.next && `Next ${dayWords(g.next.t)}: ${g.next.x.mv === g.mv ? '' : `${lowerFirst(g.next.x.name)}, `}${lowerFirst(tgtText(g.next.x, g.next.to)).replaceAll(' ', '\u00a0')}.`,
+      g.by.x.mv !== g.mv && `Worked out from your ${lower(g.by.x.name)}${g.by.t ? ` on ${nice(g.by.t)}` : ''}. `,
+      g.next && `Next ${dayWords(g.next.t)}: ${g.next.x.mv === g.mv ? '' : `${lower(g.next.x.name)}, `}${lower(tgtText(g.next.x, g.next.to)).replaceAll(' ', '\u00a0')}.`,
     ].filter(Boolean).join(''), body ? { label: 'Clean reps', step: '1' } : { label: 'Max, kg', step: '0.5' });
   });
   return h('section', { class: 'pl-panel' },
@@ -2657,7 +2779,8 @@ function renderProgress(): void {
     checkForm(['bw', 'wa', 'ca']),
     h('ul', { class: 'pl-goals' }, ...bodyGoals(k, ['bw', 'wa'])));
 
-  root.replaceChildren(nextPanel(k, days), taughtPanel(k) ?? '', goalPanel(k, days) ?? '', recordPanel(k, days), lift, goals(k), body, tapePanel(k), musclePanel(k), tonPanel);
+  root.replaceChildren(nextPanel(k, days), coachPanel(k) ?? '', taughtPanel(k) ?? '', goalPanel(k, days) ?? '', recordPanel(k, days), lift, goals(k), body, tapePanel(k), musclePanel(k), tonPanel);
+  void readWorkout();
 }
 
 /** The goals: what shows each of them, what the numbers say together, and what to do about it. */
@@ -3293,7 +3416,7 @@ function fillLifts(): void {
     const now = mv ? strength(ctx(), mv) : null;
     if (log) {
       log.hidden = !now;
-      if (now) log.textContent = `Your log says ${fmt(Math.round(now.e * 2) / 2)} kg, from your ${lowerFirst(now.by.x.name)}${now.by.t ? ` on ${nice(now.by.t)}` : ''}, so that is used.`;
+      if (now) log.textContent = `Your log says ${fmt(Math.round(now.e * 2) / 2)} kg, from your ${lower(now.by.x.name)}${now.by.t ? ` on ${nice(now.by.t)}` : ''}, so that is used.`;
     }
   }
 }
@@ -3360,7 +3483,7 @@ async function forget(): Promise<void> {
   if (no && say) say.textContent = `Not done: ${no}`;
   if (no) return;
   $('#pl')?.remove(); // an app on a Home Screen can keep this page open behind the next
-  for (const key of [CACHE, PROGRAM, UI_KEY, REST_KEY, 'codex-owner']) localStorage.removeItem(key);
+  for (const key of [CACHE, PROGRAM, UI_KEY, REST_KEY, NOTE, 'codex-owner']) localStorage.removeItem(key);
   try {
     await Promise.all(['arete-page', 'arete-pictures'].map((name) => caches.delete(name)));
     await (await navigator.serviceWorker.getRegistration('/artifacts/private/arete'))?.unregister();

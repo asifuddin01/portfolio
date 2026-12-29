@@ -22,6 +22,7 @@ import {
   logText, lastLog, tonnage, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp, dayMinutes, weekOrder, weekWords, trend, tapeDay, tapeSteps, cardioWeek, liftTrend, verdict, fromHere, repsAt, stranded, fit, strength,
   nextSet, upNow, setText, wasText, versus, against, ahead, blockGoal, record, pace, liftGoal, inGym, advice, openAt, taught, tenth, offBy, holds, measure,
 } from '../src/lib/arete/engine.ts';
+import { aheadFacts, invented, lastTrained, noteLines, recordFacts, sessionFacts } from '../src/lib/arete/coach.ts';
 
 let passed = 0;
 const check = (name, fn) => {
@@ -207,6 +208,10 @@ check('who trains under the range by choice keeps the weight, and gets more of i
   assert.deepEqual(after(45, [11, 10, 10]), ['47.5 kg × 9 · 8 · 8', 'Add 2.5 kg, as every set should still make 8 reps']);
   // 45 kg for 5 is a max of 52.5: for 8 with one in hand 40.4.
   assert.deepEqual(after(45, [5, 5, 4]), ['40 kg × 8 · 8 · 8', 'Too heavy for 8 reps, so worked out again, 1 rep short of failure']);
+  // The next pin is 15% more. A log that says little is lost to weight has 50 kg for 11 good for 8 there, the books for 5: a rep more first.
+  const stack = { ...x, s: 2, pins: [42.5, 50, 57.5, 65] };
+  assert.equal(tgtText(stack, next(stack, { kg: 50, r: [11, 11] }, 0, 7)), '50 kg × 12 · 12');
+  assert.equal(tgtText(stack, next(stack, { kg: 50, r: [13, 12] }, 0, 7)), '57.5 kg × 10 · 9');
   // No weight at all is none to work anything out from.
   const crunch = { ...EX['A1-4'], lo: 12, hi: 15 };
   assert.equal(tgtText(crunch, next(crunch, { kg: 0, r: [14, 13] })), '0 kg × 15 · 14');
@@ -842,6 +847,41 @@ check('what the log says to do next', () => {
   // The next session asks for more than the best so far.
   const next3 = dated(ctxOf({ 'A3-1': { 1: [60, [6, 6, 6]] }, 'A2-1': { 2: [100, [5, 5]] } }, 1, { 'b:2026-01-12': { bw: 80, wa: 90 } }));
   assert.ok(say(next3, '2026-01-14').includes('1 record within reach'), say(next3, '2026-01-14').join(' | '));
+});
+
+check('the coach is told what was done, counted and compared, and no number of its own gets through', () => {
+  const ctx = ctxOf({ 'A1-1': { 1: [80, [8, 8, 8]], 2: [80, [8, 9, 8]] }, 'A1-3': { 1: [40, [10, 10, 10]], 2: [40, [6, 6, 6]] }, 'A1-4': { 2: [20, [12, 12]] } }, 1);
+  Object.assign(ctx.docs['s:c1-w1-d1'], { t: '2026-01-05' });
+  Object.assign(ctx.docs['s:c1-w2-d1'], { t: '2026-01-12', f: true });
+  ctx.docs['s:c1-w2-d1'].x['A1-4'].k = [15, null];
+  ctx.docs['s:c1-w2-d1'].x['A1-4'].n = 'my shoulder hurt';
+  const at = lastTrained(ctx);
+  assert.deepEqual(at, { c: 1, w: 2, d: 1, t: '2026-01-12' });
+  assert.equal(lastTrained({ docs: {}, lifts: {} }), null);
+  const days = ahead(ctx, [2, 5], '2026-01-12');
+  const said = sessionFacts(ctx, at, days);
+  assert.match(said, /^LAST WORKOUT \(12 January\): Day 1, .*week 2 of 12/);
+  assert.match(said, /1 went better than the last time, 0 the same, 1 worse/);
+  const line = (id) => said.split('\n').find((l) => l.startsWith(`- ${EX[id].name},`));
+  assert.match(line('A1-1'), /did 80 kg × 8 · 9 · 8; better than the last time, \+1 rep; next time /);
+  assert.match(line('A1-3'), /did 40 kg × 6 · 6 · 6; worse than the last time.*; next time /);
+  // What several exercises share is counted, with its reason and the one that shows it best, so that the model has none to find.
+  assert.ok(!said.includes('PATTERNS'), 'one of them is no pattern');
+  Object.assign(ctx.docs['s:c1-w2-d1'].x, { 'A1-2': { kg: 100, r: [2, 2, 2] } });
+  assert.match(sessionFacts(ctx, at, days), new RegExp(`- In 2 of 4 exercises no set came near the planned reps, so the weight was too heavy for them\\. ${EX['A1-2'].name} shows it best: 100 kg × 2 · 2 · 2 for [^.]+ reps\\. Also ${EX['A1-3'].name}\\.`));
+  assert.ok(!said.includes('shoulder hurt'), "the owner's own notes stay on the page");
+  const all = [said, aheadFacts(ctx, days, '2026-01-12'), recordFacts(ctx, days, '2026-01-12', 90)].join('\n');
+  assert.ok(!/undefined|NaN|\[object|null/.test(all), all.match(/.{30}(undefined|NaN|\[object|null).{30}/)?.[0]);
+  assert.match(all, /NEXT WORKOUT \(13 January\)/);
+  // What it says is held against that: a number that is nowhere in it was made up, and so is one of another exercise.
+  const facts = 'TODAY is 5 May.\n- Cable row: did 40 kg × 10; next time 42.5 kg × 11.\n- Leg curl: did 35 kg × 7.\nSETS THIS WEEK: chest 17 of 16.';
+  assert.deepEqual(invented('You did 40 kg × 10 on the cable row. Your chest has 17 sets.', facts), []);
+  assert.deepEqual(invented('Try 47.5 kg, or 47,5 kg.', facts), ['47.5']);
+  assert.deepEqual(invented('Take the cable row to 35 kg.', facts), ['35'], 'that was the leg curl');
+  assert.deepEqual(invented('The cable row did 40 kg, the leg curl 35 kg.', facts), []);
+  assert.deepEqual(invented('Next: 42.5 kg × 11+ on it.', facts), []);
+  assert.deepEqual(noteLines('I see: more reps.\n**Change:** start heavier.\n- Next: the squat.'), [['I see', 'more reps.'], ['Change', 'start heavier.'], ['Next', 'the squat.']]);
+  assert.equal(noteLines('Great job today!'), null);
 });
 
 check('a rest day can follow any training day, two of them in a row', () => {

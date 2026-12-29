@@ -547,6 +547,7 @@ const VIEWS = [
     .pl .pl-log .pl-field > span { letter-spacing: 0.04em; white-space: nowrap; }
   }
   .pl-end { margin: 1.4rem 0 0; display: grid; gap: 1rem; }
+  .pl-end > .pl-fold { grid-column: auto; } /* its place in a card would make a second column here */
   .pl-end textarea { min-height: 4.5rem; }
   .pl-summary { display: flex; flex-wrap: wrap; gap: 0.6rem 1.6rem; align-items: center; }
   .pl-summary div { font-size: var(--t-sm); color: var(--ink-soft); }
@@ -724,6 +725,11 @@ const VIEWS = [
     .pl-stage .tag { display: block; }
   }
   .pl-check { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: end; margin-top: 0.8rem; }
+  .pl-coach > .pl-note { margin-top: 0.7rem; }
+  .pl-check .pl-enote input { padding-inline: 0.6rem; }
+  .pl-answer { max-width: 110ch; font-size: var(--t-sm); line-height: 1.6; }
+  .pl-answer p { margin: 0.7rem 0 0; }
+  .pl-answer p + p { margin-top: 0.2rem; }
   .pl-panel .pl-figs { margin: 0.9rem 0 1.1rem; }
   .pl-say { margin: 0 0 0.4rem; max-width: 62ch; }
   .pl-say b { font-weight: 500; color: var(--fundus); }

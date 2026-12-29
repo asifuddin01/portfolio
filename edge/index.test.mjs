@@ -760,7 +760,7 @@ test('the coach refuses what it cannot read, and a model that fails is a 503', a
     for (const bad of [null, {}, { system: 's', user: ' ' }, { system: 's', user: 'u', n: 9 }, { system: 's', user: 'u', n: 'length' }]) {
       assert.equal((await coachAsk(bad)).status, 400, JSON.stringify(bad));
     }
-    assert.equal((await coachAsk({ system: 's', user: 'x'.repeat(40_001) })).status, 413);
+    assert.equal((await coachAsk({ system: 's', user: 'x'.repeat(100_001) })).status, 413);
     assert.equal((await call(COACH)).status, 405);
     assert.equal(seen.length, 0);
   });
