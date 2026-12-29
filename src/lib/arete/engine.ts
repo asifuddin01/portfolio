@@ -1532,7 +1532,7 @@ function maxText(ctx: Ctx, mv: string, e: number): string {
 }
 
 /** The next round numbers over an estimated max, the first at least 1.5% away. */
-function milestones(ctx: Ctx, mv: string, e: number, n = 3): number[] {
+function milestones(ctx: Ctx, mv: string, e: number, n: number): number[] {
   const out: number[] = [];
   if (onBody(MOVES[mv] as Pick<Exercise, 'k'>)) {
     const body = bodyweightAt(ctx, undefined)!;
@@ -1550,14 +1550,14 @@ function milestones(ctx: Ctx, mv: string, e: number, n = 3): number[] {
  * when each is due at the pace it goes, or the owner's own aim and whether
  * that pace gets there in time. Null for a lift the log says nothing of.
  */
-export function liftGoal(ctx: Ctx, mv: string, now: string, days: readonly Ahead[], aim?: Aim): LiftGoal | null {
+export function liftGoal(ctx: Ctx, mv: string, now: string, days: readonly Ahead[], aim?: Aim, n = 3): LiftGoal | null {
   const m = MOVES[mv];
   const at = m && strength(ctx, mv);
   if (!at || (onBody(m as Pick<Exercise, 'k'>) && bodyweightAt(ctx, undefined) == null)) return null;
   const p = pace(ctx, at.by.x.mv, now);
   const months = (e: number): number => Math.max(0, Math.log(e / at.e) / Math.log(1 + p.by));
   const own = aim && (onBody(m as Pick<Exercise, 'k'>) ? e1rm(bodyweightAt(ctx, undefined)!, aim.v) : aim.v);
-  const steps = (own ? [own] : milestones(ctx, mv, at.e)).map((e) => ({ e, say: maxText(ctx, mv, e), t: isoOf(Math.round(dayNo(now) + months(e) * 30.4)) }));
+  const steps = (own ? [own] : milestones(ctx, mv, at.e, n)).map((e) => ({ e, say: maxText(ctx, mv, e), t: isoOf(Math.round(dayNo(now) + months(e) * 30.4)) }));
   const left = aim?.by ? (dayNo(aim.by) - dayNo(now)) / 30.4 : null;
   // Within the week, or else whenever it comes back.
   const [soon, later] = [comesBack(days.slice(0, 5)), comesBack(days)];

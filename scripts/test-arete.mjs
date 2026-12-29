@@ -876,7 +876,7 @@ check('the coach is told what was done, counted and compared, and no number of i
   delete ctx.docs['s:c1-w6-d1'];
   const all = [said, aheadFacts(ctx, days, '2026-01-12'), recordFacts(ctx, days, '2026-01-12', 90)].join('\n');
   assert.ok(!/undefined|NaN|\[object|null/.test(all), all.match(/.{30}(undefined|NaN|\[object|null).{30}/)?.[0]);
-  assert.match(all, /NEXT WORKOUT \(13 January\)/);
+  assert.match(all, /NEXT WORKOUT \(13 January, which is tomorrow\)/);
   // What comes next is the page's own sentence, and so is the goal in it.
   assert.match(comesNext(ctx, days, '2026-01-12'), /^Day 2, [^.]+, on 13 January\. Start with the .+\.$/);
   assert.match(comesNext(ctx, [{ ...days[0], w: 6 }], '2026-01-12'), /in the light week\. Start with the [^.]+(\.5[^.]*)?\.$/, 'and that moves no goal');

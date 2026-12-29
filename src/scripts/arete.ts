@@ -2413,27 +2413,31 @@ try {
 const LABELS: Record<string, string> = { 'i see': 'What I see', change: 'Change this' };
 
 /**
- * What a model says to these facts, in a shape that will do and with no number of its own. Each task is tried twice: a question by the
- * best model alone, as the other one called a lift stuck that was not.
+ * What a model says to these facts, in a shape that will do and with no number of its own. Three tries: a question by the best model
+ * alone, as the other one called a lift stuck that was not.
  */
 async function askModel(task: keyof typeof TASKS, facts: string): Promise<string> {
-  let why = 'The coach could not answer just now.';
-  for (const n of task === 'note' ? [0, 1] : [0, 0]) {
+  let why = new Error('The coach could not answer just now.');
+  for (const n of task === 'note' ? [0, 0, 1] : [0, 0, 0]) {
     let answer: { text?: string; why?: string } = {};
     try {
-      const res = await call('/coach', { method: 'POST', body: JSON.stringify({ system: TASKS[task], user: facts, n }), signal: AbortSignal.timeout(25_000) });
+      const res = await call('/coach', { method: 'POST', body: JSON.stringify({ system: TASKS[task], user: facts, n }), signal: AbortSignal.timeout(20_000) });
       answer = (await res.json()) as typeof answer;
     } catch (e) {
-      // Offline, or signed out. Else it was slow, as one that was not asked for hours can be: the next one is quicker.
-      if (e instanceof TypeError || (e as { expired?: boolean }).expired) throw e;
+      if ((e as { expired?: boolean }).expired || !navigator.onLine) throw e;
+      // Slow, as a model is that was not asked for hours, or cut off: a phone that goes from one network to another drops what is on its way.
+      if (e instanceof TypeError) {
+        why = e;
+        await new Promise((ok) => setTimeout(ok, 1500));
+      }
     }
     const { text } = answer;
     if (/free allocation/i.test(answer.why ?? '')) throw new Error("Today's free answers are used up. The coach is back tomorrow morning.");
     if (!text || (task === 'note' && !noteLines(text))) continue;
     if (!invented(text, facts).length) return text;
-    why = 'The coach used numbers that are not in your log, so its answer is left out.';
+    why = new Error('The coach used numbers that are not in your log, so its answer is left out.');
   }
-  throw new Error(why);
+  throw why;
 }
 
 const whyNot = (e: unknown): string =>
@@ -2485,26 +2489,24 @@ async function askCoach(q: string): Promise<void> {
   showCoach();
 }
 
-/** The note, or why there is none yet. */
+/** What comes next, said by the page, and now: it has every number right and waits for no model. With it the model's note on the last workout, or why there is none. */
 function noteParts(): Node[] {
   const k = ctx();
   const at = lastTrained(k);
-  const mine = !!at && coach.note?.key === sessionKey(at.c, at.w, at.d);
-  const again = (text: string) => h('button', { type: 'button', class: 'pl-link', onclick: () => void readWorkout(true) }, text);
-  if (coach.busy === 'note') return [h('p', { class: 'pl-note' }, 'Reading your last workout…')];
-  // Said by the page, and now: it has every number right, and a rest day can have moved since the note was written.
-  const next = () => comesNext(k, ahead(k, restAfter(), today()), today(), aims());
   // Nothing to read in a week that is light on purpose, and a model told the lifter not to hold back in it.
-  if (at && phaseOf(at.w) === 'deload') return [h('p', { class: 'pl-note' }, `The light week: less weight and fewer sets on purpose, so that your body can catch up. Hold back until it is over. ${next()}`)];
-  if (mine) {
-    const tips = coach.note!.lines.flatMap(([head, say]) => (LABELS[head.toLowerCase()] ? [[LABELS[head.toLowerCase()], say]] : []));
-    tips.push(['What comes next', next()]);
-    return [
-      h('ul', { class: 'pl-tips' }, ...tips.map(([head, say]) => h('li', {}, h('b', {}, head), h('span', {}, say)))),
-      h('p', { class: 'pl-note' }, 'A small language model wrote the first two from the numbers on this page. It can be wrong: the cards decide your weights. ', again('Write it again')),
-    ];
-  }
-  return [h('p', { class: 'pl-note' }, ...(coach.failed ? [`${coach.failed} `, again('Try again')] : ['Complete the day, and the coach reads it.']))];
+  const light = !!at && phaseOf(at.w) === 'deload';
+  const mine = !light && !!at && coach.note?.key === sessionKey(at.c, at.w, at.d);
+  const tips = mine ? coach.note!.lines.flatMap(([head, say]) => (LABELS[head.toLowerCase()] ? [[LABELS[head.toLowerCase()], say]] : [])) : [];
+  tips.push(['What comes next', comesNext(k, ahead(k, restAfter(), today()), today(), aims())]);
+  const [foot, act]: [string, string?] = light ? ['The light week: less weight and fewer sets on purpose, so that your body can catch up. Hold back until it is over.']
+    : coach.busy === 'note' ? ['Reading your last workout…']
+    : mine ? [`A small language model wrote the first two from the numbers on this page. It can be wrong: the cards decide your weights. ${coach.failed}`, 'Write it again']
+    : coach.failed ? [coach.failed, 'Try again']
+    : ['Complete the day, and the coach reads it.'];
+  return [
+    h('ul', { class: 'pl-tips' }, ...tips.map(([head, say]) => h('li', {}, h('b', {}, head), h('span', {}, say)))),
+    h('p', { class: 'pl-note' }, `${foot.trim()} `, act && h('button', { type: 'button', class: 'pl-link', onclick: () => void readWorkout(true) }, act)),
+  ];
 }
 const answerParts = (): Node[] =>
   coach.busy === 'ask' ? [h('p', { class: 'pl-note' }, 'Reading your log…')] : coach.a ? [h('p', {}, h('b', {}, coach.q)), h('p', {}, coach.a)] : [];

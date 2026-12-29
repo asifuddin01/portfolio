@@ -70,6 +70,15 @@ const marksOf = (ctx: Ctx, { c, w, d }: Place): Map<Exercise, Map<Mark, number>>
   return new Map(dayList(w, d, c).flatMap((x) => (done?.[x.id]?.r?.some(Boolean) ? [[x, seen(x, done[x.id])] as const] : [])));
 };
 
+/** What several exercises of a session have in common, the most frequent first, each with the one that shows it best in front. Nothing in a light week: it is light on purpose. */
+function shared(ctx: Ctx, at: Place): { k: Mark; of: Exercise[] }[] {
+  const marks = [...marksOf(ctx, at)];
+  return (phaseOf(at.w) === 'deload' ? [] : (Object.keys(SEEN) as Mark[]))
+    .map((k) => ({ k, of: marks.filter(([, m]) => m.has(k)).sort((a, b) => b[1].get(k)! - a[1].get(k)!).map(([x]) => x) }))
+    .filter(({ of }) => of.length > 1)
+    .sort((a, b) => b.of.length - a.of.length);
+}
+
 /** The exercise done right before this one with no rest between, null where it stands alone or comes first. */
 function rightAfter(c: number, w: number, x: Exercise): Exercise | null {
   const row = grouped(dayList(w, x.day, c)).find((g) => g.some((y) => y.id === x.id)) ?? [];
@@ -105,23 +114,16 @@ export function sessionFacts(ctx: Ctx, at: Place, days: readonly Ahead[]): strin
   const were = earlier.flatMap((p) => [...marksOf(ctx, p).values()]);
   const same = earlier.filter((p) => p.d === d).at(-1);
   const took = same && lasted((session(ctx, sessionKey(same.c, same.w, same.d)) ?? {}) as Session);
-  /** What stood out, the most frequent first, each with the exercise that shows it best. Nothing does in a light week: it is light on purpose. */
-  const light = phaseOf(w) === 'deload';
-  const stood = (light ? [] : (Object.keys(SEEN) as Mark[]))
-    .map((k) => ({ k, of: [...marks].filter(([, m]) => m.has(k)).sort((a, b) => b[1].get(k)! - a[1].get(k)!).map(([x]) => x) }))
-    .filter(({ of }) => of.length > 1)
-    .sort((a, b) => b.of.length - a.of.length)
-    .map(({ k, of: [x, ...others] }) => {
-      const all = [x, ...others];
-      const second = all.filter((y) => rightAfter(c, w, y)).length;
-      return `- In ${all.length} of ${marks.size} exercises ${SEEN[k][0]}. ${show(x)} Also ${others.map((y) => y.name).join(', ')}.`
-        + (second > 1 ? ` ${second === all.length ? 'All of them' : `${second} of the ${all.length}`} came second in a superset.` : '')
-        + (were.length ? ` In the workouts before it was ${were.filter((m) => m.has(k)).length} of ${were.length}.` : '')
-        + ` What helps: ${SEEN[k][1]}.`;
-    });
+  const stood = shared(ctx, at).map(({ k, of }) => {
+    const second = of.filter((y) => rightAfter(c, w, y)).length;
+    return `- In ${of.length} of ${marks.size} exercises ${SEEN[k][0]}. ${show(of[0])} Also ${of.slice(1).map((y) => y.name).join(', ')}.`
+      + (second > 1 ? ` ${second === of.length ? 'All of them' : `${second} of the ${of.length}`} came second in a superset.` : '')
+      + (were.length ? ` In the workouts before it was ${were.filter((m) => m.has(k)).length} of ${were.length}.` : '')
+      + ` What helps: ${SEEN[k][1]}.`;
+  });
   // A day on which nothing went wrong twice has something to show too.
   const top = best[0] ?? [...went.values()].find((v) => v.d > 0)?.x ?? [...marks.keys()][0];
-  if (light) stood.push('- It was the light week, with less weight and fewer sets on purpose, so that the body can catch up. What helps: hold back until it is over, and start the next block fresh.');
+  if (phaseOf(w) === 'deload') stood.push('- It was the light week, with less weight and fewer sets on purpose, so that the body can catch up. What helps: hold back until it is over, and start the next block fresh.');
   else if (!stood.length && top) stood.push(`- Nothing went wrong in two exercises or more.${went.size ? ` ${n(1)} of ${went.size} went better than the last time.` : ''} ${show(top)} What helps: go on like this, with the weight on the card and every rep there is on the last set.`);
   return [
     `LAST WORKOUT (${day(at.t)}): Day ${d}, ${DAYS[d - 1].name}, week ${w} of 12; ${done} of ${planned} sets done${minutes ? `, in ${minutes} minutes` : ''}.`,
@@ -147,10 +149,10 @@ export function sessionFacts(ctx: Ctx, at: Place, days: readonly Ahead[]): strin
   ].filter(Boolean).join('\n');
 }
 
-/** The goals of the lifts, the closest first. */
+/** The goals of the lifts, the closest first, each with more steps ahead than the page shows: a question can be about any of them. */
 const goalsAhead = (ctx: Ctx, days: readonly Ahead[], now: string, aims: Aims): LiftGoal[] =>
   [...new Set([...AIMS, ...Object.keys(aims)])]
-    .flatMap((mv) => (MOVES[mv] && liftGoal(ctx, mv, now, days, aims[mv])) || [])
+    .flatMap((mv) => (MOVES[mv] && liftGoal(ctx, mv, now, days, aims[mv], 6)) || [])
     .sort((a, b) => a.steps[0].t.localeCompare(b.steps[0].t));
 const toward = (g: LiftGoal): string => `${g.steps[0].say}, about ${day(g.steps[0].t)}`;
 
@@ -167,7 +169,7 @@ export function comesNext(ctx: Ctx, days: readonly Ahead[], now: string, aims: A
   const at = (x: Exercise): string => `${lower(x.name)} at ${lower(tgtText(x, targetFor(ctx, x, c, w)))}`;
   return [
     `Day ${d}, ${DAYS[d - 1].name}, on ${day(t)}${light ? ', in the light week' : ''}.`,
-    `Start with the ${at(list[0])}.`,
+    list[0] && `Start with the ${at(list[0])}.`,
     g && (main
       ? `${main === list[0] ? 'That' : `The ${at(main)}`} brings your goal for the ${lower(MOVES[g.mv].name)} closer: ${toward(g)}.`
       : `No lift of that day moves a goal. The closest is your ${lower(MOVES[g.mv].name)}: ${toward(g)}.`),
@@ -182,14 +184,15 @@ export function aheadFacts(ctx: Ctx, days: readonly Ahead[], now: string, aims: 
   const me = taught(ctx);
   const body = bodyweightAt(ctx, now);
   const [kg, cm] = [trend(ctx, 'bw', now), trend(ctx, 'wa', now)];
+  const off = Math.round((Date.parse(t) - Date.parse(now)) / 864e5);
   return [
-    `NEXT WORKOUT (${day(t)}): Day ${d}, ${DAYS[d - 1].name}, week ${w}${phaseOf(w) === 'deload' ? ', the light week, held back on purpose' : ''}, about ${dayMinutes(list, w)} minutes. Its targets, set by set (a + after the last: as many as possible, at least that):`,
+    `NEXT WORKOUT (${day(t)}, which is ${off === 0 ? 'today' : off === 1 ? 'tomorrow' : `in ${off} days`}): Day ${d}, ${DAYS[d - 1].name}, week ${w}${phaseOf(w) === 'deload' ? ', the light week, held back on purpose' : ''}, about ${dayMinutes(list, w)} minutes. Its targets, set by set (a + after the last: as many as possible, at least that):`,
     ...list.map((x) => {
       const by = blockGoal(ctx, x, c, w);
       return `- ${say(`${x.name}: ${tgtText(x, targetFor(ctx, x, c, w))}`, by && by.t.kg != null && `by week ${by.w} ${tgtText(x, by.t)}`)}.`;
     }),
     `IN SHORT: ${plain(comesNext(ctx, days, now, aims))}`,
-    'GOALS, the most that could be lifted once, the closest first (for any other weight, "Set your own" under "Goals for your lifts" gives the day):',
+    'GOALS, the most that could be lifted once, the closest first, each day less sure the further it is away:',
     ...goalsAhead(ctx, days, now, aims).map((g) => `- ${say(`${MOVES[g.mv].name}: ${g.say} now`, `next ${toward(g)}`, ...g.steps.slice(1).map((s) => `then ${s.say}, about ${day(s.t)} ${s.t.slice(0, 4)}`), g.need != null && g.need > 1.05 && 'later than the day the lifter set')}.`),
     `SETS THIS WEEK so far, of those planned: ${GROUPS.filter((g) => plan[g.key]).map((g) => `${g.name.toLowerCase()} ${did[g.key] ?? 0} of ${plan[g.key]}`).join(', ')}.`,
     body ? `BODY: ${say(`${fmt(body)} kg`, kg != null && `${fmt(Math.abs(+kg.toFixed(2)))} kg a week ${kg < 0 ? 'down' : 'up'}`, cm != null && `waist ${fmt(Math.abs(+cm.toFixed(2)))} cm a week ${cm < 0 ? 'down' : 'up'}`)}.` : '',
@@ -215,15 +218,18 @@ export function recordFacts(ctx: Ctx, days: readonly Ahead[], now: string, cardi
     ...moved(1, 'grew'),
     ...moved(-1, 'fell'),
     `- Done only once, so with nothing to compare: ${rows.filter((r) => !r.was).length} exercises.`,
-    'THE LAST WORKOUT OF EACH DAY (the sets are under each exercise):',
+    'HOW THE LAST WORKOUT OF EACH DAY WENT:',
     ...latest.map((p) => {
       const { done, planned } = sessionSets(ctx, p.c, p.w, p.d);
-      const minutes = lasted((session(ctx, sessionKey(p.c, p.w, p.d)) ?? {}) as Session);
+      const e = (session(ctx, sessionKey(p.c, p.w, p.d)) ?? {}) as Session;
+      const minutes = lasted(e);
       const went = against(ctx, p.c, p.w, p.d);
-      return `- ${say(
-        `${day(p.t)}, Day ${p.d}, ${DAYS[p.d - 1].name}, week ${p.w}: ${done} of ${planned} sets${minutes ? ` in ${minutes} minutes` : ''}`,
-        went.length ? `${went.filter((v) => v.d > 0).length} exercises better than the time before, ${went.filter((v) => v.d < 0).length} worse` : 'the first time, so nothing to compare',
-        [...marksOf(ctx, p).keys()].map((x) => x.name).join(', '),
+      const did = marksOf(ctx, p);
+      return `- The last ${DAYS[p.d - 1].name} day was on ${day(p.t)} (Day ${p.d}, week ${p.w}): ${say(
+        `${done} of ${planned} sets${minutes ? ` in ${minutes} minutes` : ''}`,
+        went.length ? `${went.filter((v) => v.d > 0).length} exercises went better than the time before, ${went.filter((v) => v.d < 0).length} worse` : 'it was the first of its kind, so there is nothing to compare',
+        ...shared(ctx, p).map(({ k, of }) => `in ${of.length} of ${did.size} exercises ${SEEN[k][0]}, most of all in ${of[0].name}: ${logText(of[0], e.x![of[0].id])}`),
+        `all of its exercises: ${[...did.keys()].map((x) => x.name).join(', ')}`,
       )}.`;
     }),
     'EVERY EXERCISE TRAINED, its last sessions and its next target:',
@@ -254,7 +260,7 @@ export const TASKS = {
   ask:
     COACH +
     'Answer the question at the end in two to four sentences, from the facts alone: the answer first, then the numbers that show it, then what to do about it where the facts say so. ' +
-    'Speak as a coach who knows the lifter, never of facts, lists or sections.\n\n' +
+    'Speak as a coach who knows the lifter, never of facts, lists or sections. Where no reason is given for a thing, say that the log does not show why, and make none up.\n\n' +
     'This is how it reads for another lifter:\n' +
     'QUESTION: Is my front squat stuck?\n' +
     'No, it grew by 3 reps since the time before. Stay at 70 kg until every set has 8 reps, then take the next weight.\n' +
