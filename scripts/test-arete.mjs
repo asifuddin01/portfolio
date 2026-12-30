@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import {
-  EX, CYCLES, KINDS, sessionKey, loadProgram, applyEdits, cycleOf, dayList, editKey, idFor, phaseOf, exercise, grouped, numbered, insertAfter, pairWith, unpaired, placeOf, alone, changeDay, MAX_ROW,
+  EX, CYCLES, KINDS, sessionKey, loadProgram, applyEdits, cycleOf, dayList, wholeDay, editKey, idFor, phaseOf, exercise, grouped, numbered, insertAfter, pairWith, unpaired, placeOf, alone, changeDay, MAX_ROW,
 } from '../src/lib/arete/program.ts';
 import { MOVES, TOOLS, MUSCLE_NAMES, altsOf, swapsFor, groupsOf, musclesOf, movesChanged, restOf, restText } from '../src/lib/arete/moves.ts';
 import { bodyMap, TAGS } from '../src/lib/arete/anatomy.ts';
@@ -958,6 +958,7 @@ check('a note is read beside its sets, and the change it calls for is held again
   assert.match(told, /^THE WORKOUT \(12 January\)/);
   assert.match(told, /\n- 3 Exercise A1-3: 40 kg × 12 · 10 · 8\.\n- 4 Exercise A1-4: no sets\./);
   assert.match(told, /\nTHE NOTE stands beside 3 Exercise A1-3: “Set 2 had a drop too, 30 x 9”$/);
+  assert.match(told, /\nNAMES of exercises close to it: Test movement \[test\]/, 'each with what it is done with');
   assert.match(noteFacts(ctx, at, '', days), /\nTHE NOTE is on the whole workout: “Also did 2 sets of the wheel”$/);
   assert.deepEqual(noteLines('Say: **A drop** is missing.\nChange: none.'), { say: 'A drop is missing.', change: '' });
   assert.deepEqual(noteLines('Say: Put it in.\n**Change:** log 3: 40 kg × 12'), { say: 'Put it in.', change: 'log 3: 40 kg × 12' });
@@ -972,14 +973,21 @@ check('a note is read beside its sets, and the change it calls for is held again
   assert.deepEqual(made('swap 3 for wheel-rollout'), { do: 'swap', x: 'A1-3', name: 'Wheel rollout', mv: 'wheel' });
   assert.deepEqual(made('swap 3 for new kneeling side bend'), { do: 'swap', x: 'A1-3', name: 'Kneeling side bend', mv: '' });
   assert.deepEqual(made('add Wheel rollout, 2 sets'), { do: 'add', name: 'Wheel rollout', mv: 'wheel', s: 2 });
+  assert.deepEqual(made('add Wheel rollout [ab wheel], 2 sets'), { do: 'add', name: 'Wheel rollout', mv: 'wheel', s: 2 });
   // Sets are read back as the log writes them: a drop after the set it followed, a set at a weight of its own.
   assert.deepEqual(made('log 3: 40 kg × 12 · 10, drop to 30 kg × 9, 40 kg × 8').e, { kg: 40, r: [12, 10, 8], dr: [{ kg: 30, r: 9, i: 1 }] });
   assert.deepEqual(made('log 3: 40 kg x 12 · 10, 30 kg x 8').e, { kg: 40, r: [12, 10, 8], k: [null, null, 30] });
   assert.deepEqual(made('log 3: 40 kg × 12, 40 kg × 10 · 8, drop to 30 kg × 9').e, { kg: 40, r: [12, 10, 8], dr: [{ kg: 30, r: 9 }] }, 'a weight said twice');
   assert.equal(made('log 3: 40 kg × 12 · 10 · 8 · 11'), null, 'a set nobody wrote down');
   assert.equal(made('log 3: 12 · 10 · 8'), null, 'a set with its weight lost');
+  assert.equal(made('log 3: 40 kg × 12 · 10 · 8, 9'), null, 'and one more without any');
   assert.equal(made('log 3: 40 kg × 12 · 10, drop to 30 kg × 9'), null, 'a set of the log left out');
   assert.equal(made('log 3: 12 and 10 at 40 kg'), null);
+  assert.equal(made('log 3: 40 kg × 12 · 10, drop to 30 kg × 9, drop to 40 kg × 8, 40 kg × 8'), null, 'a drop that goes up');
+  assert.equal(made('log 3: 9 kg × 12, 40 kg × 10 · 8').e.k[0], 9, 'the note has a 9');
+  ctx.docs['s:c1-w2-d1'].x['A1-3'].k = [35, null, null];
+  assert.equal(made('log 3: 40 kg × 12 · 10 · 8'), null, 'a set done at a weight of its own, which the note says nothing against');
+  delete ctx.docs['s:c1-w2-d1'].x['A1-3'].k;
   ctx.docs['s:c1-w2-d1'].x['A1-3'].dr = [{ kg: 30, r: 9 }];
   assert.equal(made('log 3: 40 kg × 12 · 10 · 8'), null, 'a drop of the log left out');
   assert.ok(made('log 3: 40 kg × 12 · 10 · 8, drop to 30 kg × 9'));
@@ -1001,6 +1009,7 @@ check('the coach speaks on every card at every set, on top of the day and at its
   assert.equal(cue(week(), flat, 1, 2), 'Last time the reps fell from 12 to 7. This time rest a minute longer between the sets: the timer adds it.');
   assert.deepEqual([slower(week(), flat, 1, 2), slower(week(), held, 1, 2), slower(week(), flat, 1, 6)], [true, false, false]);
   assert.equal(cue(week(), held, 1, 2), 'The card asks for 6: 7 reps on the first set are a new best.', 'at 62.5 kg, after 60 for 8');
+  assert.equal(cue(week(null, { 'A1-1': [40, [7, 7, 7]] }), held, 1, 5), 'Make the target and it is a new best.', 'weeks ahead it takes far fewer reps than the card asks for');
   assert.equal(cue(week(null, { 'A1-1': [60, [8, 7, 6]] }), held, 1, 2), '9 reps on the first set are a new best.');
   // Never against the card: it goes up where every set was past its reps, and stays where the next weight is too far off.
   const past = (kg, r, x = held) => cue(week(null, { [x.id]: [kg, r] }), x, 1, 2);
@@ -1225,6 +1234,52 @@ check('a day is changed for the rest of its six weeks, or for one of them', () =
   assert.deepEqual([day(4), day(6)], ['1 Press, 2 Row, 3 Dip', '1A Press, 1B Dip']);
   assert.ok(docs['p:A1-c1-w4'].list.every((x) => !('v' in x) && !('day' in x)), 'the id says those');
   applyEdits({});
+});
+
+check('an exercise of every second week sits out the weeks between, and goes on from the last time it was on', () => {
+  const fly = (wk) => exercise(at('A1-999', 3, 8, 12, 'fly', { base: undefined, wk }));
+  const day = (w) => dayList(w, 1, 1).map((x) => `${x.n} ${x.name}`).join(', ');
+  const put = (wk) => Object.fromEntries(changeDay(1, 1, 1, (l) => pairWith(l, fly(wk), 'A1-1')));
+  const [on, off] = ['1A Press, 1B Fly, 2 Row', '1 Press, 2 Row'];
+  const docs = put(1);
+  applyEdits(docs);
+  try {
+    assert.deepEqual([1, 2, 3, 4, 5, 6].map(day), [on, off, on, off, on, off]);
+    assert.equal(wholeDay(2, 1, 1).length, 3, 'the whole day still has it');
+    assert.equal(docs['p:A1-c1-w1'].list[1].wk, 1, 'and the change to the day keeps how often');
+    assert.deepEqual([plannedVolume(1, 1).chest, plannedVolume(2, 1).chest], [9, 6], 'nothing is planned for a week it is not in');
+    // It goes on from two weeks before, logged or not, and as tired as it was then, straight after the press.
+    const x = dayList(1, 1, 1)[1];
+    const ctx = (weeks) => ({ lifts: {}, docs: { ...docs, ...Object.fromEntries(Object.entries(weeks).map(([w, r]) => [`s:c1-w${w}-d1`, { t: `2026-01-0${w}`, x: { 'A1-999': { kg: 40, r } } }])) } });
+    const asks = (weeks) => [3, 5].map((w) => tgtText(x, targetFor(ctx(weeks), x, 1, w)));
+    assert.deepEqual(asks({ 1: [10, 10, 9] }), ['40 kg × 11 · 11 · 10', '40 kg × 12 · 12 · 11']);
+    assert.equal(asks({ 1: [10, 10, 9], 3: [11, 11, 11] })[1], '42.5 kg × 8 · 8 · 8', 'and what is logged changes what comes next');
+    assert.match(targetFor(ctx({ 1: [10, 10, 9] }), x, 1, 3).why, /^Same weight, 1 more rep a set$/);
+    // A change made in a week it sits out leaves it in the day; and what that week was like says nothing of how tired it is in its own.
+    const bare = Object.fromEntries(changeDay(2, 1, 1, (l) => l.filter((y) => y.mv !== 'press'), true));
+    applyEdits({ ...docs, ...bare });
+    assert.deepEqual([2, 3].map(day), ['1 Row', on]);
+    const was = ctx({ 1: [10, 10, 9] });
+    assert.equal(targetFor({ ...was, docs: { ...was.docs, ...bare } }, x, 1, 3).r.join(), '11,11,10');
+    applyEdits(docs);
+    // Its goal is the last full week it is in, and it comes back in the next week it is in.
+    assert.equal(blockGoal(ctx({ 1: [10, 10, 9] }), x, 1, 1).w, 5);
+    assert.deepEqual(ahead(ctx({ 1: [10, 10, 9] }), [], '2026-01-01').filter((a) => a.d === 1 && dayList(a.w, 1, a.c).some((y) => y.mv === 'fly')).slice(0, 2).map((a) => a.w), [3, 5]);
+    // In a week it is not in it is not left out; in one of its own it is, though the day next comes without it.
+    const left = (w) => /Fly/.test(advice({ lifts: {}, docs: { ...docs, [`s:c1-w${w}-d1`]: { t: '2026-01-04', f: true, x: { 'A1-1': { kg: 60, r: [8, 8, 8] }, 'A1-2': { kg: 40, r: [9, 9, 9] } } } } }, '2026-01-04',
+      ahead({ lifts: {}, docs: { ...docs, [`s:c1-w${w}-d1`]: { t: '2026-01-04', f: true, x: {} } } }, [], '2026-01-04'), 0).find((t) => /left out/.test(t.head))?.say ?? '');
+    assert.deepEqual([left(1), left(2)], [true, false]);
+    // One with sets in a week it would then sit out stays as it is.
+    const often = (wk) => Object.fromEntries(changeDay(1, 1, 1, (l) => l.map((y) => (y.mv === 'fly' ? { ...y, wk } : y))));
+    assert.deepEqual([stranded(ctx({ 1: [10, 10, 9] }), 1, 1, 1, often(0))?.w, stranded(ctx({ 1: [10, 10, 9] }), 1, 1, 1, often(undefined))], [1, null]);
+    // The even weeks, and never the light one.
+    applyEdits(put(0));
+    assert.deepEqual([1, 2, 3, 4, 5, 6].map(day), [off, on, off, on, off, off]);
+    assert.equal(blockGoal({ lifts: {}, docs: put(0) }, dayList(2, 1, 1)[1], 1, 2).w, 4);
+    assert.match(targetFor({ lifts: {}, docs: put(0) }, dayList(2, 1, 1)[1], 1, 2).why, /weight/, 'the first time it is on is its first time');
+  } finally {
+    applyEdits({});
+  }
 });
 
 check('the same exercise twice in a day: each goes on from its own last time, and the day counts once', () => {

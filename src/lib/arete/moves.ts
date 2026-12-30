@@ -12,15 +12,15 @@ import type { Exercise } from './program.ts';
 
 export type Muscle =
   | 'chest' | 'front-delt' | 'side-delt' | 'rear-delt' | 'biceps' | 'triceps' | 'forearms'
-  | 'traps' | 'lats' | 'upper-back' | 'lower-back' | 'abs' | 'obliques'
-  | 'glutes' | 'quads' | 'hamstrings' | 'adductors' | 'abductors' | 'calves';
+  | 'neck' | 'traps' | 'lats' | 'upper-back' | 'lower-back' | 'abs' | 'obliques'
+  | 'glutes' | 'quads' | 'hamstrings' | 'adductors' | 'abductors' | 'calves' | 'tibialis';
 
 export const MUSCLE_NAMES: Record<Muscle, string> = {
   chest: 'Chest', 'front-delt': 'Front delts', 'side-delt': 'Side delts', 'rear-delt': 'Rear delts',
-  biceps: 'Biceps', triceps: 'Triceps', forearms: 'Forearms', traps: 'Traps', lats: 'Lats',
+  biceps: 'Biceps', triceps: 'Triceps', forearms: 'Forearms', neck: 'Neck', traps: 'Traps', lats: 'Lats',
   'upper-back': 'Upper back', 'lower-back': 'Lower back', abs: 'Abs', obliques: 'Obliques',
   glutes: 'Glutes', quads: 'Quads', hamstrings: 'Hamstrings', adductors: 'Adductors',
-  abductors: 'Abductors', calves: 'Calves',
+  abductors: 'Abductors', calves: 'Calves', tibialis: 'Tibialis',
 };
 
 /** What weekly volume is tallied under. A set counts once per group. `area` is the part of the body, and with it the colour. */
@@ -28,6 +28,7 @@ export const GROUPS: readonly { key: string; name: string; area: string; muscles
   { key: 'chest', name: 'Chest', area: 'chest', muscles: ['chest'] },
   { key: 'back', name: 'Back', area: 'back', muscles: ['lats', 'upper-back', 'lower-back'] },
   { key: 'traps', name: 'Traps', area: 'back', muscles: ['traps'] },
+  { key: 'neck', name: 'Neck', area: 'back', muscles: ['neck'] },
   { key: 'front-delt', name: 'Front delts', area: 'shoulders', muscles: ['front-delt'] },
   { key: 'side-delt', name: 'Side delts', area: 'shoulders', muscles: ['side-delt'] },
   { key: 'rear-delt', name: 'Rear delts', area: 'shoulders', muscles: ['rear-delt'] },
@@ -38,6 +39,7 @@ export const GROUPS: readonly { key: string; name: string; area: string; muscles
   { key: 'hamstrings', name: 'Hamstrings', area: 'legs', muscles: ['hamstrings'] },
   { key: 'hips', name: 'Glutes and hips', area: 'legs', muscles: ['glutes', 'adductors', 'abductors'] },
   { key: 'calves', name: 'Calves', area: 'legs', muscles: ['calves'] },
+  { key: 'tibialis', name: 'Tibialis', area: 'legs', muscles: ['tibialis'] },
   { key: 'abs', name: 'Abs', area: 'core', muscles: ['abs', 'obliques'] },
 ];
 

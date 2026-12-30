@@ -86,6 +86,8 @@ export interface Exercise {
   each?: string;
   /** Seconds of rest after a set, where the program asks for its own (restOf). */
   rest?: number;
+  /** Trained every second week only (isOn): 1 in the odd weeks, 0 in the even ones. */
+  wk?: 0 | 1;
   /** The weights its machine has, learnt from the log (engine.ts, fit). Never stored. */
   pins?: readonly number[];
   /** In a day the owner changed: the program's exercise this one stands in for, by id; '' for one they added. */
@@ -177,14 +179,22 @@ export const programDay = (week: number, day: number, cycle: number): readonly E
   cycleOf(cycle)[versionOf(week)].days[day - 1];
 
 /**
- * A day's exercises as they stood in a cycle and week: the program's, or the
- * owner's last change in that cycle on or before then. A session before a
- * change keeps the exercises it was trained with, and the next cycle has its own.
+ * A day's whole list as it stood in a cycle and week, with what sits that week
+ * out: the program's, or the owner's last change in that cycle on or before
+ * then. A session before a change keeps the exercises it was trained with, and
+ * the next cycle has its own. Changes are made to this one (changeDay).
  */
-export function dayList(week: number, day: number, cycle: number): readonly Exercise[] {
+export function wholeDay(week: number, day: number, cycle: number): readonly Exercise[] {
   let list: Exercise[] | null = null;
   for (const e of EDITS[`${versionOf(week)}${day}`] ?? []) if (e.c === cycle && e.w <= week) list = e.list;
   return list ?? programDay(week, day, cycle);
+}
+/** Whether an exercise is trained in a week: one for every second week sits out the ones between, and the light week. */
+export const isOn = (x: Pick<Exercise, 'wk'>, week: number): boolean => x.wk == null || (week % 2 === x.wk && phaseOf(week) !== 'deload');
+/** A day's exercises as they are trained in a cycle and week. */
+export function dayList(week: number, day: number, cycle: number): readonly Exercise[] {
+  const all = wholeDay(week, day, cycle);
+  return all.every((x) => isOn(x, week)) ? all : numbered(all.filter((x) => isOn(x, week)));
 }
 
 /** A day's exercises as they are done: those of a superset (3A, 3B) together, any other alone. */
@@ -265,7 +275,7 @@ function plain(x: Exercise): Partial<Exercise> {
 export function changeDay(week: number, day: number, cycle: number, op: (list: Exercise[]) => Exercise[], once = false): [key: string, doc: { list: Partial<Exercise>[] | null }][] {
   const v = versionOf(week);
   const own = programDay(week, day, cycle);
-  const now = dayList(week, day, cycle);
+  const now = wholeDay(week, day, cycle);
   const later = (EDITS[`${v}${day}`] ?? []).filter((e) => e.c === cycle && e.w > week);
   const doc = (w: number, list: readonly Exercise[]): [string, { list: Partial<Exercise>[] | null }] => {
     const mine = list.map(plain);

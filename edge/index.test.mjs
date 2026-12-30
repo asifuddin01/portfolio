@@ -905,6 +905,7 @@ test('the owner can change a day of the program from a week on, within limits', 
   // One the owner added, and one that stands in for the program's, with its own rest.
   assert.equal((await putDoc('p:A1-c2-w4', { u, list: [{ ...x, id: 'A1-999', n: '12B', of: '' }, { ...x, of: 'A1-3', rest: 240 }] })).status, 200);
   assert.equal((await putDoc('p:A1-c2-w5', { u, list: [{ ...x, s: 8, rir: 12, rest: 30 }] })).status, 200, 'eight short sets start far from failure');
+  assert.equal((await putDoc('p:A1-c2-w6', { u, list: [{ ...x, wk: 1 }, { ...x, id: 'A1-13', wk: 0 }] })).status, 200, 'one for every second week');
   const { docs } = await (await call('/artifacts/private/api/arete')).json();
   assert.equal(docs['p:A1-c2-w3'].list[0].name, 'Cable fly');
   for (const [key, list, why] of [
@@ -918,6 +919,7 @@ test('the owner can change a day of the program from a week on, within limits', 
     ['p:A1-c1-w3', [{ ...x, id: ['A1-1'] }], 'an id that is no text'],
     ['p:A1-c1-w3', [{ ...x, id: 'A1-1000' }], 'an id too long'],
     ['p:A1-c1-w3', [{ ...x, rest: 'long' }], 'a rest that is no number'],
+    ['p:A1-c1-w3', [{ ...x, wk: 2 }], 'every third week'],
     ['p:A1-c1-w3', [{ ...x, of: 'the bench press' }], 'in place of no id'],
     ['p:A1-c1-w3', [{ ...x, rir: 21 }], 'more in reserve than any set has'],
     ['p:A1-c1-w3', Array.from({ length: 21 }, (_, i) => ({ ...x, id: `A1-${i + 1}` })), '21 exercises'],

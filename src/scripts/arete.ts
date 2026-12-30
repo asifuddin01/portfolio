@@ -14,7 +14,7 @@
  * library had none that fit, beside the muscles it works (anatomy.ts).
  */
 import {
-  DAYS, DRILLS, KINDS, LIFTS, AIMS, PHASES, WEEKS, MAX_CYCLE, EX, CYCLES, cycleOf, phaseOf, programDay, dayList, idFor, sessionKey, blockStart, versionOf,
+  DAYS, DRILLS, KINDS, LIFTS, AIMS, PHASES, WEEKS, MAX_CYCLE, EX, CYCLES, cycleOf, phaseOf, programDay, dayList, wholeDay, isOn, idFor, sessionKey, blockStart, versionOf,
   loadProgram, applyEdits, exercise, grouped, numbered, insertAfter, pairWith, unpaired, placeOf, alone, changeDay, MAX_ROW, type Exercise, type Kind, type Lifts, type Own, type Program,
 } from '../lib/arete/program.ts';
 import { MOVES, GROUPS, TOOLS, MUSCLE_NAMES, isOwn, altsOf, swapsFor, restOf, restText, tempoOf, groupsOf, musclesOf, type Muscle } from '../lib/arete/moves.ts';
@@ -147,7 +147,7 @@ function saveUI(): void {
 }
 const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
 /** What a cycle trains, the owner's changes to it included, as each version ends. */
-const trains = (c: number): Exercise[] => [6, 12].flatMap((w) => [1, 2, 3, 4, 5].flatMap((d) => [...dayList(w, d, c)]));
+const trains = (c: number): Exercise[] => [6, 12].flatMap((w) => [1, 2, 3, 4, 5].flatMap((d) => [...wholeDay(w, d, c)]));
 /** The numbers of the cycles this time round: 1–9, then 10–18. */
 const round = (): number[] => CYCLES.map((_, i) => ui.c - ((ui.c - 1) % CYCLES.length) + i);
 /** A cycle by number and name: "3 · Its name". */
@@ -661,10 +661,14 @@ function renderSession(): void {
         ],
   );
 
+  const out = wholeDay(w, d, c).filter((x) => !isOn(x, w));
+  const back = w + 1 < blockStart(w) + 6 && out.some((x) => isOn(x, w + 1));
+
   const end = h('div', { class: 'pl-end' });
   detachFigures(root);
   root.replaceChildren(
     head, restBlock() ?? '', briefBox() ?? '', notes, flagBox ?? '', warmBlock(list, sx) ?? '', h('ol', { class: 'pl-cards', style: 'margin-top:1.2rem' }, ...items),
+    out.length ? h('p', { class: 'pl-note pl-out' }, `Every second week, and not in this one: ${out.map((x) => lower(x.name)).join(', ')}.${back ? ` Next in week ${w + 1}.` : ''}`) : '',
     h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-more', onclick: () => openAdd() }, '+ Add an exercise'), coolBlock(sx) ?? '', end,
   );
   renderEnd(end);
@@ -791,7 +795,7 @@ function card(x: Exercise, into?: string): HTMLElement {
       last ? h('p', {}, h('b', {}, 'Last'), last) : null,
       goal && (goal.t.kg != null || ((k.bw || k.sec) && goal.t.r.some((v) => v != null))) ? h('p', {}, h('b', {}, 'Goal'), `week ${goal.w}: ${lower(tgtText(x, goal.t))}`) : null,
       warm,
-      h('p', { class: 'pl-why' }, [tempo, rest].filter(Boolean).join(' · ')),
+      h('p', { class: 'pl-why' }, [tempo, rest, x.wk != null && 'every second week'].filter(Boolean).join(' · ')),
       x.hint ? h('p', { class: 'pl-why' }, x.hint) : null,
       lift && ref?.note ? h('p', { class: 'pl-why' }, `A rough guide: your ${lift.name.toLowerCase()}, ${ref.note}.`) : null,
     ),
@@ -1179,17 +1183,18 @@ function card(x: Exercise, into?: string): HTMLElement {
     if (!pr.hidden && here) pr.textContent = `New best: ${label.toLowerCase()} ${fmt(here.m)}${unit === 'reps' ? '' : ` ${unit}`}, up from ${fmt(best)}.`;
     const done = ticked || sets.filter((q) => q.r.value.trim() !== '').length >= asked();
     el.dataset.done = String(done);
-    // Every set in: how it went against the last time, and what it earns next week, where that week is in the same six.
+    // Every set in: how it went against the last time, and what it earns the next, where that week is in the same six.
     vs.hidden = !(done && than);
     if (than) {
       Object.assign(vs.dataset, { d: than.d, say: than.say });
       vs.replaceChildren(h('b', {}, 'Against last time'), [than.say, than.max].filter(Boolean).join(', '));
     }
-    const y = done && w + 1 < blockStart(w) + 6 ? dayList(w + 1, d, c).find((o) => o.id === x.id) : undefined;
+    const then = w + (x.wk == null ? 1 : 2);
+    const y = done && then < blockStart(w) + 6 ? dayList(then, d, c).find((o) => o.id === x.id) : undefined;
     coming.hidden = !y;
     if (y) {
-      const t2 = targetFor(k2, y, c, w + 1);
-      coming.replaceChildren(h('b', {}, 'Next week'), tgtText(y, t2), ' ', h('span', { class: 'pl-why' }, `· ${t2.why}`));
+      const t2 = targetFor(k2, y, c, then);
+      coming.replaceChildren(h('b', {}, then > w + 1 ? `In week ${then}` : 'Next week'), tgtText(y, t2), ' ', h('span', { class: 'pl-why' }, `· ${t2.why}`));
     }
   };
   /** The sets still to do take another weight, and those done keep the one they were done at. */
@@ -1532,11 +1537,12 @@ function complete(c: number, w: number, d: number): void {
 /**
  * Changes the day on screen, from this week (or a later one, `w`) until the
  * version ends or in that week alone, and shows `mv` where that was put in.
- * Says why where it cannot: no exercise with sets logged leaves its day.
+ * Says why where it cannot: no exercise with sets logged leaves its day. Asked for in a week it sits out, `mv` is on
+ * from then on in every week.
  */
 function change(op: (list: Exercise[]) => Exercise[], once: boolean, said: string, mv?: string, w = ui.w): string {
   const { c, d } = ui;
-  const made = changeDay(w, d, c, op, once);
+  const made = changeDay(w, d, c, (list) => op(list.map((y) => (y.mv === mv && !isOn(y, w) ? { ...y, wk: undefined } : y))), once);
   const lost = stranded(ctx(), c, w, d, Object.fromEntries(made));
   if (lost) return `${lost.x.name} has sets logged in week ${lost.w}: clear them first.`;
   const was = dayList(w, d, c);
@@ -1643,7 +1649,7 @@ function openAdd(after?: string, superset = false): void {
     // Only a day's first lift needs its warm-up sets, a superset is done in rounds, as many sets as the one before it,
     // and a drop set is asked for once a day: the one that was there keeps it.
     const made = back
-      ? { ...back, n: '', s: Number(sets.value) || back.s }
+      ? { ...back, n: '', s: Number(sets.value) || back.s, wk: isOn(back, w) ? back.wk : undefined }
       : { ...x, id, of: '', n: '', t: again ? askAfter(alone(x.t), '') : alone(x.t), s: Number(sets.value) || (pair && to.find((y) => y.id === at)?.s) || x.s, w: at ? undefined : x.w, rest: undefined, v: versionOf(w), day: d };
     return pair ? pairWith(to, made, at) : insertAfter(to, made, at);
   };
@@ -1876,7 +1882,7 @@ function redraft(list: Exercise[]): void {
 }
 
 function editDay(on: boolean): void {
-  draft = on ? dayList(ui.w, ui.d, ui.c).map((x) => ({ ...x })) : null;
+  draft = on ? wholeDay(ui.w, ui.d, ui.c).map((x) => ({ ...x })) : null;
   renderSession();
   $('#v-session')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
 }
@@ -1891,7 +1897,7 @@ function template(mv: string): Exercise {
   const k = MOVES[mv].k ?? 'mc';
   const [lo, hi] = KINDS[k].sec ? [30, 45] : k === 'st' ? [30, 40] : [8, 12];
   const use = near.flatMap(trains).find((x) => x.mv === mv);
-  return use ? { ...use, t: alone(use.t) } : exercise({ id: '', n: '', s: 3, lo, hi, t: '', mv });
+  return use ? { ...use, t: alone(use.t), wk: undefined } : exercise({ id: '', n: '', s: 3, lo, hi, t: '', mv });
 }
 /** Weight and reps, bodyweight reps, seconds or steps: a swap keeps the rep range only within one. */
 const counted = (k: Kind): string => (KINDS[k].sec ? 'sec' : KINDS[k].bw ? 'bw' : k === 'st' ? 'steps' : 'kg');
@@ -1906,7 +1912,7 @@ function swapIn(list: Exercise[], i: number, mv: string, w = ui.w): void {
   const tpl = template(mv);
   const keep = counted(tpl.k) === counted(old.k);
   list[i] = {
-    ...tpl, id, of: old.of ?? old.id, n: old.n, v: old.v, day: old.day, w: old.w, s: old.s, rest: old.rest,
+    ...tpl, id, of: old.of ?? old.id, n: old.n, v: old.v, day: old.day, w: old.w, s: old.s, rest: old.rest, wk: old.wk,
     lo: keep ? old.lo : tpl.lo, hi: keep ? old.hi : tpl.hi, t: keep ? old.t : tpl.t,
   };
 }
@@ -1945,6 +1951,11 @@ function editor(): HTMLElement {
       },
     }, h('option', { value: '' }, 'Nothing more'), ...AFTER.map(([words, name]) => h('option', { value: words }, name)));
     after.value = askedAfter(x);
+    /** Every week, or every second one: which of these six those are. None is in the light week. */
+    const weeks = h('select', { onchange: () => (x.wk = weeks.value ? (Number(weeks.value) as 0 | 1) : undefined) },
+      h('option', { value: '' }, 'Every week'),
+      ...([1, 0] as const).map((wk) => h('option', { value: String(wk) }, `Weeks ${[0, 1, 2, 3, 4].map((n) => blockStart(w) + n).filter((v) => isOn({ wk }, v)).join(', ')}`)));
+    weeks.value = String(x.wk ?? '');
     // A superset moves together.
     const at = groups.findIndex((g) => g.includes(x));
     const [row, next] = [groups[at], groups[at + 1]];
@@ -1985,6 +1996,7 @@ function editor(): HTMLElement {
           field(`${unit} from`, h('input', { type: 'text', inputmode: 'numeric', value: x.lo ?? '', placeholder: KINDS[x.k].bw ? 'max' : '', oninput: range('lo') })),
           field('to', h('input', { type: 'text', inputmode: 'numeric', value: x.hi ?? '', placeholder: KINDS[x.k].bw ? 'max' : '', oninput: range('hi') })),
           KINDS[x.k].sec ? '' : field('After the last set', after, 'pl-eafter'),
+          field('How often', weeks, 'pl-eafter'),
           field('Note', note, 'pl-enote'),
         ),
         h(
@@ -2028,7 +2040,7 @@ function editor(): HTMLElement {
       { class: 'pl-actions' },
       h('button', { type: 'button', class: 'pl-btn', onclick: asking('Save', () => draft!, `Day ${d} changed`) }, 'Save changes'),
       h('button', { type: 'button', class: 'pl-btn pl-btn-quiet', onclick: () => editDay(false) }, 'Cancel'),
-      dayList(w, d, c) !== programDay(w, d, c)
+      wholeDay(w, d, c) !== programDay(w, d, c)
         ? h('button', { type: 'button', class: 'pl-link', onclick: asking('Put the program’s day back', () => [...programDay(w, d, c)], `Day ${d} is the program’s`) }, 'Put the program’s day back')
         : '',
     ),
@@ -2282,7 +2294,7 @@ function renderWeeks(): void {
   // The block table, as the original log had it: every exercise of the day
   // across the six weeks of its version, logged where logged, target where not.
   const w0 = blockStart(ui.w);
-  const list = dayList(ui.w, ui.d, c);
+  const list = wholeDay(ui.w, ui.d, c);
   const rows = list.map((x) => {
     const plan = Array.from({ length: 6 }, (_, i) => targetFor(k, x, c, w0 + i));
     return h(
@@ -2291,7 +2303,7 @@ function renderWeeks(): void {
       h('th', { scope: 'row' }, `${x.n} · ${x.name}`, h('br'), h('span', { class: 'pl-why' }, `${x.s} × ${rng(x)}`)),
       ...plan.map((t, i) => {
         const L = got(k, c, x, w0 + i);
-        return h('td', { class: `n${L ? '' : ' sug'}${w0 + i === ui.w ? ' cur' : ''}` }, L ? cell(x, L) : cell(x, t, true));
+        return h('td', { class: `n${L ? '' : ' sug'}${w0 + i === ui.w ? ' cur' : ''}` }, L ? cell(x, L) : isOn(x, w0 + i) ? cell(x, t, true) : '–');
       }),
     );
   });
@@ -2545,13 +2557,14 @@ try {
   /* it is written again */
 }
 
-/** What a model says to these facts, with no number of its own, and its name: the answer to a question or on a note, or the lines on the log that hold. Three tries. */
-async function askModel(task: keyof typeof TASKS, facts: string): Promise<{ text: string; lines: Said; model: string }> {
+/** What a model says to these facts, with no number of its own, and its name: the answer to a question or on a note, or the lines on the log that hold. Three tries, each told what was `wrong` with the one before. */
+async function askModel(task: keyof typeof TASKS, facts: string, wrong = (_: string): string => ''): Promise<{ text: string; lines: Said; model: string }> {
   let why = new Error('The AI could not answer just now.');
+  let told = '';
   for (let n = 0; n < 3; n++) {
     let answer: { text?: string; model?: string; why?: string } = {};
     try {
-      const res = await call('/coach', { method: 'POST', body: JSON.stringify({ system: TASKS[task], user: facts }), signal: AbortSignal.timeout(20_000) });
+      const res = await call('/coach', { method: 'POST', body: JSON.stringify({ system: TASKS[task], user: facts + told }), signal: AbortSignal.timeout(20_000) });
       answer = (await res.json()) as typeof answer;
     } catch (e) {
       if ((e as { expired?: boolean }).expired || !navigator.onLine) throw e;
@@ -2566,7 +2579,8 @@ async function askModel(task: keyof typeof TASKS, facts: string): Promise<{ text
     if (!text) continue;
     const lines = viewLines(text).filter(([, say]) => !invented(say, facts).length);
     const all = task === 'note' ? noteLines(text)?.say : text;
-    if (task === 'view' ? lines.length > 1 : all && !invented(all, facts).length) return { text, lines, model };
+    told = wrong(text);
+    if (task === 'view' ? lines.length > 1 : all && !invented(all, facts).length && !told) return { text, lines, model };
     why = new RangeError('The AI used numbers that are not in your log, so its answer is left out.');
   }
   throw why;
@@ -2652,7 +2666,7 @@ function briefBox(): HTMLElement | null {
 
 /* ---- the notes, read by the model ---- */
 
-const NOTES = 'arete-notes-v1';
+const NOTES = 'arete-notes-v2';
 /** What the model said of a note, `n` as it was then, and the change that calls for: once it is made or turned down, the words for that. */
 interface Reading {
   n: string;
@@ -2706,7 +2720,13 @@ async function readNotes(now = false): Promise<void> {
       reading = key;
       showNotes();
       try {
-        const said = noteLines((await askModel('note', noteFacts(k, at, id, ahead(k, restAfter(), today())))).text)!;
+        // A change to the log that cannot be shows that it misread the sets: then what it says of them is wrong too.
+        const wrong = (text: string): string => {
+          const { change = '' } = noteLines(text) ?? {};
+          return /^log\b/i.test(change) && !changeOf(k, at, id, change)
+            ? `\nYou answered “${change}”, which goes against the log or the note. The log is changed only where the note names a set that is not in it yet.` : '';
+        };
+        const said = noteLines((await askModel('note', noteFacts(k, at, id, ahead(k, restAfter(), today())), wrong)).text)!;
         heard[key] = { n, say: said.say, ch: changeOf(ctx(), at, id, said.change) };
         Object.assign(coach, { failed: '', since: 0 });
       } catch (e) {
@@ -2796,7 +2816,7 @@ function noteChange(key: string, r: Reading): Node[] {
   if (ch.do !== 'add' && !x) return [];
   const { mv = '', name = '', s = 0 } = ch;
   const add = (own: string, once: boolean): string => change((to) => {
-    const id = to.length < MAX_DAY && idFor(from, d, own, to, docs);
+    const id = !inDay(to, own) && to.length < MAX_DAY && idFor(from, d, own, to, docs);
     return id ? insertAfter(to, { ...template(own), id, of: '', n: '', s, w: undefined, rest: undefined, v: versionOf(from), day: d }, to.at(-1)?.id ?? '') : to;
   }, once, `${MOVES[own].name} added`, own, from);
   const [what, so, act] = ({

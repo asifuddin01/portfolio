@@ -17,7 +17,7 @@
  * scripts/test-arete.mjs.
  */
 import {
-  EX, KINDS, LIFTS, WEEKS, sessionKey, blockStart, phaseOf, versionOf, cycleOf, dayList, grouped, applyEdits,
+  EX, KINDS, LIFTS, WEEKS, sessionKey, blockStart, phaseOf, versionOf, cycleOf, dayList, isOn, grouped, applyEdits,
   type Exercise, type LiftKey, type Lifts,
 } from './program.ts';
 import { GROUPS, MOVES, groupsOf, inName, restOf, swapsFor, type Tool } from './moves.ts';
@@ -833,7 +833,7 @@ function level(x: Exercise, b: Pick<Entry, 'kg' | 'r'> & { proj?: boolean }, bod
     return {
       kg: held ? b.kg : null,
       r: able.map((v) => (v == null ? (hit.length ? Math.max(...hit) : null) : held && v >= x.hi! ? v : v + 1)),
-      why: 'Beat last week by 1 rep a set',
+      why: '1 more rep a set than the last time',
     };
   }
   if (k.sec) {
@@ -946,16 +946,21 @@ export function plan(ctx: Ctx, ex: Exercise, c: number, w0: number): Target[] {
   const out: Target[] = [];
   const body = onBody(x) ? bodyweightAt(ctx, '9999') : 0; // the latest there is
   let b: Sets & { proj?: boolean } = { kg: null, r: [] };
+  /** The week that is from: the one before, or for an exercise of every second week the last it was on; 0 for none. */
+  let at = 0;
   // Swapped in, or added, after the first week: there is no week before to go on from.
-  const isNew = (w: number) => w === w0 || (!!b.proj && !dayList(w - 1, x.day, c).some((y) => y.id === x.id));
+  const isNew = () => !at || (!!b.proj && !dayList(at, x.day, c).some((y) => y.id === x.id));
   for (let i = 0; i < 6; i++) {
-    const me = taught(ctx, order(c, w0 + i, x.day));
-    const less = i && !KINDS[x.k].sec ? place(me, tired(c, w0 + i, x), tired(c, w0 + i - 1, x)) : { n: 0, say: '' };
-    const was = i === 5 || isNew(w0 + i) ? null : next(x, minus(b, less.n), body, me.R);
-    const s: Target = i === 5 ? deload(x, b, body, me.R) : was ? { ...was, why: was.why + less.say } : first(ctx, x, c, w0 + i);
-    out.push(allOut(x, w0 + i) ? { ...s, up: true } : s);
-    const L = got(ctx, c, x, w0 + i);
+    const w = w0 + i;
+    const me = taught(ctx, order(c, w, x.day));
+    const less = at && !KINDS[x.k].sec ? place(me, tired(c, w, x), tired(c, at, x)) : { n: 0, say: '' };
+    const was = i === 5 || isNew() ? null : next(x, minus(b, less.n), body, me.R);
+    const s: Target = i === 5 ? deload(x, b, body, me.R) : was ? { ...was, why: was.why + less.say } : first(ctx, x, c, w);
+    out.push(allOut(x, w) ? { ...s, up: true } : s);
+    const L = got(ctx, c, x, w);
+    if (!L && !isOn(x, w)) continue; // it sits this week out: the next time goes on from the one before
     b = L ? { ...L, kg: L.kg ?? s.kg } : { ...s, dr: b.dr, proj: true };
+    at = w;
   }
   return out;
 }
@@ -1413,10 +1418,11 @@ export function comesBack(days: readonly Ahead[]): Map<string, Ahead & { x: Exer
   return out;
 }
 
-/** Where its six weeks take an exercise: the target of their last full week, the fifth. Null from that week on, or where it is not trained in it. */
+/** Where its six weeks take an exercise: the target of their last full week, the fifth, or the fourth where it sits that one out. Null from that week on, or where it is not trained in it. */
 export function blockGoal(ctx: Ctx, x: Exercise, c: number, w: number): { w: number; t: Target } | null {
   const w0 = blockStart(w);
-  return w < w0 + 4 && dayList(w0 + 4, x.day, c).some((y) => y.id === x.id) ? { w: w0 + 4, t: plan(ctx, x, c, w0)[4] } : null;
+  const i = isOn(x, w0 + 4) ? 4 : 3;
+  return w < w0 + i && dayList(w0 + i, x.day, c).some((y) => y.id === x.id) ? { w: w0 + i, t: plan(ctx, x, c, w0)[i] } : null;
 }
 
 /** A movement's record: every full session of it, the last against the one before, and what comes next. */
@@ -1717,12 +1723,11 @@ export function advice(ctx: Ctx, now: string, days: readonly Ahead[], cardio: nu
   if (heavy.length > 1) out.push({ head: `The first set was too heavy in ${heavy.length} of ${latest.length} exercises`, say: `${names(heavy.map((p) => p.x.mv))}. A first set far under its range leaves less for all the sets after it. The weights are worked out again: start at the one the card says.` });
   const late = latest.filter(({ x, e, c, w }) => cameLate(x, e, cardKg(ctx, x, c, w)));
   if (late.length > 4) out.push({ head: `You came to your weight late in ${late.length} of ${latest.length} exercises`, say: `${names(late.map((p) => p.x.mv))}. Do a light set first and leave it out of the log. Then start at the weight on the card, so that every set counts.` });
-  // Left out of a session that was trained, one round and the other where it stands in it twice, and still there when that day comes back.
+  // Left out of a session that was trained, one round and the other where it stands in it twice, and still there when that day comes back, or the week after that.
   const missed = [...new Set([...new Set(recent.map((p) => `${p.c} ${p.w} ${p.day}`))].flatMap((key) => {
     const [c, w, d] = key.split(' ').map(Number);
     const s = session(ctx, sessionKey(c, w, d));
-    const back = days.find((a) => a.d === d);
-    const again = back ? dayList(back.w, d, back.c) : [];
+    const again = days.filter((a) => a.d === d).slice(0, 2).flatMap((a) => dayList(a.w, d, a.c));
     const list = dayList(w, d, c);
     const did = new Set(list.filter((x) => got(ctx, c, x, w)).map((x) => x.mv));
     return s?.f || ago(s?.t) > 0 ? list.filter((x) => !did.has(x.mv) && again.some((y) => y.id === x.id)).map((x) => x.mv) : [];

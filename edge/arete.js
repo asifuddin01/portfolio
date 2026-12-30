@@ -180,6 +180,7 @@ function badDay(key, list) {
     if (['w', 'hint', 'each', 'ref'].some((f) => x[f] != null && !text(x[f], 200)) || (x.rir != null && !int(x.rir, 0, 20))) {
       return `${x.id}: a note field is too long, or the reps in reserve are not 0 to 20.`;
     }
+    if (x.wk != null && x.wk !== 0 && x.wk !== 1) return `${x.id}: an exercise of every second week is in the odd weeks (1) or the even ones (0).`;
     // Its rest in seconds; and whose place it took, by id, '' where the owner added it.
     if ((x.rest != null && !int(x.rest, 0, 900)) || (x.of != null && !text(x.of, 6))) {
       return `${x.id}: rest is up to 900 seconds, and what it stands in for is an id.`;

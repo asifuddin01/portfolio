@@ -515,6 +515,7 @@ const VIEWS = [
   .pl-eacts select { width: 8.5rem; height: 2.6rem; }
   .pl-eacts .pl-btn { min-width: 2.6rem; height: 2.6rem; justify-content: center; }
   .pl-edit > .pl-more { justify-self: start; margin: 0; }
+  .pl-out { margin: 0.9rem 0 0; }
   .pl-pr { grid-column: 2; margin: 0.2rem 0 0; font-size: var(--t-sm); color: var(--pl-done); }
   .pl-pr::before { content: '▲ '; }
   .pl-next { grid-column: 2; margin: 0.2rem 0 0; font-size: var(--t-sm); line-height: 1.5; }
@@ -579,6 +580,8 @@ const VIEWS = [
     .pl-log { display: grid; grid-template-columns: minmax(0, 1.25fr) repeat(4, minmax(0, 1fr)); gap: 0.5rem 0.35rem; }
     .pl .pl-log :is(input, .pl-field.kg input) { width: 100%; padding-inline: 0; }
     .pl .pl-log .pl-field > span { letter-spacing: 0.04em; white-space: nowrap; }
+    .pl-erow .pl-log { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .pl-erow .pl-log > :is(.pl-eafter, .pl-enote) { grid-column: 1 / -1; } /* a menu and a note need the width */
   }
   .pl-end { margin: 1.4rem 0 0; display: grid; gap: 1rem; }
   .pl-end > .pl-fold { grid-column: auto; } /* its place in a card would make a second column here */

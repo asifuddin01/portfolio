@@ -446,7 +446,7 @@ export const TASKS = {
     'remove 5 (5 is not wanted any more)\n' +
     'sets 5 to 4 (5 is to have 4 sets)\n' +
     'log 5: 30 kg × 11 · 10, drop to 20 kg × 9 (every set of 5 as it was done, where the log has it otherwise)\n' +
-    'The numbers of the exercises are those of the workout below. Take the name of a new one from the names below, letter by letter; only where none of them is what the note means, write new before a name of your own: swap 5 for new Kneeling side bend. ' +
+    'The numbers of the exercises are those of the workout below. Take the name of a new one from the names below, letter by letter: the one that is done on what the note says, as it stands in the brackets. Only where none of them is what the note means, write new before a name of your own: swap 5 for new Kneeling side bend. ' +
     'Most notes call for no change: where the log and the workout already have what the note says, or it only tells how a set was done, write none.\n\n' +
     'This is how it reads for other lifters:\n' +
     'THE NOTE stands beside 2 Front squat: “knees fine today”\n' +
@@ -512,7 +512,7 @@ export function noteFacts(ctx: Ctx, at: Place, id: string, days: readonly Ahead[
   const list = dayList(w, d, c);
   const x = list.find((y) => y.id === id);
   const next = x && nextOf(ctx, comesBack(days), x);
-  const names = (mvs: readonly string[]): string => mvs.map((mv) => MOVES[mv].name).join(', ');
+  const names = (mvs: readonly string[]): string => mvs.map((mv) => `${MOVES[mv].name} [${lower(MOVES[mv].gear)}]`).join(', ');
   const near = x ? swapsFor(x.mv).slice(0, 8) : [];
   const like = namesIn(noteAt(ctx, at, id)).filter((mv) => mv !== x?.mv && !near.includes(mv));
   const ways = x ? (MOVES[x.mv].hold?.or ?? []) : [];
@@ -545,7 +545,9 @@ function entryOf(text: string, was: Entry | undefined): Entry | null {
     const n = parseFloat((m[2] ?? '').replace('−', '-'));
     const kg = m[2] ? (n || 0) * (/help$/i.test(m[2]) ? -1 : 1) || 0 : null;
     const reps = m[3].split(' · ').map(Number);
-    if (m[1]) sets.at(-1)!.dr.push(...reps.map((r) => ({ kg, r })));
+    const s = sets.at(-1);
+    if (m[1] && s && kg! > (s.dr.at(-1)?.kg ?? s.kg ?? Infinity)) return null; // a drop goes down
+    if (m[1]) s!.dr.push(...reps.map((r) => ({ kg, r })));
     else sets.push(...reps.map((r) => ({ kg, r, dr: [] })));
   }
   const kg = usual(sets.map((s) => s.kg), was?.kg ?? null);
@@ -588,7 +590,8 @@ const FORMS: Record<Change['do'], RegExp> = {
 };
 /**
  * The change the model wrote after a note, made out. Null where it is none the page knows, or names what the day has not; and
- * for the log, where it has a number that nobody wrote down, or loses a set that is there.
+ * for the log, where it has a number that nobody wrote down, loses a set that is there, or gives one a weight the note does
+ * not name.
  */
 export function changeOf(ctx: Ctx, at: Place, id: string, line: string): Change | null {
   const [, word, rest] = /^(\w+) (.+?)\.?$/.exec(plain(oneLine(line)).replace(/ x (?=\d)/g, ' × ')) ?? [];
@@ -598,7 +601,7 @@ export function changeOf(ctx: Ctx, at: Place, id: string, line: string): Change 
   const named = (n: string): Exercise | undefined => dayList(at.w, at.d, at.c).find((x) => x.n === n.toUpperCase());
   const same = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const coming = (said: string): Pick<Change, 'mv' | 'name'> => {
-    const name = said.replace(/^new /i, '');
+    const name = said.replace(/^new /i, '').replace(/ *\[.*/, '');
     const mv = Object.keys(MOVES).find((k) => same(MOVES[k].name) === same(name)) ?? '';
     return { mv, name: mv ? MOVES[mv].name : name.charAt(0).toUpperCase() + name.slice(1) };
   };
@@ -615,7 +618,9 @@ export function changeOf(ctx: Ctx, at: Place, id: string, line: string): Change 
   if (what === 'sets') return { ...one, s: some(m[2]) };
   if (what !== 'log') return one;
   const was = (session(ctx, sessionKey(at.c, at.w, at.d)) as Session | null)?.x?.[x.id];
-  const known = new Set(numbers(`${was ? logText(x, was) : ''} ${noteAt(ctx, at, id)}`));
+  const inNote = numbers(noteAt(ctx, at, id));
+  const known = new Set([...numbers(was ? logText(x, was) : ''), ...inNote]);
   const e = numbers(m[2]).every((n) => known.has(n)) ? entryOf(m[2], was) : null;
-  return e && keepsAll(was, e) ? { ...one, e } : null;
+  const other = (i: number): boolean => kgAt(e!, i) !== kgAt(was!, i) && !inNote.includes(String(Math.abs(kgAt(e!, i) ?? 0)));
+  return e && keepsAll(was, e) && !was?.r.some((r, i) => r && r === e.r[i] && other(i)) ? { ...one, e } : null;
 }
