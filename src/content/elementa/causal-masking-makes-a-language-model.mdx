@@ -41,7 +41,7 @@ predicts one token per sequence.
 At inference the same mask makes caching correct. Position *i* never attends to
 anything after *i*, so the keys and values already computed for earlier positions
 remain valid as generation proceeds — nothing needs recomputing. The KV cache of
-Chapter V, Proposition 5 depends on causality; it would be invalid in a
+II.3, Proposition 5 depends on causality; it would be invalid in a
 bidirectional model.
 
 The masked-language-model alternative, BERT's, corrupts a fraction of the tokens

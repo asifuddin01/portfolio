@@ -24,19 +24,19 @@ practical:
   note: "Your implementation must reproduce the hand-computed numbers to four decimal places before you move on. A reader who skipped the derivations cannot pass their own unit test."
   laboratory:
     - task: "Tokenise the same paragraph with two different tokenisers and count the tokens. Then find a string the two segment differently and explain what the model can no longer distinguish under each."
-      note: "Chapter III. Numbers and code are the fastest places to find one."
+      note: "II.1. Numbers and code are the fastest places to find one."
     - task: "Implement scaled dot-product attention from the equation alone, in about fifteen lines, and check it against a library implementation on random inputs."
-      note: "Chapter V. Then remove the √dₖ and watch the attention distribution collapse as you raise the head width."
+      note: "II.3. Then remove the √dₖ and watch the attention distribution collapse as you raise the head width."
     - task: "Take a small trained transformer, shuffle the input tokens and compare the outputs with and without the positional encoding."
-      note: "Chapter VI. Without it, the outputs should be a permutation of one another."
+      note: "II.5. Without it, the outputs should be a permutation of one another."
     - task: "Count the parameters of one transformer block by hand for a given d and h, split between attention and the feed-forward network. Compare with what the framework reports."
-      note: "Chapter VII. If the two disagree, the disagreement is the exercise."
+      note: "II.6. If the two disagree, the disagreement is the exercise."
     - task: "Plot the attention score matrix memory footprint against sequence length for a real configuration, and find the length at which it exceeds the model weights."
-      note: "Chapter V, Proposition 5. Do the same for the KV cache at inference."
+      note: "II.3, Proposition 5. Do the same for the KV cache at inference."
     - task: "Take any dataset with a natural grouping — patient, site, author, session — and evaluate the same model under a random split and a grouped split."
-      note: "Chapter VIII, Proposition 5. The difference between the two numbers is the size of the problem."
+      note: "VIII.3, Proposition 1. The difference between the two numbers is the size of the problem."
     - task: "Write down the objective you actually care about for a project of your own, then write the loss you would train with, and list what the second omits."
-      note: "Chapter I, Proposition 4. The list is where the failures will come from."
+      note: "I.1, Proposition 4. The list is where the failures will come from."
 closingFigure: FigTransformerMap
 closing:
   equations:
@@ -141,15 +141,15 @@ closing:
       note: "The same attention, computed with fewer memory reads. A lesson in where the cost actually was."
   bridge: >-
     Everything after this book is an answer to the question of what the sequence
-    is made of. Book II replaces tokens with image patches and asks what
-    convolution was giving you that attention has to earn back. Book III keeps
+    is made of. Book III replaces tokens with image patches and asks what
+    convolution was giving you that attention has to earn back. Book IV keeps
     the tokens and asks what happens when the corpus is the internet and the
-    objective is the next word. Book IV runs both at once and has to decide how
+    objective is the next word. Book V runs both at once and has to decide how
     two representations are made comparable. The block does not change. What
     changes is what is fed to it, and what it is being asked to predict.
 ---
 
-The whole of Book I is one plate. Text becomes tokens, tokens become vectors,
+The whole of Book II is one plate. Text becomes tokens, tokens become vectors,
 position is added or applied, and then the same block runs some number of times:
 mix across positions, compute within one, add the result back into the stream.
 At the end the stream is projected back to the vocabulary and a distribution
@@ -166,7 +166,7 @@ a long product of Jacobians decay. The dependency graph on each page is the real
 structure, and it is worth walking backwards from any proposition that does not
 land.
 
-One thing to carry forward before the next book. Of everything here, the
-proposition that constrains all the others is the last one. Architecture, loss,
-schedule and precision are judged by a number, and the number is worth exactly
-what the split makes it worth.
+One thing to carry forward before the next book. The proposition that
+constrains all of these comes later, in VIII.3. Architecture, loss, schedule and
+precision are judged by a number, and the number is worth exactly what the split
+makes it worth.

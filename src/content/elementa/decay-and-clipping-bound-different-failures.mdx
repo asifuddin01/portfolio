@@ -30,7 +30,7 @@ if ‖g‖ > c:  g ← g · c / ‖g‖
 Note that it rescales rather than truncates, so the *direction* is preserved and
 only the length changes. On a well-behaved step it does nothing at all. Its
 purpose is to survive the rare enormous gradient — a pathological batch, a
-numerical edge case, the exploding regime of Chapter IV, Proposition 2 — that
+numerical edge case, the exploding regime of I.9, Proposition 2 — that
 would otherwise move the parameters somewhere unrecoverable in one update. In
 large-scale language model training a loss spike followed by divergence is a
 familiar failure, and clipping is the standard defence.
@@ -42,7 +42,7 @@ every step, whatever the gradient is doing:
 θ ← θ − η(∇L + λθ)
 ```
 
-Its purpose is the preference of Chapter II, Proposition 5 — small weights,
+Its purpose is the preference of I.8, Proposition 1 — small weights,
 smooth functions. It has nothing to say about any individual step and everything
 to say about the region the parameters settle in.
 
