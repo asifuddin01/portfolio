@@ -5,16 +5,18 @@ import { chapterNumeral } from '../../lib/collections';
 interface Props {
   title: string;
   id: string;
+  /** What the chapter holds, in plain words, when its name does not say. */
+  gloss?: string;
   class?: string;
 }
-const { title, id, class: className = '' } = Astro.props;
+const { title, id, gloss, class: className = '' } = Astro.props;
 // Counted from the Summa's one running order, not written by hand here.
 const n = chapterNumeral(id);
 ---
 <section id={id} class:list={['chapter', className]} aria-labelledby={`${id}-h`}>
   <header class="ch-head" data-reveal>
     <span class="ch-num" aria-hidden="true">{toRoman(n)}</span>
-    <h2 class="ch-title" id={`${id}-h`}>{title}</h2>
+    <h2 class="ch-title" id={`${id}-h`}>{title}{gloss && <span class="ch-gloss"> · {gloss}</span>}</h2>
   </header>
   <slot />
 </section>
@@ -39,6 +41,7 @@ const n = chapterNumeral(id);
     font-size: var(--t-xl);
     color: var(--ink);
   }
+  .ch-gloss { font-size: var(--t-md); color: var(--ink-soft); }
   @media (max-width: 640px) {
     .ch-title { font-size: var(--t-lg); }
   }

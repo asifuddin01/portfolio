@@ -1108,7 +1108,7 @@ const library = defineCollection({
   }),
 });
 
-/** Education, read by both the vitae page and the generated CV. */
+/** Education, read by the front page, the Summa's Chronicle, the vitae page and the generated CV. */
 const education = defineCollection({
   loader: glob({ pattern: '**/*.mdx', base: './src/content/education' }),
   schema: z.object({
@@ -1120,8 +1120,9 @@ const education = defineCollection({
     detail: z.string().default(''),
     /**
      * Grades. Kept apart from `detail` because they appear on the CV and the
-     * vitae page but not in the Chronicle on the home page — a timeline reads
-     * better without them, and they belong where someone is assessing you.
+     * vitae page but not on the front page or in the Summa's Chronicle — a
+     * timeline reads better without them, and they belong where someone is
+     * assessing you.
      */
     result: z.string().optional(),
   }),

@@ -2253,7 +2253,7 @@ collections:
   - name: education
     label: Education
     label_singular: Entry
-    description: "Shown in the Chronicle, on the Vitae page and in the CV."
+    description: "Shown on the front page, in the Summa's Chronicle, on the Vitae page and in the CV."
     folder: src/content/education
     extension: mdx
     format: frontmatter
@@ -2274,7 +2274,7 @@ collections:
         required: false
         hint: >-
           CGPA or GPA. Appears on the Vitae page and in the downloadable CV,
-          but not in the Chronicle on the home page.
+          but not on the front page or in the Chronicle.
       - { label: Order, name: order, widget: number, value_type: int, min: 1 }
 
   # ------------------------------------------------------------------
