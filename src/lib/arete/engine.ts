@@ -112,7 +112,8 @@ export function holds(x: Pick<Exercise, 'k' | 'lo' | 'mv'>): string | null {
   const m = MOVES[x.mv];
   if (!KINDS[x.k].bw || x.lo == null || !m) return null;
   const or = m.hold?.or?.map(([name]) => name).find((name) => /^(light )?(plate|dumbbell|ankle weight)/i.test(name));
-  return or ? lower(or) : m.p[0] === 'abs' && /(leg|knee) raise|reverse crunch/i.test(m.name) ? 'dumbbell between the feet' : null;
+  return or ? lower(or) : m.p[0] === 'abs' && /(leg|knee) raise|reverse crunch/i.test(m.name) ? 'dumbbell between the feet'
+    : m.p[0] === 'tibialis' && /a wall$/.test(m.gear) ? 'dumbbell in each hand' : null;
 }
 /** Whether reps alone say it all: a hold in seconds, or the body with nothing held. */
 const bare = (x: Pick<Exercise, 'k'>, kg: number | null | undefined): boolean => !!KINDS[x.k].sec || (!!KINDS[x.k].bw && !kg);

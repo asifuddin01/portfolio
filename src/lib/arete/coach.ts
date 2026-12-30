@@ -18,10 +18,10 @@
  * not among them was made up, and is caught here (`invented`).
  */
 import {
-  advice, against, bestBefore, blockGoal, bodyweightAt, cameLate, cardKg, comesBack, dayMinutes, fit, fmt, got, history, kgAt, kgText, lasted, lastTime, liftGoal, logText, lower, measure, plannedAt, plannedVolume, record, repsAt, rng, session, sessionSets, sinceLast, stuck, taught, targetFor, tenth, tgtText, tiredAt, trend, unitOf, usual, volume,
+  advice, against, bestBefore, blockGoal, bodyweightAt, cameLate, cardKg, comesBack, dayMinutes, fit, fmt, got, history, holds, kgAt, kgText, lasted, lastTime, liftGoal, logText, lower, measure, plannedAt, plannedVolume, record, repsAt, rng, session, sessionSets, sinceLast, stuck, taught, targetFor, tenth, tgtText, tiredAt, trend, unitOf, usual, volume,
   type Ahead, type Aims, type Ctx, type Entry, type LiftGoal, type Point, type Row, type Session, type Versus,
 } from './engine.ts';
-import { AIMS, DAYS, dayList, grouped, phaseOf, sessionKey, type Exercise } from './program.ts';
+import { AIMS, DAYS, KINDS, dayList, grouped, phaseOf, sessionKey, type Exercise } from './program.ts';
 import { GROUPS, MOVES, swapsFor } from './moves.ts';
 
 /** A session by its place in the program, and the day it was trained. */
@@ -68,6 +68,8 @@ function fall(x: Exercise, e: Entry): [from: number, to: number] | null {
   const all = sets.flatMap((s, i): [number, number][] => (i && sets[i - 1].kg === s.kg && sharp(sets[i - 1].r, s.r) ? [[sets[i - 1].r, s.r]] : []));
   return (!unitOf(x) && all.sort((a, b) => a[1] / a[0] - b[1] / b[0])[0]) || null;
 }
+/** Whether an exercise can be made heavier: not a hold in seconds, nor the body alone where nothing can be held. */
+const grows = (x: Exercise): boolean => !KINDS[x.k].sec && (!KINDS[x.k].bw || !!holds(x));
 /** What stood out in the sets of an exercise, and how much: the largest of it is the example to give. `card` is the weight its card asked of the first. */
 function seen(x: Exercise, e: Entry, card: number | null): Map<Mark, number> {
   const sets = e.r.flatMap((r, i) => (r && !tiredAt(e, i) ? [{ r, kg: kgAt(e, i) ?? 0 }] : []));
@@ -79,7 +81,7 @@ function seen(x: Exercise, e: Entry, card: number | null): Map<Mark, number> {
   if (cameLate(x, e, card)) out.set('late', 1 - kgs[0] / Math.max(...kgs));
   else if (card != null && kgs[0] > card && kgs[0] > kgs.at(-1)!) out.set('heavy', 1 - kgs.at(-1)! / kgs[0]);
   if (best < x.lo - 1) out.set('under', 1 - best / x.lo);
-  else if (Math.min(...reps) > x.hi) out.set('over', best / x.hi);
+  else if (grows(x) && Math.min(...reps) > x.hi) out.set('over', best / x.hi);
   if (fell) out.set('fell', 1 - fell[1] / fell[0]);
   return out;
 }
@@ -121,14 +123,14 @@ export function cue(ctx: Ctx, ex: Exercise, c: number, w: number): string {
     const out = marks.has('heavy') && (!then || to < 0) ? `${kg(L)} was too ${help ? 'little' : 'much'} for the first set. ${next}start at ${then ? kg(t) : 'the weight on the card'}.`
       : marks.has('late') && (!then || to > 0) ? `the first set, at ${kg(L)}, was a warm-up. ${next}do it before and leave it out of the log${then ? `, then start at ${kg(t)}` : ', so that every set counts'}.`
       : marks.has('fell') ? `the reps fell from ${fell![0]} to ${fell![1]}. ${next}rest a minute longer between the sets: the timer adds it.`
-      : marks.has('under') && to <= 0 ? `no set reached ${reps(y.lo!)}. ${to ? `So the card asks for ${help ? 'more help' : 'less weight'}` : `Get one more on every set before you ${help ? 'take less help' : 'add weight'}`}.`
+      : marks.has('under') && to <= 0 ? `no set reached ${reps(y.lo!)}. ${to ? `So the card asks for ${help ? 'more help' : 'less weight'}` : grows(x) ? `Get one more on every set before you ${help ? 'take less help' : 'add weight'}` : `${next}get one more on every set`}.`
       : marks.has('over') && (!then || to > 0) ? `every set went past ${reps(y.hi!)}. ${to ? `So the card asks for ${help ? 'less help' : 'more weight'}` : 'Take the next weight as soon as the card gives it'}.` : '';
     return out && last + (then && !/^\d/.test(out) ? out : out.charAt(0).toUpperCase() + out.slice(1));
   };
   if (!e) {
     if (!was) {
       return `New to you. ${t.kg ? 'Do the first set at this weight, and the card sets the others by it.'
-        : t.kg === 0 || unitOf(x) || x.lo == null ? 'What you do today is what the next time has to beat.' : 'Feel your way with light sets, and log only the hard ones.'}`;
+        : t.kg === 0 || KINDS[x.k].bw || unitOf(x) || x.lo == null ? 'What you do today is what the next time has to beat.' : 'Feel your way with light sets, and log only the hard ones.'}`;
     }
     const stood = said(was.x, was.e, cardKg(ctx, was.x, was.c, was.w), true);
     if (stood) return stood;

@@ -309,6 +309,8 @@ check('leg raises past their range: a weight to hold, not reps without end', () 
   const go = (e, x = raise) => { const t = next(x, e, 0); return [t.kg, t.r, t.why]; };
   assert.deepEqual([raise, { ...raise, mv: 'side' }, { ...raise, mv: 'wheel' }, { ...raise, lo: null, hi: null }, EX['A1-3']].map(holds), ['dumbbell between the feet', 'plate at the chest', null, null, null]);
   assert.deepEqual(go({ kg: null, r: [18, 18] }), [2.5, [12, 12], 'Every set hit 15: hold 2.5 kg (dumbbell between the feet), back to 12']);
+  MOVES.shin = { ...MOVES.raise, name: 'Shin raise', p: ['tibialis'], gear: 'Bodyweight, a wall' };
+  assert.equal(holds({ ...raise, mv: 'shin' }), 'dumbbell in each hand', 'standing with the back to a wall');
   assert.deepEqual(go({ kg: 2.5, r: [15, 15] }), [5, [12, 12], 'Every set hit 15: add 2.5 kg, back to 12']);
   assert.deepEqual([go({ kg: 2.5, r: [13, 12] }).slice(0, 2), go({ kg: null, r: [18, 13] }).slice(0, 2)], [[2.5, [14, 13]], [0, [18, 14]]], 'one more rep, but none past the top');
   assert.deepEqual(go({ kg: null, r: [18, 18] }, { ...raise, mv: 'wheel' }).slice(0, 2), [null, [19, 19]], 'on a wheel there is nothing to hold');
@@ -999,6 +1001,8 @@ check('the coach speaks on every card at every set, on top of the day and at its
   assert.match(cue(ctxOf({}), held, 1, 1), /^New to you\. Do the first set at this weight/);
   assert.match(cue(ctxOf({}), flat, 1, 1), /^New to you\. Feel your way/);
   assert.match(cue(ctxOf({}), EX['A5-10'], 1, 1), /^New to you\. What you do today/);
+  const body = { ...flat, k: 'bw' }; // nothing to hold: no word of a weight
+  assert.match(cue(ctxOf({}), body, 1, 1), /^New to you\. What you do today/);
   // The reps fell the last time: said before the first set, and the timer has its minute more.
   const week = (e2, e1 = { 'A1-3': [40, [12, 12, 7]], 'A1-1': [60, [8, 8, 8]] }) => {
     const ctx = ctxOf(Object.fromEntries(Object.entries(e1).map(([id, e]) => [id, { 1: e, ...(e2?.[id] ? { 2: e2[id] } : {}) }])));
@@ -1027,6 +1031,7 @@ check('the coach speaks on every card at every set, on top of the day and at its
   // All of them in: what they have in common, held against what the card had asked.
   assert.equal(after([12, 12, 8]), 'The reps fell from 12 to 8. Next time rest a minute longer between the sets: the timer adds it.');
   assert.deepEqual([[6, 6, 6], [7, 6, 6], [6, 6, 5]].map((r) => after(r, 'A1-1')), ['Every set met its target.', 'Every set met its target.', '2 of 3 sets met their target.']);
+  assert.deepEqual([[13, 13, 13], [5, 5, 5]].map((r) => cue(week({ 'A1-3': { kg: null, r } }, { 'A1-3': [null, [4, 4, 4]] }), body, 1, 2)), ['Every set met its target.', 'No set reached 8 reps. Next time get one more on every set.']);
   assert.match(after([10, 9, 9], 'A1-1', [50, null, null]), /^The first set, at 50 kg, was a warm-up\. Next time do it before/);
   assert.doesNotMatch(after([9, 8, 8], 'A1-1', [null, 67.5, 67.5]), /warm-up/, 'the first one was at the weight on the card');
   assert.match(after([3, 9, 9], 'A1-1', [80, null, null]), /^80 kg was too much for the first set\. Next time start at the weight on the card/);
