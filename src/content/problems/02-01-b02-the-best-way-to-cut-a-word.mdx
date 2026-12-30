@@ -1,0 +1,117 @@
+---
+id: "II.1.B02"
+kind: problem
+chapter: "II.1"
+scope: chapter
+variant: probability
+difficulty: 2
+title: "The best way to cut a word"
+depends:
+  - "II.1.P02"
+rounding: "Six decimal places; intermediate values are exact."
+hasSolution: true
+verified: true
+snippet: "ii-1-tokenisation-checks.py"
+status: published
+---
+<Statement>
+Find the most probable segmentation of a word under a unigram model in one
+pass, find the total probability of the word in a second pass, and compare
+both with cutting off the longest match from the left.
+</Statement>
+
+<Given>
+The word `unable` and a vocabulary of twelve pieces. The letters `u`, `n`,
+`a` and `l` have probability $0.10$ each, `b` has $0.05$ and `e` has $0.15$.
+Of the longer pieces, `able` has $0.12$, `un` has $0.10$, `ab`, `le` and
+`ble` have $0.05$ each, and `una` has $0.03$. They add to $1$.
+</Given>
+
+<Find>
+$\operatorname{best}(j)$ for $j=1,\dots,6$ and the segmentation it describes;
+$p(\texttt{unable})$; the share of it held by the best segmentation; the
+result of taking the longest match from the left, and its probability.
+</Find>
+
+<Strategy>
+Use (II.1.4). At each position list the pieces that end there. For the total,
+add the same terms instead of taking the largest.
+</Strategy>
+
+<Solution>
+
+**The best cut.** Go through the positions from left to right.
+
+- Position $1$: only `u` ends here, so
+  $\operatorname{best}(1)=0.1$.
+- Position $2$: `un` from the start gives $0.1$, and `n` after position $1$
+  gives $0.1\cdot0.1=0.01$. The best is $0.1$.
+- Position $3$: `una` gives $0.03$, and `a` after position $2$ gives $0.01$.
+  The best is $0.03$.
+- Position $4$: `b` gives $0.03\cdot0.05=0.0015$, and `ab` after position $2$
+  gives $0.1\cdot0.05=0.005$. The best is $0.005$.
+- Position $5$: only `l` ends here, giving $0.005\cdot0.1=0.0005$.
+- Position $6$: `able` after position $2$ gives $0.1\cdot0.12=0.012$; `ble`
+  after $3$ gives $0.0015$; `le` after $4$ gives $0.00025$; `e` after $5$
+  gives $0.000075$. The best is $0.012$.
+
+Reading back from position $6$, the winner came from position $2$, and
+position $2$ from the start: `un`, `able`.
+
+**The total.** Write $t_j$ for the sum over all cuts of the first $j$
+characters. The same terms, added, give
+
+$$
+\begin{aligned}
+t_1&=0.1\\
+t_2&=0.1+0.1\cdot0.1=0.11\\
+t_3&=0.03+0.11\cdot0.1=0.041\\
+t_4&=0.041\cdot0.05+0.11\cdot0.05\\
+ &=0.00755\\
+t_5&=0.00755\cdot0.1=0.000755
+\end{aligned}
+$$
+
+and at the last position
+
+$$
+\begin{aligned}
+t_6&=0.11\cdot0.12+0.041\cdot0.05\\
+&\quad+0.00755\cdot0.05\\
+&\quad+0.000755\cdot0.15\\
+&=0.015741.
+\end{aligned}
+$$
+
+The best segmentation holds $0.012/0.015741=0.762352$ of the total.
+
+**Longest match.** The longest piece that begins the word is `una`. What is
+left is `ble`, which is a piece. The product is $0.03\cdot0.05=0.0015$,
+eight times smaller than the best.
+
+</Solution>
+
+<Answer>
+$\operatorname{best}=0.1,\;0.1,\;0.03,\;0.005,$ $0.0005,\;0.012$; the best cut
+is `un`, `able`. The word has probability $0.015741$, and the best cut holds
+$76.2$ per cent of it. The longest match gives `una`, `ble` at $0.0015$.
+</Answer>
+
+<CheckSanity>
+Set every probability to $1$ and the second pass counts segmentations instead:
+$1,\,2,\,3,\,5,\,5,\,15$. There are fifteen ways to cut the word, and at every
+position the total is at least as large as the best.
+</CheckSanity>
+
+<Breaks>
+If the string holds a character that is in no piece, $\operatorname{best}$ is
+zero from that position on, and there is no segmentation at all. Tokenisers
+in use reserve an unknown symbol for this, or fall back to single bytes.
+</Breaks>
+
+<Variation>
+Draw a segmentation at random in proportion to its probability. `un`, `able`
+comes up $76.2$ per cent of the time, `una`, `ble` $9.5$ per cent and `u`,
+`n`, `able` $7.6$ per cent. Training on such draws is subword regularisation:
+the model sees one word spelled in several ways.
+</Variation>

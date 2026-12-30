@@ -1,0 +1,100 @@
+---
+id: "II.1.B05"
+kind: problem
+chapter: "II.1"
+scope: chapter
+variant: proof
+difficulty: 2
+title: "One token, two sentences"
+depends:
+  - "II.1.P04"
+rounding: "Six decimal places."
+hasSolution: true
+verified: true
+snippet: "ii-1-tokenisation-checks.py"
+status: published
+---
+<Statement>
+Prove that no computation applied to each position separately can tell two
+occurrences of a token apart. Then show, with numbers, that one layer which
+reads the whole sentence can.
+</Statement>
+
+<Given>
+The sentences *the river bank* and *the central bank*. The rows of the table
+are $(0,0)$ for *the*, $(1,0)$ for *river*, $(0,1)$ for *central* and
+$(0.5,\,0.5)$ for *bank*. The mixing layer is
+$\vec x_t'=\vec x_t+\tfrac1T\sum_s\vec x_s$.
+</Given>
+
+<Find>
+A proof for position-wise computation; the vector of *bank* in each sentence
+after the mixing layer; the distance between the two and their cosine; the
+effect of reversing a sentence.
+</Find>
+
+<Strategy>
+The first part needs only that equal inputs give equal outputs. For the
+second, the two averages differ in one term.
+</Strategy>
+
+<Solution>
+
+**The impossibility.** Let $g$ be any function of a single vector. A stack of
+position-wise layers is such a function, however deep it is, because each
+layer passes on something that depends on the same position alone. The word
+*bank* has one id, $i$, in both sentences, so by (II.1.5) its input is the row
+$\mat E_i$ in both. The output is $g(\mat E_i)$ in both. $\blacksquare$
+
+**The averages.** The rows of each sentence add up and are divided by three:
+
+$$
+\begin{aligned}
+\text{river: }&\tfrac13(1.5,\,0.5)\\
+&=(0.5,\,0.166667)\\
+\text{central: }&\tfrac13(0.5,\,1.5)\\
+&=(0.166667,\,0.5).
+\end{aligned}
+$$
+
+**After mixing.** Adding them to $(0.5,\,0.5)$ gives $(1,\,0.666667)$ beside
+the river and $(0.666667,\,1)$ at the central bank.
+
+**How far apart.** The difference is $(\tfrac13,\,-\tfrac13)$, with length
+$\sqrt2/3=0.471405$. The cosine is
+
+$$
+\frac{\tfrac23+\tfrac23}{1+\tfrac49}=\frac{12}{13}=0.923077.
+$$
+
+Before the layer the distance was $0$ and the cosine $1$.
+
+**Reversing a sentence.** The average has the same three terms in any order,
+so every word receives the same vector as before. The layer reads which words
+are present and not where they stand.
+
+</Solution>
+
+<Answer>
+Position-wise computation returns $g(\mat E_i)$ in both sentences. One mixing
+step returns $(1,\,0.666667)$ and $(0.666667,\,1)$, at distance $0.471405$ and
+cosine $0.923077$. Reversing a sentence changes nothing.
+</Answer>
+
+<CheckSanity>
+Only one word differs, so the difference must be a third of *river* minus
+*central*: $\tfrac13\big((1,0)-(0,1)\big)=(\tfrac13,\,-\tfrac13)$.
+</CheckSanity>
+
+<Breaks>
+Suppose the tokeniser had neither *river* nor *central* and sent both to
+`<unk>`. The two sentences would then be one sequence of ids, and by (II.1.1)
+no layer of any kind could separate the two banks. Context can only repair
+what the tokeniser has let through.
+</Breaks>
+
+<Variation>
+Put the word in a sentence of $30$ tokens that differs in the same one place.
+The gap falls to $\sqrt2/30=0.047140$. An average is diluted by every word
+that does not matter. Attention answers this by weighting the words that do.
+</Variation>

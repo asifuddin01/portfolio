@@ -1,0 +1,65 @@
+---
+id: "II.1.X06"
+kind: exercise
+chapter: "II.1"
+scope: chapter
+variant: symbolic
+difficulty: 2
+title: "When a longer piece wins"
+depends:
+  - "II.1.P02"
+rounding: "Six decimal places."
+hasSolution: true
+verified: true
+snippet: "ii-1-tokenisation-checks.py"
+status: published
+---
+A segmentation contains the neighbouring pieces $u$ and $v$, and the joined
+piece $uv$ is also in the vocabulary. For which probabilities does replacing
+$u,v$ by $uv$ make the segmentation more probable? Apply the condition to `u`,
+`n` and `un` in the vocabulary of
+[II.1.B02](/elementa/foundations/tokenisation/problems/b02). Then let the
+probability of `una` grow, with the other eleven kept in proportion, and find
+where `una`, `ble` overtakes `un`, `able`.
+
+<Hint>
+Every other factor of the product cancels. In the second part both cuts have
+two pieces, so a factor common to all the probabilities cancels as well.
+</Hint>
+
+<SolutionToggle>
+
+Let $r$ be the product over the other pieces. By (II.1.3) the two
+segmentations have probabilities $r\,p(u)\,p(v)$ and $r\,p(uv)$. The joined
+piece wins exactly when
+
+$$
+p(uv)>p(u)\,p(v).
+$$
+
+The rest of the string plays no part. The question is whether the piece is
+more frequent than its halves would be if they met by chance, and the
+logarithm of $p(uv)/p(u)p(v)$ measures by how much. It is called the pointwise
+mutual information of the two halves.
+
+For `un` the sides are $0.10$ and $0.01$. Joining multiplies the probability
+of the segmentation by $10$, and adds $\log10=2.302585$ to its logarithm,
+wherever `u` and `n` stand together.
+
+For the second part, give `una` the weight $q$ and leave the other weights
+alone. It overtakes when
+
+$$
+q\cdot0.05>0.10\cdot0.12,
+$$
+
+which is $q>0.24$, eight times its present weight. The weights now add to
+$0.97+0.24=1.21$. Dividing by the total makes them probabilities again and
+does not change the comparison, because both cuts have two pieces. The
+threshold is $p(\texttt{una})=0.24/1.21=0.198347$.
+
+Every probability is below one, so every further piece costs something. A
+unigram model favours few long pieces, and uses short ones where a long one is
+missing or rarer than chance would make it.
+
+</SolutionToggle>

@@ -1,47 +1,52 @@
 ---
 /**
- * Book I, Ch. III, Prop. 2 — three rounds of byte-pair merging. Each round
- * finds the most frequent adjacent pair in the corpus and adds it to the
- * vocabulary as one symbol.
+ * Book II, Ch. I, Prop. 2. Five merges on the corpus printed with Algorithm 1
+ * of Sennrich, Haddow and Birch: low x5, lower x2, newest x6, widest x3. Every
+ * number is printed by scripts/snippets/ii-1-tokenisation-checks.py (B01).
  */
-const ROWS = [
-  { r: 'start', cells: ['l', 'o', 'w', 'e', 's', 't'], merge: [] as number[] },
-  { r: 'merge 1', cells: ['l', 'o', 'w', 'e', 'st'], merge: [4] },
-  { r: 'merge 2', cells: ['lo', 'w', 'e', 'st'], merge: [0] },
-  { r: 'merge 3', cells: ['low', 'est'], merge: [0, 1] },
+const rows = [
+  { piece: 'start', count: '', left: 95 },
+  { piece: 'es', count: '9', left: 86 },
+  { piece: 'est', count: '9', left: 77 },
+  { piece: 'est_', count: '9', left: 68 },
+  { piece: 'lo', count: '7', left: 61 },
+  { piece: 'low', count: '7', left: 54 },
 ];
-const W = 62;
+const y = (i: number) => 60 + i * 29;
 ---
-<svg class="fig" viewBox="0 0 720 300" role="img" aria-labelledby="bp-t bp-d" preserveAspectRatio="xMidYMid meet" style="--fig-min: 600px">
-  <title id="bp-t">Byte-pair encoding, three merges deep</title>
+<svg class="fig" viewBox="0 0 440 322" role="img" aria-labelledby="bp-t bp-d" style="--fig-min: 0px">
+  <title id="bp-t">Five merges, and a new word cut by replaying them</title>
   <desc id="bp-d">
-    The word lowest, first split into single characters, then merged three times.
-    Each row shows the vocabulary after one merge of the most frequent adjacent
-    pair, ending with the two pieces low and est.
+    A corpus of 95 symbols shrinks as the most frequent pair is merged: es, est
+    and est with the end marker remove nine symbols each, lo and low seven each,
+    leaving 54. Replaying the same merges cuts the unseen word lowest into the
+    two pieces low and est with its end marker.
   </desc>
 
-  <text x="0" y="22" class="t-lab">most frequent adjacent pair, merged</text>
-
-  {ROWS.map((row, ri) => (
+  <text x="8" y="23" class="t-lab">merge</text>
+  <text x="88" y="23" class="t-lab">count</text>
+  <text x="168" y="23" class="t-lab">symbols left</text>
+  {rows.map((r, i) => (
     <g>
-      <text x="0" y={72 + ri * 58} class="t-sm">{row.r}</text>
-      {row.cells.map((c, ci) => (
-        <g>
-          <rect x={110 + ci * (W + 10)} y={52 + ri * 58} width={W} height="30"
-                class={row.merge.includes(ci) ? 'bx-fill' : 'bx'} />
-          {row.merge.includes(ci) && (
-            <rect x={110 + ci * (W + 10)} y={52 + ri * 58} width={W} height="3" class="a2" />
-          )}
-          <text x={110 + ci * (W + 10) + W / 2} y={72 + ri * 58} class="t-md" text-anchor="middle">{c}</text>
-        </g>
-      ))}
+      <text x="8" y={y(i)} class={i ? 't-md' : 't-sm'}>{r.piece}</text>
+      <text x="104" y={y(i)} class="t-key" text-anchor="middle">{r.count}</text>
+      <rect x="168" y={y(i) - 12} width={r.left * 2.4} height="15" class={i ? 'bx-fill' : 'bx-soft'} />
+      <text x={176 + r.left * 2.4} y={y(i)} class="t-sm">{r.left}</text>
     </g>
   ))}
 
-  <text x="560" y="72" class="t-key">vocabulary: 6</text>
-  <text x="560" y="130" class="t-key">+ "st"  → 7</text>
-  <text x="560" y="188" class="t-key">+ "lo"  → 8</text>
-  <text x="560" y="246" class="t-key">+ "low", "est" → 10</text>
-
-  <text x="0" y="288" class="t-sm">The merge list is the tokeniser. Nothing in it is learned, and it is fixed before training begins.</text>
+  <line x1="8" y1="226" x2="431" y2="226" class="wire-soft" />
+  <text x="8" y="252" class="t-lab">a word the corpus never held</text>
+  <text x="8" y="287" class="t-md">lowest_</text>
+  <path d="M 78 283 L 122 283" class="wire" />
+  <polygon points="121,278 131,283 121,288" class="head" />
+  {[['low', 142, 70, 'a1'], ['est_', 220, 78, 'a2']].map(([t, x, w, cls]) => (
+    <g>
+      <rect x={x} y="266" width={w} height="34" class="bx" />
+      <rect x={x} y="266" width={w} height="3" class={cls as string} />
+      <text x={Number(x) + Number(w) / 2} y="288" class="t-md" text-anchor="middle">{t}</text>
+    </g>
+  ))}
+  <text x="316" y="280" class="t-sm">the merges,</text>
+  <text x="316" y="295" class="t-sm">in the same order</text>
 </svg>

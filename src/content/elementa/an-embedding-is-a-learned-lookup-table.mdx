@@ -1,55 +1,161 @@
 ---
 chapter: foundations--tokenisation
 proposition: 3
-statement: An embedding is a lookup table whose contents are learned.
-claim: "The operation is indexing, not computation. Everything interesting about an embedding space is a consequence of training, not of the retrieval."
+statement: "An embedding is a lookup table whose contents are learned."
+claim: "The operation is indexing, not computation. Everything interesting about an embedding space comes from training, and training teaches a row only when its piece is read or predicted."
 given:
   - tokenisation-fixes-distinctions
   - a-tensor-carries-its-meaning-in-its-shape
-figure: FigEmbeddingSpace
+  - a-linear-layer-is-an-affine-map
+  - backpropagation-is-the-chain-rule-over-a-graph
+figure: FigEmbeddingRows
+figureType: D
 status: published
-updated: 2026-08-22
+updated: 2026-12-30
 sources:
-  - title: "Efficient Estimation of Word Representations in Vector Space (word2vec)"
+  - title: "Efficient Estimation of Word Representations in Vector Space"
     url: https://arxiv.org/abs/1301.3781
-  - title: "GloVe: Global Vectors for Word Representation"
-    url: https://nlp.stanford.edu/pubs/glove.pdf
+  - title: "Issues in Evaluating Semantic Spaces Using Word Analogies"
+    url: https://arxiv.org/abs/1606.07736
+  - title: "Using the Output Embedding to Improve Language Models"
+    url: https://arxiv.org/abs/1608.05859
+  - title: "Attention Is All You Need"
+    url: https://arxiv.org/abs/1706.03762
+  - title: "Fishing for Magikarp: Automatically Detecting Under-trained Tokens in Large Language Models"
+    url: https://arxiv.org/abs/2405.05417
 ---
 
-## Demonstration
+## A read, written as a product
 
-An embedding layer holds a matrix *E* of shape (vocabulary, d). Given token id
-*i* it returns row *i*. That is the entire forward pass — a memory read.
+An embedding layer holds a matrix $\mat E$ with one row for every piece of the
+vocabulary and $d$ columns. Given the ids $i_1,\dots,i_T$ it returns $T$ rows.
+That is the entire forward pass: a memory read. It can also be written as a
+product with a one-hot vector $\vec e_i$, which is $1$ in position $i$ and $0$
+elsewhere:
 
-It is sometimes written as a matrix multiplication by a one-hot vector, which is
-mathematically identical and computationally absurd; every implementation does
-the indexing. Worth knowing only because it explains the gradient: the backward
-pass writes into exactly the rows that were used and leaves the rest untouched.
-A token that never appears in training keeps its initialisation forever.
+<Eq id="II.1.5" gloss="Reading a row is a one-hot product, without doing the product.">
 
-The geometry that makes embeddings interesting is not in the lookup. It arrives
-because the rows are trained through a loss that depends on how tokens are used,
-and tokens used in similar contexts receive similar updates. The familiar
-parallelogram — *king* − *man* + *woman* landing near *queen* — is a consequence
-of that shared training signal, and it is worth being sober about: the
-regularities are real but partial, they hold better for frequent tokens than
-rare ones, and the nearest-neighbour demonstrations that popularised them were
-selected.
+$$
+\begin{aligned}
+\vec x_t&=\vec e_{i_t}^{\mathsf T}\mat E=\mat E_{i_t},\\
+\mat E&\in\R^{|\set V|\times d},\quad\mat X\in\R^{T\times d}.
+\end{aligned}
+$$
 
-Two design points recur in transformer implementations.
+</Eq>
 
-**Tying the input and output embeddings.** Using *E* again, transposed, to
-produce the output logits saves a large matrix and usually helps: the same
-notion of similarity governs reading a token and predicting it.
+So an embedding is a linear layer whose input is always one-hot (I.5). The
+product form is for algebra only. In the smallest GPT-2, with a context of
+$1{,}024$ ids, a vocabulary of $50{,}257$ and a width of $768$, it would cost
+$3.95\times10^{10}$ multiply-adds. The lookup reads $786{,}432$ numbers
+([II.1.X08](/elementa/foundations/tokenisation/problems/x08)).
 
-**Scale at initialisation.** Embeddings are typically multiplied by √d before
-the first layer so that they and the positional signal are of comparable
-magnitude. Skipping it is a common and quiet bug.
+An id is a name and not a quantity. Id $7$ is no nearer to id $8$ than to id
+$40{,}000$. Renumber the vocabulary, reorder the rows of $\mat E$ to match,
+and the model is the same model. The axes of the space are nearly as free
+([II.1.X10](/elementa/foundations/tokenisation/problems/x10)).
 
-## Corollary
+## Which rows learn
 
-Because retrieval is indexing, an embedding table is the one part of a model
-that can be inspected without any interpretability machinery: take a row, take
-the nearest rows by cosine similarity, and read them. It is also the part that
-scales with the vocabulary rather than with depth, which is why a large
-vocabulary is expensive in parameters even in a small model.
+Position $t$ passes a gradient $\partial\loss/\partial\vec x_t$ back to the
+row it read. A row that was read several times adds up what it receives:
+
+<Eq id="II.1.6" gloss="A row's gradient is the sum over the positions that read it.">
+
+$$
+\frac{\partial\loss}{\partial\mat E_v}
+=\sum_{t\,:\,i_t=v}\frac{\partial\loss}{\partial\vec x_t}.
+$$
+
+</Eq>
+
+A piece that does not occur in the batch has an empty sum, and its row gets a
+gradient of exactly zero. In the left half of the figure the ids are $0$, $2$
+and $0$ again. Row $0$ receives twice what row $2$ does, and rows $1$ and $3$
+receive nothing.
+
+It is tempting to conclude that a piece which never occurs in training keeps
+its starting row for ever. Usually it does not. Three things can move it.
+
+**Tied weights.** Many language models use $\mat E$ twice: once to read ids
+and once more, transposed, to score the next piece, with logits
+$\vec z_t=\mat E\vec h_t$ for a state $\vec h_t$ (Press and Wolf, 2017). The
+second use adds a term to the gradient of every row,
+
+$$
+\sum_t\big(p_{t,v}-y_{t,v}\big)\,\vec h_t^{\mathsf T},
+$$
+
+where $p_{t,v}$ is the probability given to piece $v$ and $y_{t,v}$ is $1$ if
+it was the right answer. For a piece that is never the answer this is
+$p_{t,v}\vec h_t^{\mathsf T}$ every time: each step pushes its row away from
+the current state, so that it is predicted less. In the right half of the
+figure all four rows move, row $3$ among them, although it was neither read
+nor right ([II.1.B03](/elementa/foundations/tokenisation/problems/b03)).
+
+**Weight decay.** Decoupled decay multiplies every row by $1-\eta\lambda$ at
+every step, used or not. With $\eta=10^{-3}$ and $\lambda=0.1$ an unread row
+halves every $6{,}931$ steps
+([II.1.X04](/elementa/foundations/tokenisation/problems/x04)).
+
+**Momentum.** An optimiser with memory keeps moving a row for a while after
+its piece was last seen.
+
+None of the three teaches the row what its piece means. Unread rows are not
+frozen, they are untaught. They exist in practice because a tokeniser is
+fitted to one collection of text and the model is often trained on another.
+Land and Bartolo (2024) searched for such pieces and found them in a wide
+range of language models, where feeding one to the model can produce strange
+output.
+
+## Where the geometry comes from
+
+Nothing in (II.1.5) puts related words near each other. Training does. Pieces
+used in similar contexts receive similar gradients, and their rows drift
+together. The best-known picture is the analogy: the row of *king*, minus
+*man*, plus *woman*, lands nearest to *queen* (Mikolov and colleagues, 2013).
+
+Read the method before the result. The search leaves out the three words of
+the question. Linzen (2016) ran it without that exclusion, and in $93$ per
+cent of cases the nearest word was the one the offset had been added to,
+*woman* in this example. The offsets carry some information, but they are
+short next to the distances between words, and the test as usually reported
+hides that.
+
+## Two choices about scale
+
+Tying the two uses of the table saves $|\set V|d$ parameters. In the smallest
+GPT-2 that is $38{,}597{,}376$ numbers out of $124{,}439{,}808$, or $31$ per
+cent of the model
+([II.1.B04](/elementa/foundations/tokenisation/problems/b04)).
+
+The original Transformer ties the table and multiplies what it reads by
+$\sqrt d$ (Vaswani and colleagues, 2017). The paper gives no reason. The usual
+explanation is about size. A matrix that also produces logits is started with
+entries of variance about $1/d$, which gives its rows a norm of about $1$. The
+sinusoidal position vectors added next have a norm of exactly $16$ at $d=512$.
+Multiplying by $\sqrt{512}\approx22.6$ keeps the word from being drowned by
+its position. Whatever the scheme, the two signals are added together, so
+their sizes have to be compared.
+
+## The backward pass of a lookup
+
+~~~python
+E = [[1.0, 0.0], [0.0, 1.0], [1.0, 1.0], [-1.0, 0.0]]
+ids = [0, 2, 0]
+X = [E[i] for i in ids]                       # the whole forward pass
+
+dX = [[0.2, -0.4], [0.1, 0.3], [0.2, -0.4]]   # gradients arriving from above
+dE = [[0.0, 0.0] for _ in E]
+for i, g in zip(ids, dX):                     # add each one to the row it came from
+    dE[i] = [a + b for a, b in zip(dE[i], g)]
+print(X)
+print(dE)
+~~~
+
+It prints the rows that were read,
+<code>[[1.0, 0.0], [1.0, 1.0], [1.0, 0.0]]</code>, and then
+<code>[[0.4, -0.8], [0.0, 0.0], [0.1, 0.3], [0.0, 0.0]]</code>: two rows with
+a gradient and two without. Libraries call the loop a scatter-add. When the
+vocabulary is large and the batch is small, storing only the rows that were
+read saves most of the work, which is what a sparse embedding gradient is.

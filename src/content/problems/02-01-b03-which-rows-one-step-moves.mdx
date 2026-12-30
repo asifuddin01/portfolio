@@ -1,0 +1,134 @@
+---
+id: "II.1.B03"
+kind: problem
+chapter: "II.1"
+scope: chapter
+variant: gradient
+difficulty: 2
+title: "Which rows one step moves"
+depends:
+  - "II.1.P03"
+rounding: "Six decimal places."
+hasSolution: true
+verified: true
+snippet: "ii-1-tokenisation-checks.py"
+status: published
+---
+<Statement>
+Compute the gradient of a small model's loss on every row of its embedding
+table, first when the table is used only to read the ids, then when it is also
+the output matrix.
+</Statement>
+
+<Given>
+Four pieces and width $2$. The rows of $\mat E$ are $(1,0)$, $(0,1)$, $(1,1)$
+and $(-1,0)$. The ids are $0,2,0$, and the state $\vec h$ is the average of
+the three rows they read. The right answer is piece $1$, and the loss is
+softmax cross-entropy on the logits $\vec z$. In case (a), $\vec z=\mat U\vec
+h$ with a separate matrix $\mat U$ of rows $(1,0)$, $(0,1)$, $(1,-1)$ and
+$(0,0)$. In case (b), $\vec z=\mat E\vec h$.
+</Given>
+
+<Find>
+$\vec h$, the probabilities and the loss in both cases; the gradient on every
+row of $\mat E$ in both cases.
+</Find>
+
+<Strategy>
+For softmax cross-entropy the gradient on the logits is the probabilities
+minus the one-hot answer (I.4). Pass it back to $\vec h$, share it among the
+three positions, and collect it by row with (II.1.6). In case (b) add the
+second path, from the logits straight to $\mat E$.
+</Strategy>
+
+<Solution>
+
+**The state.** Rows $0$, $2$ and $0$ average to
+
+$$
+\begin{aligned}
+\vec h&=\tfrac13\big((1,0)+(1,1)+(1,0)\big)\\
+&=(1,\tfrac13).
+\end{aligned}
+$$
+
+**Case (a), a separate output matrix.** The logits are
+$(1,\,\tfrac13,\,\tfrac23,\,0)$, and the probabilities are
+
+$$
+\begin{aligned}
+\vec p=(&0.384937,\;0.197633,\\
+ &0.275819,\;0.141610).
+\end{aligned}
+$$
+
+The loss is $-\log0.197633=1.621342$. The gradient on the state is
+
+$$
+\begin{aligned}
+\frac{\partial\loss}{\partial\vec h}&=\mat U^{\mathsf T}(\vec p-\vec y)\\
+&=(0.660756,\,-1.078186).
+\end{aligned}
+$$
+
+Each of the three positions receives a third of it. Row $0$ was read twice
+and collects two thirds, $(0.440504,\,-0.718791)$. Row $2$ was read once and
+collects one third, $(0.220252,\,-0.359395)$. Rows $1$ and $3$ were not read,
+and their gradient is exactly zero.
+
+**Case (b), one matrix for both.** The logits are
+$(1,\,\tfrac13,\,\tfrac43,\,-1)$, with probabilities
+
+$$
+\begin{aligned}
+\vec p=(&0.328476,\;0.168645,\\
+ &0.458425,\;0.044454)
+\end{aligned}
+$$
+
+and loss $1.779959$. The gradient on the state is now
+$\mat E^{\mathsf T}(\vec p-\vec y)=(0.742446,\,-0.372930)$. Reading sends two
+thirds of it to row $0$ and one third to row $2$, as before.
+
+Scoring adds $(p_v-y_v)\vec h^{\mathsf T}$ to every row $v$. For the answer,
+row $1$, the factor is $0.168645-1$, which is negative. For row $3$ it is
+$0.044454$. Adding the two paths gives, for rows $0$ to $3$,
+
+$$
+\begin{aligned}
+0:&\;(0.823440,\,-0.139128)\\
+1:&\;(-0.831355,\,-0.277118)\\
+2:&\;(0.705907,\,0.028498)\\
+3:&\;(0.044454,\,0.014818).
+\end{aligned}
+$$
+
+**What the step does.** Descent subtracts the gradient. Row $1$ moves towards
+$\vec h$, so the answer will score higher next time. Row $3$ moves away from
+$\vec h$, so it will score lower. Nothing in either move depends on what
+piece $3$ means.
+
+</Solution>
+
+<Answer>
+$\vec h=(1,\tfrac13)$. In (a) the loss is $1.621342$ and only rows $0$ and $2$
+have a gradient, $(0.440504,\,-0.718791)$ and $(0.220252,\,-0.359395)$. In
+(b) the loss is $1.779959$ and all four rows have one, as listed above.
+</Answer>
+
+<CheckSanity>
+The errors $\vec p-\vec y$ add to zero, so the scoring terms of the four rows
+add to the zero vector: they push the rows apart and leave their sum alone.
+</CheckSanity>
+
+<Breaks>
+The zeros in case (a) are zeros of the gradient and not of the update. Weight
+decay shrinks a row that was not read, and momentum goes on moving one that
+was read a few steps ago ([II.1.X04](/elementa/foundations/tokenisation/problems/x04)).
+</Breaks>
+
+<Variation>
+Give the ids in the order $2,0,0$. The average is the same, so every number
+above is the same. A model that only averages its rows cannot learn anything
+from the order of the ids, which is where II.5 begins.
+</Variation>

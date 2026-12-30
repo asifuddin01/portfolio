@@ -1,48 +1,69 @@
 ---
-/** Book I, Prop. 1 — the same string, two tokenisations. */
-const A = ['un', 'happi', 'ness'];
-const B = ['unhappiness'];
-const C = ['un', 'h', 'a', 'p', 'p', 'i', 'n', 'e', 's', 's'];
+/**
+ * Book II, Ch. I, Prop. 1, and the chapter's concept figure. Above: one string
+ * cut three ways on a single character grid, so the boundaries line up and can
+ * be compared by eye. Below: two strings that a normaliser sends to one.
+ */
+const CELL = 31;
+const X0 = 90;
 const rows = [
-  { y: 60,  label: 'subword', cells: A, colour: 'var(--lesion-ves)' },
-  { y: 130, label: 'word',    cells: B, colour: 'var(--lesion-ex)' },
-  { y: 200, label: 'char',    cells: C, colour: 'var(--lesion-cws)' },
-];
-const CH = 15;
+  { label: 'word', n: '1 token', cells: ['unhappiness'], cls: 'a3' },
+  { label: 'subword', n: '3 tokens', cells: ['un', 'happi', 'ness'], cls: 'a1' },
+  { label: 'character', n: '11 tokens', cells: [...'unhappiness'], cls: 'a4' },
+].map((r) => {
+  let at = 0;
+  return { ...r, cells: r.cells.map((text) => {
+    const cell = { text, x: X0 + at * CELL, w: text.length * CELL - 4 };
+    at += text.length;
+    return cell;
+  }) };
+});
 ---
-<svg class="fig" viewBox="0 0 720 260" role="img" aria-labelledby="tb-t tb-d" preserveAspectRatio="xMidYMid meet">
-  <title id="tb-t">One string under three tokenisations</title>
+<svg class="fig" viewBox="0 0 440 350" role="img" aria-labelledby="tb-t tb-d" style="--fig-min: 0px">
+  <title id="tb-t">One string cut three ways, and two strings sent to one</title>
   <desc id="tb-d">
-    The string "unhappiness" segmented three ways: as subwords un / happi / ness,
-    as a single word token, and as ten individual characters. Each segmentation
-    fixes which distinctions the model is able to represent at its input.
+    Above, the string unhappiness on a grid of eleven letters: as one word, as
+    the three subwords un, happi and ness, and as eleven characters. Below, the
+    Bengali words for flower and fruit both pass through a step that deletes
+    non-spacing marks, and both come out as the word for fruit.
   </desc>
-  <text x="0" y="24" class="t-lab">unhappiness</text>
-  {rows.map((r) => {
-    let x = 110;
-    return (
-      <g>
-        <text x="0" y={r.y + 24} class="t-sm">{r.label}</text>
-        {r.cells.map((c) => {
-          const w = Math.max(38, c.length * CH + 18);
-          const el = (
-            <g>
-              <rect x={x} y={r.y} width={w} height={38} fill="none" stroke="currentColor" />
-              <rect x={x} y={r.y} width={w} height="3" fill={r.colour} stroke="none" />
-              <text x={x + w / 2} y={r.y + 25} class="t-md" text-anchor="middle">{c}</text>
-            </g>
-          );
-          x += w + 8;
-          return el;
-        })}
-      </g>
-    );
-  })}
+
+  <text x="8" y="23" class="t-lab">one string, three cuts</text>
+  {rows.map((r, i) => (
+    <g>
+      <text x="8" y={57 + i * 52} class="t-sm">{r.label}</text>
+      <text x="8" y={72 + i * 52} class="t-key">{r.n}</text>
+      {r.cells.map((c) => (
+        <g>
+          <rect x={c.x} y={42 + i * 52} width={c.w} height="34" class="bx" />
+          <rect x={c.x} y={42 + i * 52} width={c.w} height="3" class={r.cls} />
+          <text x={c.x + c.w / 2} y={64 + i * 52} class="t-md" text-anchor="middle">{c.text}</text>
+        </g>
+      ))}
+    </g>
+  ))}
+
+  <line x1="8" y1="204" x2="431" y2="204" class="wire-soft" />
+  <text x="8" y="230" class="t-lab">two strings, one input</text>
+  {[['ফুল', 'flower', 246], ['ফল', 'fruit', 290]].map(([word, gloss, y]) => (
+    <g>
+      <rect x="8" y={y} width="112" height="34" class="bx" />
+      <text x="36" y={Number(y) + 23} class="t-md bn" text-anchor="middle" lang="bn">{word}</text>
+      <text x="66" y={Number(y) + 21} class="t-sm">{gloss}</text>
+    </g>
+  ))}
+  <path d="M 120 263 L 158 279" class="wire" />
+  <path d="M 120 307 L 158 291" class="wire" />
+  <rect x="160" y="262" width="124" height="46" class="bx-soft" />
+  <text x="222" y="282" class="t-sm" text-anchor="middle">delete the</text>
+  <text x="222" y="297" class="t-sm" text-anchor="middle">non-spacing marks</text>
+  <path d="M 284 285 L 318 285" class="wire" />
+  <polygon points="317,280 327,285 317,290" class="head" />
+  <rect x="329" y="266" width="102" height="38" class="bx-fill" />
+  <rect x="329" y="266" width="102" height="3" class="a2" />
+  <text x="380" y="292" class="t-md bn" text-anchor="middle" lang="bn">ফল</text>
+  <text x="8" y="342" class="t-sm">After this step no model can tell the two apart.</text>
 </svg>
 <style>
-  .fig { width: 100%; height: auto; min-width: 560px; color: var(--ink); }
-  .fig rect[stroke='currentColor'] { stroke: color-mix(in srgb, var(--brass) 85%, transparent); }
-  .t-lab { font-family: var(--font-mono); font-size: 13px; fill: var(--brass-text); letter-spacing: 0.14em; text-transform: uppercase; }
-  .t-md { font-family: var(--font-mono); font-size: 13px; fill: currentColor; }
-  .t-sm { font-family: var(--font-mono); font-size: 11px; fill: var(--ink-soft); letter-spacing: 0.08em; }
+  .fig .bn { font-size: 17px; font-family: var(--font-body), sans-serif; }
 </style>

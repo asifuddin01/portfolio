@@ -1,0 +1,54 @@
+---
+id: "II.1.X08"
+kind: exercise
+chapter: "II.1"
+scope: chapter
+variant: shape
+difficulty: 1
+title: "What the shapes weigh"
+depends:
+  - "II.1.P03"
+rounding: "Exact counts."
+hasSolution: true
+verified: true
+snippet: "ii-1-tokenisation-checks.py"
+status: published
+---
+A batch of $8$ sequences of $1{,}024$ ids passes through the smallest GPT-2:
+width $768$, $50{,}257$ pieces, a tied table and $124{,}439{,}808$ parameters.
+Give the shapes of the ids, the embeddings and the logits, and how many
+numbers each holds. How much memory do the logits need at four bytes a number,
+and how much does the model? For one sequence, compare the two ways of reading
+the table in (II.1.5). Is there such a shortcut on the way out?
+
+<Hint>
+The logits hold one number for every piece at every position. A state at the
+output is not one-hot.
+</Hint>
+
+<SolutionToggle>
+
+| tensor | shape | numbers |
+|---|---|---|
+| ids | $8\times1024$ | $8{,}192$ |
+| embeddings | $8\times1024\times768$ | $6{,}291{,}456$ |
+| logits | $8\times1024\times50257$ | $411{,}705{,}344$ |
+
+At four bytes each the logits need $1{,}646{,}821{,}376$ bytes and the model
+$497{,}759{,}232$. The scores of one batch take more than three times the
+memory of the network that made them. When a model only generates, it needs the
+scores at the last position alone.
+
+**In.** For one sequence the one-hot product costs
+$1{,}024\cdot50{,}257\cdot768=39{,}523{,}713{,}024$ multiply-adds. All but one
+in every $50{,}257$ of them multiply by zero. The lookup reads
+$1{,}024\cdot768=786{,}432$ numbers. The ratio between the two is the size of
+the vocabulary.
+
+**Out.** There is no such shortcut. The logits are $\mat H\mat E^{\mathsf T}$
+for a matrix $\mat H$ of states, and the states are full of numbers that are
+not zero. The product costs the same $39{,}523{,}713{,}024$ multiply-adds, and
+this time every one of them counts. A large vocabulary is almost free to read
+and expensive to score.
+
+</SolutionToggle>

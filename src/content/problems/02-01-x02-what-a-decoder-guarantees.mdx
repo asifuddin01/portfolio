@@ -1,0 +1,57 @@
+---
+id: "II.1.X02"
+kind: exercise
+chapter: "II.1"
+scope: chapter
+variant: proof
+difficulty: 2
+title: "What a decoder guarantees"
+depends:
+  - "II.1.P01"
+rounding: "Exact integers."
+hasSolution: true
+verified: true
+snippet: "ii-1-tokenisation-checks.py"
+status: published
+---
+A tokeniser is lossless if some map $\operatorname{dec}$ gives
+$\operatorname{dec}(\operatorname{enc}(s))=s$ for every string $s$. Show that
+this holds exactly when no two strings share the same ids. Then ask about the
+other order: must $\operatorname{enc}(\operatorname{dec}(\vec x))=\vec x$ hold
+for every sequence of pieces $\vec x$? Use the vocabulary `a`, `b`, `ab` with
+the single merge `a b`, and look at the strings of three letters.
+
+<Hint>
+For the first part, apply $\operatorname{dec}$ to both sides. For the second,
+count the strings of three letters, and count the sequences of pieces that
+spell one.
+</Hint>
+
+<SolutionToggle>
+
+**Lossless means that nothing is merged.** Suppose the tokeniser is lossless
+and $\operatorname{enc}(s)=\operatorname{enc}(s')$. Apply
+$\operatorname{dec}$ to both sides, and $s=s'$. Now suppose that no two
+strings share their ids. Then every sequence the tokeniser produces comes from
+exactly one string. Let $\operatorname{dec}$ return that string, and return
+anything at all for a sequence that is never produced. This is a decoder.
+$\blacksquare$
+
+**The other order can fail.** Here decoding means joining the pieces, and the
+tokeniser is lossless. It sends the string `ab` to the single piece `ab`. The
+two pieces `a`, `b` spell the same string. Decode them, encode the result, and
+one piece comes back where there were two.
+
+There are $2^3=8$ strings of three letters. Let $c_n$ be the number of
+sequences of pieces that spell a string of $n$ letters. The last piece is one
+of the two letters or the pair, so $c_n=2c_{n-1}+c_{n-2}$, which runs
+$1,2,5,12$. Of the $12$ sequences the tokeniser produces $8$. The other four
+are `a a b`, `a b a`, `a b b` and `b a b`, with every letter on its own.
+
+**What follows.** A model that writes one id at a time can produce any of the
+twelve, including the four its training text never contains. Its own output
+may then come back with different ids when it is encoded again. And the
+probability it gives to a string is a sum over every sequence that spells it,
+as in (II.1.3). The tokeniser's sequence is one term of that sum.
+
+</SolutionToggle>

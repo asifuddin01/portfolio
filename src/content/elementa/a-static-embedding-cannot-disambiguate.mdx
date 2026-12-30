@@ -1,51 +1,130 @@
 ---
 chapter: foundations--tokenisation
 proposition: 4
-statement: A static embedding gives one vector per token, so context has to supply the rest.
-claim: "The embedding table cannot distinguish two senses of a word, because it is indexed by the token alone. Everything that separates them is done by the layers above."
+statement: "A static embedding gives one vector per token, so context has to supply the rest."
+claim: "The table is indexed by the token alone, so two senses of a word enter the model as the same vector. How well any model can do from that vector is limited by the frequencies of the senses, and only a layer that reads the neighbours can do better."
 given:
   - an-embedding-is-a-learned-lookup-table
 figure: FigContextualisation
+figureType: C
 status: published
-updated: 2026-08-22
+updated: 2026-12-30
 sources:
-  - title: "Deep Contextualized Word Representations (ELMo)"
+  - title: "Linear Algebraic Structure of Word Senses, with Applications to Polysemy"
+    url: https://arxiv.org/abs/1601.03764
+  - title: "GloVe: Global Vectors for Word Representation"
+    url: https://aclanthology.org/D14-1162/
+  - title: "Deep Contextualized Word Representations"
     url: https://arxiv.org/abs/1802.05365
-  - title: "BERT: Pre-training of Deep Bidirectional Transformers"
+  - title: "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding"
     url: https://arxiv.org/abs/1810.04805
 ---
 
-## Demonstration
+## One id, one row
 
-*The river bank flooded.* *The central bank raised rates.* The token `bank` is
-the same integer in both, so it retrieves the same row of *E* in both. At the
-input to the network the two are indistinguishable — not approximately, but
-exactly, bit for bit.
+*The river bank flooded. The central bank raised rates.* The word *bank* has
+the same id in both sentences, so by (II.1.5) it reads the same row of
+$\mat E$. The two vectors are not similar. They are the same vector, equal in
+every digit. A table indexed by the token has no place to record which
+sentence the token came from. Such a vector is called **static**.
 
-This is a hard limit on the embedding table and it cannot be trained away. A
-single vector must serve every sense of the token, so what it converges to is
-something like a frequency-weighted compromise between them: close to neither
-sense, and closest to whichever dominated the corpus.
+Proposition 1 was about strings that the tokeniser merges. This is the same
+loss one level up: two meanings with one spelling arrive merged, and nothing
+that looks at the token alone can separate them.
 
-What resolves it is everything above the table. One layer of attention lets each
-position read its neighbours and add what it finds to its own representation, so
-after that layer the two copies of `bank` occupy different points — the first
-having absorbed something from `river`, the second from `central`. The vector at
-layer *k* is a function of the whole context, and this is the precise sense in
-which a transformer's representations are *contextual* while its embeddings are
-not.
+## How well one vector can do
 
-The historical order is worth keeping. word2vec and GloVe produced static
-vectors, one per word type, and they were a genuine advance over one-hot
-encodings. ELMo produced vectors that depended on the sentence, using a
-bidirectional LSTM. BERT and its successors made the contextual representation
-the object of interest and the static table merely the starting point. The
-progression is not from worse embeddings to better ones but from *embedding as
-the representation* to *embedding as the first row of a computation*.
+Suppose the token has senses with frequencies $p_1,\dots,p_K$, and a model may
+look only at the token. The best it can do is to bet on the frequencies. It
+names the right sense with probability at most $\max_kp_k$, and its expected
+log-loss is at least the entropy of the senses (<ApparatusRef ref="0.IT.01" />):
 
-## Corollary
+$$
+-\sum_kp_k\log q_k\;\ge\;-\sum_kp_k\log p_k .
+$$
 
-Asking what a transformer "thinks a word means" is under-specified until a layer
-is named. At layer zero the answer is a corpus-wide average that belongs to the
-token. At the last layer it is a point that belongs to this occurrence in this
-sentence and to nothing else.
+If *bank* is the financial kind $80$ per cent of the time, no table and no
+network behind it can be right more often than that, or bring the loss below
+$0.500402$ nats, until something else is read. A larger model does not change
+the bound. A different text does: the row keeps the frequencies it was trained
+on, wherever it is used
+([II.1.X09](/elementa/foundations/tokenisation/problems/x09)).
+
+There is also a sense in which the row settles on an average. Let each sense
+have a vector $\vec u_k$ that would serve it best, and ask for the one row
+with the least expected squared distance to them. Setting the derivative to
+zero gives the mean,
+
+$$
+\mat E_v^{\star}=\sum_kp_k\vec u_k .
+$$
+
+With two perpendicular senses at $0.8$ and $0.2$ the row is $(0.8,\,0.2)$. Its
+cosine with the common sense is $0.970143$ and with the rare one $0.242536$: a
+compromise that speaks mostly for the majority. Trained tables behave much
+like this. Arora and colleagues (2018) showed that the vector of a word with
+several senses is close to a weighted sum of vectors for its senses, and that
+the parts can be recovered from it, approximately, by sparse coding.
+
+## What the neighbours add
+
+Any layer that lets a position read the others breaks the tie. The simplest
+one adds the average of the sentence's vectors to every position:
+
+$$
+\vec x_t'=\vec x_t+\frac1T\sum_{s=1}^{T}\vec x_s .
+$$
+
+Give *the*, *river*, *central* and *bank* the rows $(0,0)$, $(1,0)$, $(0,1)$
+and $(0.5,\,0.5)$. In *the river bank* the last word becomes
+$(1,\,0.666667)$. In *the central bank* it becomes $(0.666667,\,1)$. One step
+has moved the two copies $0.471405$ apart, each towards the company it keeps
+([II.1.B05](/elementa/foundations/tokenisation/problems/b05)). The figure
+draws this step.
+
+After such a layer the vector at a position is a function of the whole
+sentence. That is what **contextual** means.
+
+The averaging layer has two faults, and they set the agenda for this book. It
+gives every neighbour the same weight, whether or not it is relevant.
+Attention, in II.3, computes the weights from the content. And an average does
+not know the order of its terms: *bank river the* gives exactly the same three
+vectors as *the river bank*. Position has to be supplied separately, in II.5.
+
+One more limit belongs to the kind of model rather than to the layer. A model
+that generates text reads only what came before. At the first word of *Bank
+rates rose* it has seen nothing yet that could settle the sense, so the
+vector at that position stays undecided.
+
+## The table becomes the first step
+
+GloVe and word2vec produced tables like $\mat E$ and stopped there: one vector
+for each word, used everywhere (Pennington, Socher and Manning, 2014). ELMo
+computed a word's vector from the whole sentence with a bidirectional LSTM
+(Peters and colleagues, 2018), and BERT did it with a Transformer (Devlin and
+colleagues, 2019). The table did not disappear. It used to be the result, and
+it is now where the computation starts.
+
+So the question *what does the model think this word means* has no answer
+until a layer and a sentence are named. At layer zero the answer belongs to
+the token, and it is an average over everything the token has been. Higher up
+it belongs to this occurrence, here.
+
+## Separate the two banks
+
+~~~python
+E = {"the": (0, 0), "river": (1, 0), "central": (0, 1), "bank": (0.5, 0.5)}
+
+def mix(words):                               # every position adds the average
+    mean = [sum(E[w][c] for w in words)/len(words) for c in (0, 1)]
+    return [[round(E[w][c] + mean[c], 6) for c in (0, 1)] for w in words]
+
+one, two = ["the", "river", "bank"], ["the", "central", "bank"]
+print(mix(one)[-1], mix(two)[-1])
+print(mix(one[::-1])[0])
+~~~
+
+It prints <code>[1.0, 0.666667] [0.666667, 1.0]</code>: one row of the table,
+two vectors. The second line reads the first sentence backwards and prints
+<code>[1.0, 0.666667]</code> again. Turning the sentence round changed
+nothing, and that is the gap position has to fill.

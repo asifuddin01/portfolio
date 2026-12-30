@@ -7,23 +7,99 @@ summary: "The model never sees text; it sees integers, and tokenisation decides 
 claim: "Tokenisation fixes, before any learning happens, which distinctions the model is able to make."
 mathTier: M2
 topics:
-  - "Text as discrete symbols"
-  - "Characters, words and subwords"
-  - "BPE"
-  - "Unigram tokenisation"
-  - "Vocabulary"
-  - "Token IDs"
-  - "Embeddings"
-  - "Embedding spaces"
-  - "Contextual representations"
-definitions: []
+  - "Strings, code points and bytes"
+  - "Normalisation, and the strings it merges"
+  - "Words, characters, bytes and subwords"
+  - "Byte-pair encoding: learning merges and replaying them"
+  - "Unigram segmentation by dynamic programming"
+  - "The vocabulary as a budget, and whose text spends it"
+  - "The embedding table as a lookup, and which rows learn"
+  - "Tied input and output weights"
+  - "Where the geometry of an embedding space comes from"
+  - "Static and contextual representations"
+definitions:
+  - n: 1
+    term: "Code point"
+    statement: "A string is a finite sequence of Unicode code points. UTF-8 writes each code point as one to four bytes. What a reader calls one character may be one code point or several."
+    introduces: []
+  - n: 2
+    term: "Tokeniser"
+    statement: "A map enc from strings to finite sequences of ids, fixed before training. It usually normalises the text, cuts it into pieces and replaces each piece by its id. It is lossless if some map dec recovers every string: dec(enc(s)) = s."
+    introduces: []
+  - n: 3
+    term: "Vocabulary"
+    statement: "The finite set 𝒱 of pieces a tokeniser may use. Its size is written |𝒱|."
+    introduces:
+      - "Vset"
+      - "V"
+  - n: 4
+    term: "Token id"
+    statement: "The index of a piece in the vocabulary. It is a name: no order, distance or sum of ids has a meaning."
+    introduces: []
+  - n: 5
+    term: "Byte-pair encoding"
+    statement: "The procedure that starts from single symbols and repeatedly merges the most frequent adjacent pair in a corpus into a new symbol. The ordered list of merges is the tokeniser, and encoding replays it."
+    introduces: []
+  - n: 6
+    term: "Unigram model"
+    statement: "A probability p(v) for every piece v of the vocabulary, with pieces taken as independent. The probability of a segmentation is the product over its pieces, and encoding returns the most probable segmentation."
+    introduces: []
+  - n: 7
+    term: "Embedding table"
+    statement: "A learned matrix E with one row for each piece of the vocabulary and d columns. The embedding of id i is row i of E."
+    introduces:
+      - "E_table"
+  - n: 8
+    term: "Tied weights"
+    statement: "The use of one matrix both to read the input ids and to score the next piece, so that the logits are z = E h for a state h."
+    introduces: []
+  - n: 9
+    term: "Static embedding"
+    statement: "A vector that depends on the token alone. The same token has the same static embedding in every sentence."
+    introduces: []
+  - n: 10
+    term: "Contextual representation"
+    statement: "The vector at one position after at least one layer that reads other positions. It is a function of the sequence, so the same token can have a different one in every sentence."
+    introduces: []
 beforeYouStart:
+  - "I.4"
   - "I.5"
+  - "I.6"
   - "0.IT.01"
 conceptFigure: FigTokenBoundary
-problemStatement: "Every mechanism from here on operates on vectors. Text is not vectors. The translation is lossy, it is decided before training, and no amount of capacity afterwards recovers what it discarded."
-formalResults: []
-assumptions: []
+problemStatement: "Every mechanism from here on operates on vectors, and text is not vectors. Something has to turn a string into numbers before the first layer runs. That step is chosen before training and is not trained with the model, and whatever it merges, no amount of capacity afterwards can separate. We cut a string into pieces and count exactly what the cutting can lose; build a vocabulary by compression and find the best way to spell a word with it; turn each piece into a row of a table and follow the gradient to see which rows learn; and show what one row per word cannot do, which is the reason the rest of the book exists."
+formalResults:
+  - id: "II.1.T1"
+    name: "What the tokeniser merges, no model can separate"
+    statement: "If enc(s) = enc(s') then f(enc(s); θ) = f(enc(s'); θ) for every model f that reads ids and every θ. For a random string S the information lost is H(S) - H(enc(S)) = H(S | enc(S)), which is zero exactly when no two strings that occur share the same ids."
+    doesNotPromise: "The converse fails: different ids do not guarantee different outputs, or that a difference is easy to use. A lossless tokeniser can still cut numbers so that a digit's place value depends on the length of the number."
+  - id: "II.1.T2"
+    name: "A merge shortens the corpus by the occurrences it replaces"
+    statement: "Merging a pair writes one symbol for two, so the number of symbols in the corpus falls by exactly the number of occurrences replaced. That equals the pair's count when its two symbols differ. After k merges the vocabulary has at most k more symbols than the starting alphabet."
+    doesNotPromise: "Taking the most frequent pair each time is not always the best compression k merges can reach, and nothing makes a piece a unit of meaning. The list depends on how ties are broken."
+  - id: "II.1.T3"
+    name: "One pass finds the most probable segmentation"
+    statement: "Under a unigram model, best(j) = max over i < j with s[i:j] in the vocabulary of best(i) p(s[i:j]), with best(0) = 1, gives the probability of the best segmentation of the first j characters. With pieces of at most m characters a string of length n needs at most n m lookups. Replacing the maximum by a sum gives the total probability of the string."
+    doesNotPromise: "The best segmentation is not the only plausible one, and its probability can be a small part of the total. The piece probabilities are themselves fitted, and the fit can stop at a local optimum."
+  - id: "II.1.T4"
+    name: "A lookup sends gradient only to the rows it read"
+    statement: "For x_t = E[i_t], the gradient of the loss on row v is the sum of the gradients at the positions t with i_t = v, and is zero if v does not occur. If E also gives the logits z_t = E h_t under a softmax cross-entropy, row v receives a further sum over t of (p_tv - y_tv) h_t."
+    doesNotPromise: "A zero gradient does not freeze a row. Weight decay shrinks it and momentum carries it on. With tied weights every row moves, but a row whose piece never occurs learns only to be predicted less."
+  - id: "II.1.T5"
+    name: "The token alone is worth no more than its sense frequencies"
+    statement: "If a token has senses with frequencies p_k, any predictor of the sense that sees only the token is right with probability at most max p_k and has expected log-loss at least H(p). The single vector with the least expected squared distance to sense vectors u_k is their mean, the sum of p_k u_k."
+    doesNotPromise: "It bounds what the token gives, not what the sentence gives. It also says nothing about whether a contextual model uses the neighbours well."
+assumptions:
+  - statement: "The same tokeniser is used in training and in use: the same normalisation, the same merge list, the same rule for ties. Retraining with the same settings can give a different list."
+    testedBy: "II.1.B01"
+  - statement: "Normalisation does not merge strings that the task has to tell apart."
+    testedBy: "II.1.X03"
+  - statement: "The text to be encoded resembles the text the vocabulary was fitted to. Otherwise words fall apart into characters, or into symbols the tokeniser does not have."
+    testedBy: "II.1.X01"
+  - statement: "Every piece the model will read occurs in its training data often enough to have been taught."
+    testedBy: "II.1.X04"
+  - statement: "A word's senses occur in use about as often as they did in training. A static row keeps the old frequencies."
+    testedBy: "II.1.X09"
 owns:
   - "tokenisation"
   - "subword-vocabulary"
@@ -31,19 +107,144 @@ owns:
   - "contextual-representation"
 borrows:
   - "affine-layer"
+  - "backpropagation"
+  - "cross-entropy"
   - "entropy"
-implementation: false
-failureModes: []
-references: []
+implementation: true
+failureModes:
+  - "Deleting non-spacing marks from a script that writes vowels with them. The accent step of uncased BERT turns the Bengali word for flower, ফুল, into the word for fruit, ফল. Two sentences that differ only there become one input."
+  - "Folding compatibility characters. NFKC, which SentencePiece applies by default, turns 10² into 102, so ten squared and one hundred and two are the same string before the model starts."
+  - "Not normalising at all. The letter é is two bytes as one code point and three as e with a combining accent. The two look identical, and a byte tokeniser gives them different ids."
+  - "Sharing the settings of a tokeniser and not its merge list. Three pairs tie on the first merge of the standard example; breaking the ties the other way cuts host_ into three pieces instead of five."
+  - "Encoding text unlike the corpus. The name বাংলা is five characters and fifteen bytes, so a byte tokeniser with no merges for the script spends fifteen ids on it. A character vocabulary fitted to cat, cats, bat and bats has no symbol for the r of rats."
+  - "Taking the longest match from the left. On unable, with the vocabulary of problem B02, it returns una and ble, eight times less probable than un and able."
+  - "Trusting the row of a piece that never occurred. Decoupled weight decay with a learning rate of 0.001 and a coefficient of 0.1 halves an unread row every 6,931 steps; after 100,000 steps 0.0045 per cent of it is left."
+  - "Reading an analogy score without its search rule. When the three words of the question are allowed as answers, the nearest word is the one the offset was added to in 93 per cent of cases (Linzen, 2016)."
+  - "Expecting one row to hold two senses. With senses at 0.8 and 0.2, nothing that sees only the token can be right more than 80 per cent of the time, whatever its size."
+  - "Using a table away from the text it learned from. If a sense seen 80 per cent of the time in training occurs 10 per cent of the time in use, a guess from the token alone goes from 0.500 to 1.471 nats, almost three times worse."
+references:
+  - title: "A New Algorithm for Data Compression"
+    authors: "Gage"
+    year: 1994
+    venue: "The C Users Journal 12(2)"
+  - title: "Neural Machine Translation of Rare Words with Subword Units"
+    url: https://aclanthology.org/P16-1162/
+    authors: "Sennrich, Haddow and Birch"
+    year: 2016
+    venue: "Annual Meeting of the Association for Computational Linguistics"
+  - title: "Theoretical Analysis of Byte-Pair Encoding"
+    url: https://arxiv.org/abs/2411.08671
+    authors: "Kozma and Voderholzer"
+    year: 2024
+    venue: "arXiv:2411.08671"
+  - title: "Subword Regularization: Improving Neural Network Translation Models with Multiple Subword Candidates"
+    url: https://aclanthology.org/P18-1007/
+    authors: "Kudo"
+    year: 2018
+    venue: "Annual Meeting of the Association for Computational Linguistics"
+  - title: "SentencePiece: A Simple and Language Independent Subword Tokenizer and Detokenizer for Neural Text Processing"
+    url: https://aclanthology.org/D18-2012/
+    authors: "Kudo and Richardson"
+    year: 2018
+    venue: "Conference on Empirical Methods in Natural Language Processing, System Demonstrations"
+  - title: "Language Models are Unsupervised Multitask Learners"
+    url: https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf
+    authors: "Radford, Wu, Child, Luan, Amodei and Sutskever"
+    year: 2019
+    venue: "OpenAI technical report"
+  - title: "Language Model Tokenizers Introduce Unfairness Between Languages"
+    url: https://arxiv.org/abs/2305.15425
+    authors: "Petrov, La Malfa, Torr and Bibi"
+    year: 2023
+    venue: "Advances in Neural Information Processing Systems 36"
+  - title: "Tokenization Counts: The Impact of Tokenization on Arithmetic in Frontier LLMs"
+    url: https://arxiv.org/abs/2402.14903
+    authors: "Singh and Strouse"
+    year: 2024
+    venue: "arXiv:2402.14903"
+  - title: "Fishing for Magikarp: Automatically Detecting Under-trained Tokens in Large Language Models"
+    url: https://aclanthology.org/2024.emnlp-main.649/
+    authors: "Land and Bartolo"
+    year: 2024
+    venue: "Conference on Empirical Methods in Natural Language Processing"
+  - title: "Efficient Estimation of Word Representations in Vector Space"
+    url: https://arxiv.org/abs/1301.3781
+    authors: "Mikolov, Chen, Corrado and Dean"
+    year: 2013
+    venue: "International Conference on Learning Representations, Workshop Track"
+  - title: "GloVe: Global Vectors for Word Representation"
+    url: https://aclanthology.org/D14-1162/
+    authors: "Pennington, Socher and Manning"
+    year: 2014
+    venue: "Conference on Empirical Methods in Natural Language Processing"
+  - title: "Issues in Evaluating Semantic Spaces Using Word Analogies"
+    url: https://aclanthology.org/W16-2503/
+    authors: "Linzen"
+    year: 2016
+    venue: "Workshop on Evaluating Vector-Space Representations for NLP"
+  - title: "Using the Output Embedding to Improve Language Models"
+    url: https://aclanthology.org/E17-2025/
+    authors: "Press and Wolf"
+    year: 2017
+    venue: "Conference of the European Chapter of the Association for Computational Linguistics"
+  - title: "Attention Is All You Need"
+    url: https://arxiv.org/abs/1706.03762
+    authors: "Vaswani, Shazeer, Parmar, Uszkoreit, Jones, Gomez, Kaiser and Polosukhin"
+    year: 2017
+    venue: "Advances in Neural Information Processing Systems 30"
+  - title: "Linear Algebraic Structure of Word Senses, with Applications to Polysemy"
+    url: https://aclanthology.org/Q18-1034/
+    authors: "Arora, Li, Liang, Ma and Risteski"
+    year: 2018
+    venue: "Transactions of the Association for Computational Linguistics 6"
+  - title: "Deep Contextualized Word Representations"
+    url: https://aclanthology.org/N18-1202/
+    authors: "Peters, Neumann, Iyyer, Gardner, Clark, Lee and Zettlemoyer"
+    year: 2018
+    venue: "Conference of the North American Chapter of the Association for Computational Linguistics"
+  - title: "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding"
+    url: https://aclanthology.org/N19-1423/
+    authors: "Devlin, Chang, Lee and Toutanova"
+    year: 2019
+    venue: "Conference of the North American Chapter of the Association for Computational Linguistics"
 notation:
   - "V"
   - "Vset"
+  - "E_table"
   - "d"
   - "T"
+  - "X"
   - "x"
+  - "theta"
+  - "L_loss"
+  - "eta"
+  - "lambda"
+  - "softmax"
+  - "Hent"
 apparatus:
   - "0.PR.01"
   - "0.IT.01"
-keyEquations: []
-status: review
+  - "0.IT.04"
+  - "0.NU.02"
+  - "0.MC.03"
+keyEquations:
+  - id: "II.1.1"
+    formula: "enc(s) = enc(s')  ⇒  f(enc(s) ; θ) = f(enc(s') ; θ) for every θ"
+    gloss: "Whatever the tokeniser merges, every model merges."
+  - id: "II.1.2"
+    formula: "(a, b)* = argmax count(a, b);  symbols → symbols − replaced;  |𝒱| ≤ |𝒜| + k"
+    gloss: "Merge the pair seen most often. Each merge shortens the corpus by the occurrences it replaces."
+  - id: "II.1.3"
+    formula: "p(x) = ∏ᵢ p(xᵢ);  p(s) = Σ p(x) over the segmentations x of s"
+    gloss: "A segmentation is the product of its pieces; a string is the sum over its segmentations."
+  - id: "II.1.4"
+    formula: "best(0) = 1;  best(j) = max over i < j with s[i:j] ∈ 𝒱 of best(i) p(s[i:j])"
+    gloss: "The best cut of a prefix is the best cut of a shorter prefix, followed by one piece."
+  - id: "II.1.5"
+    formula: "xₜ = eᵀ[iₜ] E = E[iₜ],  E ∈ ℝ^(|𝒱| × d)"
+    gloss: "Reading a row is a one-hot product, without doing the product."
+  - id: "II.1.6"
+    formula: "∂ℒ/∂E[v] = Σ ∂ℒ/∂xₜ over the positions t with iₜ = v"
+    gloss: "A row's gradient is the sum over the positions that read it."
+status: published
 ---

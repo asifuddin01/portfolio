@@ -1,0 +1,50 @@
+---
+/**
+ * Book II, Ch. I, Prop. 3. Which rows of the embedding table one step moves:
+ * the size of each row's gradient for ids 0, 2, 0 and answer 1, with a table
+ * used for reading only and with one that also scores the answer. The numbers
+ * are printed by scripts/snippets/ii-1-tokenisation-checks.py (B03).
+ */
+const rows = [
+  { id: 'row 0', note: 'read twice', untied: 0.843033, tied: 0.835111 },
+  { id: 'row 1', note: 'the answer', untied: 0, tied: 0.876325 },
+  { id: 'row 2', note: 'read once', untied: 0.421516, tied: 0.706482 },
+  { id: 'row 3', note: 'neither', untied: 0, tied: 0.046859 },
+];
+const y = (i: number) => 74 + i * 50;
+const panels = [
+  { x: 104, key: 'untied', title: 'reads only', cls: 'a1' },
+  { x: 278, key: 'tied', title: 'reads and scores', cls: 'a2' },
+] as const;
+---
+<svg class="fig" viewBox="0 0 440 304" role="img" aria-labelledby="er-t er-d" style="--fig-min: 0px">
+  <title id="er-t">Which rows of the table one step moves</title>
+  <desc id="er-d">
+    Bars show the size of the gradient on each of four rows when the ids are 0,
+    2 and 0 and the answer is 1. If the table is only read, rows 0 and 2 have
+    gradients of 0.84 and 0.42 and rows 1 and 3 have none. If the same table
+    also scores the answer, all four rows have one: 0.84, 0.88, 0.71 and 0.05.
+  </desc>
+
+  {panels.map((p) => (
+    <g>
+      <text x={p.x} y="23" class="t-lab">{p.title}</text>
+      <line x1={p.x} y1="42" x2={p.x} y2="258" class="axis" />
+    </g>
+  ))}
+  {rows.map((r, i) => (
+    <g>
+      <text x="8" y={y(i)} class="t-md">{r.id}</text>
+      <text x="8" y={y(i) + 16} class="t-sm">{r.note}</text>
+      {panels.map((p) => (
+        <g>
+          {r[p.key] > 0 && (
+            <rect x={p.x} y={y(i) - 12} width={r[p.key] * 118} height="22" class={p.cls} opacity="0.62" />
+          )}
+          <text x={p.x + r[p.key] * 118 + 7} y={y(i) + 4} class="t-sm">{r[p.key] > 0 ? r[p.key].toFixed(2) : '0'}</text>
+        </g>
+      ))}
+    </g>
+  ))}
+  <text x="8" y="292" class="t-sm">Length of the gradient on each row, for ids 0, 2, 0.</text>
+</svg>

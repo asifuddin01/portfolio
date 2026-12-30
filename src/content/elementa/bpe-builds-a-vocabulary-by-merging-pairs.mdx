@@ -1,53 +1,205 @@
 ---
 chapter: foundations--tokenisation
 proposition: 2
-statement: A subword vocabulary is built by compression, not by linguistics.
-claim: "Byte-pair encoding repeatedly merges the most frequent adjacent pair in a corpus. The resulting vocabulary reflects the frequencies of that corpus and nothing about morphology."
+statement: "A subword vocabulary is built by compression, not by linguistics."
+claim: "Byte-pair encoding merges the most frequent adjacent pair in a corpus, again and again, and its ordered list of merges is the tokeniser. A unigram model instead gives every piece a probability and finds the best segmentation of a string in one pass. Neither knows what a suffix is."
 given:
   - tokenisation-fixes-distinctions
 figure: FigBPEMerge
+figureType: B
 status: published
-updated: 2026-08-22
+updated: 2026-12-30
 sources:
-  - title: "Neural Machine Translation of Rare Words with Subword Units (BPE)"
+  - title: "Neural Machine Translation of Rare Words with Subword Units"
     url: https://arxiv.org/abs/1508.07909
-  - title: "Subword Regularization and the Unigram Language Model"
+  - title: "Subword Regularization: Improving Neural Network Translation Models with Multiple Subword Candidates"
     url: https://arxiv.org/abs/1804.10959
+  - title: "Language Models are Unsupervised Multitask Learners"
+    url: https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf
+  - title: "Theoretical Analysis of Byte-Pair Encoding"
+    url: https://arxiv.org/abs/2411.08671
+  - title: "BERT, the tokenisation code"
+    url: https://github.com/google-research/bert/blob/master/tokenization.py
+  - title: "Language Model Tokenizers Introduce Unfairness Between Languages"
+    url: https://arxiv.org/abs/2305.15425
 ---
 
-## Demonstration
+## Count, merge, repeat
 
-The algorithm is four lines. Start with every word split into characters. Count
-every adjacent pair across the corpus. Merge the most frequent pair into a
-single symbol, everywhere. Repeat until the vocabulary reaches the size you
-asked for.
+**Byte-pair encoding** began as a way to compress files (Gage, 1994).
+Sennrich, Haddow and Birch (2016) used it to cut words. Split every word of a
+corpus into characters and add a marker for the end of the word, written `_`
+here. Count every pair of neighbouring symbols. Merge the most frequent pair
+into one new symbol wherever it occurs. Count again, and stop after $k$
+merges:
 
-That is all of it. There is no grammar in the procedure, no morphology, no
-notion of a meaningful unit. `ing` becomes a token because it is common in
-English text, not because it is a suffix — and in a corpus where it were rare it
-would not appear at all, however meaningful it remained.
+<Eq id="II.1.2" gloss="Merge the pair seen most often. Each merge shortens the corpus by the occurrences it replaces.">
 
-Two consequences follow, and both are practical rather than theoretical.
+$$
+\begin{aligned}
+(a,b)^{\star}&=\operatorname*{arg\,max}_{(a,b)}\operatorname{count}(a,b),\\
+\text{symbols}&\to\text{symbols}-\text{replaced},\\
+|\set V|&\le|\set A|+k.
+\end{aligned}
+$$
 
-**The vocabulary encodes the training corpus.** A tokeniser fitted on
-English-dominated web text spends most of its budget on English. The same
-sentence in Bengali or Amharic may take three or four times as many tokens,
-which means the model has fewer effective positions of context for that
-language, costs more per sentence to serve, and — since attention is quadratic
-in length, Chapter V — is disproportionately expensive to train on.
+</Eq>
 
-**Unigram tokenisation optimises a different objective.** Rather than merging
-greedily, it starts from a large candidate vocabulary and prunes the pieces
-whose removal costs least under a unigram language model. It produces
-segmentations that are probabilistic rather than deterministic, which allows
-sampling different segmentations of the same string as a form of augmentation.
-It is the default in SentencePiece and generally kinder to morphologically rich
-languages.
+Here $\set A$ is the set of symbols the process starts from. The second line
+is why this is compression. A merge writes one symbol where there were two, so
+the corpus gets shorter by exactly the number of places it changed. When $a$
+and $b$ differ, that number is the count. When they are the same it can be
+smaller: in `aaaa` the pair is counted three times and replaced twice.
 
-## Corollary
+The figure runs the algorithm on the corpus its authors print with their
+code: `low` five times, `lower` twice, `newest` six times and `widest` three
+times. It begins as $95$ symbols, $11$ of them distinct. The first three
+merges join `e` and `s`, then add `t`, then the end marker, and each is worth
+nine symbols. The next two build `low`, at seven each. After five merges the
+corpus is down to $54$ symbols
+([II.1.B01](/elementa/foundations/tokenisation/problems/b01)).
 
-*Vocabulary size* is a budget spread across everything the model will ever read.
-Enlarging it shortens sequences and enlarges the embedding table; shrinking it
-does the reverse. Where the budget is spent is decided by the corpus the
-tokeniser was fitted on, which is a decision taken before any model exists and
-is almost never revisited afterwards.
+The first thing the algorithm found is `est_`, which happens to be the ending
+of English superlatives. It found it because it occurs nine times in sixteen
+words. The merge list now cuts `west_` into `w` and `est_`, where there is no
+superlative and no suffix. A frequent string becomes a piece, whatever it
+means, and a meaningful one that is rare does not.
+
+## The merge list is the tokeniser
+
+To encode a new word, split it into characters and replay the merges in the
+order they were learned. `lowest_` occurs nowhere in the corpus and comes out
+as two pieces, `low` and `est_`. `newer_` contains none of the learned pairs
+and stays as six characters. That is what subwords buy: a word never seen
+before is written in pieces that were, and in the worst case in characters.
+
+The order of the merges is part of the result, and so is the rule for ties. In
+the first round three pairs tie at nine. The authors' code takes the one it
+met first. Take the last instead, and the merges become `t_`, `st_`, `est_`,
+`ow` and `low`. Both lists cut `lowest_` the same way. They disagree about
+`host_`: five characters under the first list, and `h`, `o` and `st_` under
+the second. Two people who train "BPE with the same settings" can therefore
+hold different tokenisers. What has to be saved and shared is the list.
+
+Merging the most frequent pair is also a greedy choice, and greedy is not
+optimal. In a corpus of `ab` twice, `cd` twice, `abcd` three times and `bc`
+three times, `bc` is the most frequent pair. Two greedy merges leave $17$ of
+the $26$ symbols. Merging `ab` and then `cd` leaves $16$
+([II.1.X05](/elementa/foundations/tokenisation/problems/x05)). Finding the
+best list is hard in general. The greedy one is known to save at least a third
+of what the best would (Kozma and Voderholzer, 2024).
+
+## A model of segmentations
+
+Kudo (2018) starts from the other end. In a **unigram** model every piece $v$
+has a probability $p(v)$, and pieces are treated as independent. A
+segmentation $\vec x$ of the string $s$ is as probable as the product of its
+pieces, and the string is as probable as all its segmentations together:
+
+<Eq id="II.1.3" gloss="A segmentation is the product of its pieces; a string is the sum over its segmentations.">
+
+$$
+\begin{aligned}
+p(\vec x)&=\prod_ip(x_i),\\
+p(s)&=\sum_{\vec x\in\set S(s)}p(\vec x),
+\end{aligned}
+$$
+
+</Eq>
+
+where $\set S(s)$ holds every way of cutting $s$ into pieces of the
+vocabulary, and the $p(v)$ add to one. Encoding means finding the most
+probable cut. A string of $n$ characters can have up to $2^{n-1}$ of them, so
+listing them is hopeless for anything longer than a word.
+
+One pass is enough. Let $\operatorname{best}(j)$ be the probability of the
+best cut of the first $j$ characters. That cut ends with some piece, running
+from position $i$ to $j$. What comes before the piece must itself be a best
+cut of the first $i$ characters, or swapping in a better one would improve the
+whole:
+
+<Eq id="II.1.4" gloss="The best cut of a prefix is the best cut of a shorter prefix, followed by one piece.">
+
+$$
+\begin{aligned}
+\operatorname{best}(0)&=1,\\
+\operatorname{best}(j)&=\max_{i<j}\;\operatorname{best}(i)\,p(s_{i:j})\\
+&\qquad\text{over the }s_{i:j}\in\set V.
+\end{aligned}
+$$
+
+</Eq>
+
+Keep the $i$ that won at each $j$ and the cut can be read off backwards. This
+is the Viterbi algorithm. Replace the maximum by a sum and the same pass
+returns $p(s)$. If no piece is longer than $m$ characters it looks up at most
+$nm$ substrings. For a string of $50$ characters and pieces of up to $16$ that
+is $680$ lookups, against $5.6\times10^{14}$ segmentations
+([II.1.X07](/elementa/foundations/tokenisation/problems/x07)). In practice the
+products become sums of logarithms, and the sums of probabilities use the
+log-sum-exp (<ApparatusRef ref="0.NU.02" />).
+
+Problem [II.1.B02](/elementa/foundations/tokenisation/problems/b02) cuts
+`unable` with a vocabulary of twelve pieces. There are $15$ segmentations. The
+best is `un` and `able`, with probability $0.012$, and it holds $76$ per cent
+of the total. Taking the longest match from the left instead, which is how
+BERT's WordPiece tokeniser encodes, begins with `una` and has to finish with
+`ble`: eight times less probable.
+
+The probabilities are learned too. Training starts from a large set of
+candidate pieces, fits $p$ by expectation–maximisation so that the corpus is
+as probable as possible, drops the pieces whose loss costs least, and repeats
+until the vocabulary has the size asked for. Because the model gives a
+probability to every cut, it can also draw a different cut of the same
+sentence each time it is seen in training. Kudo calls this subword
+regularisation.
+
+## A budget, and whose text spends it
+
+The size of the vocabulary is chosen, and it is a trade. More pieces mean
+shorter sequences and a larger embedding table
+([II.1.B04](/elementa/foundations/tokenisation/problems/b04)). What the pieces
+are spent on is decided by the corpus the tokeniser was fitted to.
+
+GPT-2 starts from the $256$ possible bytes instead of characters, so no
+string is ever unknown (Radford and colleagues, 2019). The bill moves
+elsewhere. The name <span lang="bn">বাংলা</span>, *Bangla*, is five characters
+and fifteen bytes. A byte tokeniser that has learned no merges for the script
+spends fifteen ids on it. Petrov and colleagues (2023) compared the same text
+in many languages and found that some needed up to fifteen times as many
+tokens as others. A model priced and limited by the token is then slower,
+dearer and shorter of memory in those languages, and all of that was settled
+before the model was trained.
+
+## Learn the merges
+
+~~~python
+words = [["l","o","w","_"], ["l","o","w","e","r","_"],
+         ["n","e","w","e","s","t","_"], ["w","i","d","e","s","t","_"]]
+counts = [5, 2, 6, 3]
+
+def merge(word, a, b):
+    out = []
+    for c in word:
+        if out and out[-1] == a and c == b: out[-1] = a + b
+        else: out.append(c)
+    return out
+
+merges = []
+for _ in range(5):
+    pairs = {}
+    for word, n in zip(words, counts):
+        for pair in zip(word, word[1:]):
+            pairs[pair] = pairs.get(pair, 0) + n
+    a, b = max(pairs, key=pairs.get)            # the first of the most frequent
+    words = [merge(word, a, b) for word in words]
+    merges.append((a, b))
+
+new = list("lowest_")
+for a, b in merges: new = merge(new, a, b)
+print([a + b for a, b in merges])
+print(new, sum(n*len(w) for w, n in zip(words, counts)))
+~~~
+
+It prints the merges <code>['es', 'est', 'est_', 'lo', 'low']</code>, then the
+new word <code>['low', 'est_']</code> and the corpus size <code>54</code>.

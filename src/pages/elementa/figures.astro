@@ -3,8 +3,19 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import LesionRule from '../../components/ornament/LesionRule.astro';
 import FigureFrame from '../../components/elementa/FigureFrame.astro';
 import { FIGURES } from '../../lib/figures';
+import { getPropositionContexts } from '../../lib/collections';
 
 const entries = Object.entries(FIGURES);
+
+// A figure is labelled by the propositions that show it, so a chapter that
+// changes its number cannot leave the old one here.
+const shownIn = new Map<string, { id: string; href: string }[]>();
+for (const { entry, book, chapter, id } of await getPropositionContexts()) {
+  const name = entry.data.figure;
+  if (!name) continue;
+  const at = { id, href: `/elementa/${book.id}/${chapter.id.split('--')[1]}/${entry.id}` };
+  shownIn.set(name, [...(shownIn.get(name) ?? []), at]);
+}
 ---
 <BaseLayout
   title="The figure library — Md. Asif Uddin"
@@ -32,7 +43,10 @@ const entries = Object.entries(FIGURES);
           <div class="fg-bar">
             <p class="fg-name">{name}</p>
             <div class="fg-actions">
-              <span class="fg-source">{fig.source}</span>
+              <span class="fg-source">
+                {shownIn.get(name)?.map((p, k) => <Fragment>{k > 0 && ', '}<a href={p.href}>{p.id}</a></Fragment>)
+                  ?? ('source' in fig && fig.source)}
+              </span>
               <a class="fg-permalink" href={`/elementa/figures#${name}`}>permalink</a>
               <button class="fg-copy" type="button" data-copy-svg aria-label={`Copy the SVG for ${name}`}>
                 copy SVG

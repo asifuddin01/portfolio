@@ -1,0 +1,63 @@
+---
+id: "II.1.X10"
+kind: exercise
+chapter: "II.1"
+scope: chapter
+variant: proof
+difficulty: 2
+title: "Neither the ids nor the axes mean anything"
+depends:
+  - "II.1.P03"
+rounding: "Six decimal places."
+hasSolution: true
+verified: true
+snippet: "ii-1-tokenisation-checks.py"
+status: published
+---
+A model reads ids through a table $\mat E$ and hands each row to a linear
+layer, so that position $t$ contributes $\mat E_{i_t}\mat W$. First give every
+piece $v$ a new id $\pi(v)$, and find the table that leaves the model
+unchanged. Then replace $\mat E$ by $\mat E\mat Q$ for an orthogonal matrix
+$\mat Q$, and find the $\mat W$ that leaves it unchanged. Which of these
+survive the second change: a coordinate of a row, the length of a row, the
+cosine of two rows? Try it on the rows $(1,0)$ and $(1,1)$ with a turn of
+$45$ degrees.
+
+<Hint>
+For an orthogonal matrix, $\mat Q\mat Q^{\mathsf T}=\mat I$. Put it between
+the table and the layer.
+</Hint>
+
+<SolutionToggle>
+
+**The ids.** Put the row of $v$ at its new place, so that row $\pi(v)$ of the
+new table is $\mat E_v$. Reading the new id returns the old row, and nothing
+after the table can notice. A vocabulary of $|\set V|$ pieces has
+$|\set V|!$ numberings, and all of them are the same model.
+
+**The axes.** Use $\mat Q^{\mathsf T}\mat W$ for the layer. Then
+
+$$
+\begin{aligned}
+(\mat E\mat Q)(\mat Q^{\mathsf T}\mat W)&=\mat E(\mat Q\mat Q^{\mathsf T})\mat W\\
+&=\mat E\mat W.
+\end{aligned}
+$$
+
+Inner products survive too, since
+$(\mat E_u\mat Q)(\mat E_v\mat Q)^{\mathsf T}=\mat E_u\mat E_v^{\mathsf T}$,
+and with them every length and every cosine. A single coordinate does not. The
+turn sends $(1,0)$ to $(0.707107,\,0.707107)$ and $(1,1)$ to
+$(0,\,1.414214)$. Both first coordinates were $1$, and they are now different.
+The lengths are still $1$ and $\sqrt2$, and the cosine is still $0.707107$.
+
+So a sentence such as *coordinate 17 stores gender* is about one trained
+table. It is not about the model that table computes. What can be asked about
+is an angle, a length or a direction.
+
+**Where the freedom ends.** It needs a linear layer next. A function applied
+to each coordinate does not turn with the space. The ReLU sends $(1,-1)$ to
+$(1,0)$. Turn first, apply the ReLU, turn back, and the result is $(1,-1)$
+again. After such a step the axes do matter.
+
+</SolutionToggle>

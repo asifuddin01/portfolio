@@ -1,0 +1,54 @@
+---
+id: "II.1.X03"
+kind: exercise
+chapter: "II.1"
+scope: chapter
+variant: counterexample
+difficulty: 1
+title: "Alike on the page, alike in the model"
+depends:
+  - "II.1.P01"
+rounding: "Exact counts."
+hasSolution: true
+verified: true
+snippet: "ii-1-tokenisation-checks.py"
+status: published
+---
+Give two strings that look the same on the page and get different ids from a
+tokeniser that reads bytes. Then give two strings that look different, mean
+different things, and become one string under the compatibility form NFKC.
+Which of the two faults does the milder form NFC repair, and does it cause the
+other?
+
+<Hint>
+An accent can be part of its letter or a character of its own. For the second
+pair, think of a number followed by a small raised digit.
+</Hint>
+
+<SolutionToggle>
+
+**One look, two spellings.** The letter é is either the single code point
+U+00E9, which UTF-8 stores in two bytes, or the letter `e` followed by the
+combining accent U+0301, three bytes in all. A reader cannot see which was
+typed. A byte tokeniser gives them different ids, and a model has to learn
+both spellings of the same word.
+
+**Two meanings, one spelling.** NFKC replaces many characters by plainer ones.
+It rewrites the raised two of `10²` as an ordinary `2`, and the result is
+`102`. Ten squared and one hundred and two have become the same input.
+
+**NFC.** The canonical form gives both spellings of é the single code point
+U+00E9, so it repairs the first fault. It leaves `10²` as it is, so it does
+not cause the second. It also leaves <span lang="bn">ফুল</span> alone. What
+turned the flower of Proposition 1 into a fruit was the deletion of marks.
+
+NFC does not always choose the shorter spelling. The Bengali letter
+<span lang="bn">ড়</span> has a code point of its own, and NFC rewrites it as
+two, the letter <span lang="bn">ড</span> and a dot below. The two spellings
+still end as one string, and that is all a tokeniser needs.
+
+So the word *normalised* says little until the form is named. NFC merges
+strings that Unicode defines as the same text. NFKC also merges strings that
+differ in their formatting, and sometimes the formatting is the meaning.
+
+</SolutionToggle>

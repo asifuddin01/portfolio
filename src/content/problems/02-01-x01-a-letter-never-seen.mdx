@@ -1,0 +1,51 @@
+---
+id: "II.1.X01"
+kind: exercise
+chapter: "II.1"
+scope: chapter
+variant: numeric
+difficulty: 1
+title: "Three merges, and a letter never seen"
+depends:
+  - "II.1.P02"
+rounding: "Exact integers."
+hasSolution: true
+verified: true
+snippet: "ii-1-tokenisation-checks.py"
+status: published
+---
+Learn three merges on a corpus of `cat_` three times, `cats_` twice, `bat_`
+three times and `bats_` twice, taking the pair met first when two tie. Give
+the count of each merge and the size of the corpus before and after. Then
+encode `rats_`, and say what a model will receive.
+
+<Hint>
+The pair `a t` occurs in every word. After each merge, count again only the
+pairs that touch the new symbol.
+</Hint>
+
+<SolutionToggle>
+
+The words have $4$, $5$, $4$ and $5$ symbols, so the corpus holds
+$3\cdot4+2\cdot5+3\cdot4+2\cdot5=44$.
+
+| merge | count | symbols left |
+|---|---|---|
+| `a t` into `at` | $10$ | $34$ |
+| `at _` into `at_` | $6$ | $28$ |
+| `at s` into `ats` | $4$ | $24$ |
+
+At the third merge `at s` and `s _` tie at $4$, and `at s` is met first, in
+`cats_`. The vocabulary now has nine pieces: the six symbols `c`, `a`, `t`,
+`_`, `s` and `b`, and the three merges.
+
+Replaying the list on `rats_` gives `r`, `ats` and `_`. The merges work on a
+word they have never met. The letter does not: `r` is not one of the nine
+pieces, so it becomes the unknown symbol. The same happens to the first
+letters of `hats_` and `mats_`. All three words arrive as `<unk>`, `ats`,
+`_`, and by (II.1.1) no model can tell rats from hats.
+
+A vocabulary that starts from the $256$ bytes, and not from the letters of one
+corpus, cannot fail like this. The worst it can do is make the text long.
+
+</SolutionToggle>

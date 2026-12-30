@@ -280,6 +280,9 @@ hr { border: 0; border-top: var(--rule) solid var(--brass); opacity: 0.6; margin
   border: var(--rule) solid color-mix(in srgb, var(--brass) 45%, transparent);
   padding: 0.1em 0.34em;
   font-variant-numeric: lining-nums;
+  /* A hyphen the text does not have is a wrong character in code. */
+  hyphens: none;
+  -webkit-hyphens: none;
 }
 .prose pre {
   font-family: var(--font-mono);

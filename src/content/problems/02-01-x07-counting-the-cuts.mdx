@@ -1,0 +1,58 @@
+---
+id: "II.1.X07"
+kind: exercise
+chapter: "II.1"
+scope: chapter
+variant: complexity
+difficulty: 2
+title: "Counting the cuts"
+depends:
+  - "II.1.P02"
+rounding: "Exact counts, or seven significant figures."
+hasSolution: true
+verified: true
+snippet: "ii-1-tokenisation-checks.py"
+status: published
+---
+Suppose that every substring of up to $m$ characters is in the vocabulary. How
+many lookups does (II.1.4) make on a string of $n$ characters, and over how
+many segmentations does it take the maximum? Give both for $n=10$, $m=2$ and
+for $n=50$, $m=16$.
+
+<Hint>
+At position $j$ the last piece can be $1,2,\dots,\min(j,m)$ characters long.
+The number of segmentations follows the same recursion as (II.1.4), with
+probabilities of $1$ and a sum for the maximum.
+</Hint>
+
+<SolutionToggle>
+
+**Lookups.** Position $j$ has $\min(j,m)$ candidates for its last piece. The
+first $m$ positions contribute $1+2+\dots+m$, and each of the others $m$:
+
+$$
+\frac{m(m+1)}2+(n-m)\,m\;\le\;nm.
+$$
+
+**Segmentations.** Let $c_j$ be the number of ways to cut the first $j$
+characters. Every cut ends in a piece of some length $k$, so
+
+$$
+c_0=1,\qquad c_j=\sum_{k=1}^{\min(j,m)}c_{j-k}.
+$$
+
+For $m=2$ these are the Fibonacci numbers $1,1,2,3,5,8,\dots$ With no limit on
+the length, each of the $n-1$ gaps is cut or not, which makes $2^{n-1}$.
+
+| $n$ | $m$ | lookups | segmentations |
+|---|---|---|---|
+| $10$ | $2$ | $19$ | $89$ |
+| $50$ | $16$ | $680$ | $5.627996\times10^{14}$ |
+
+The last count is close to $2^{49}=5.629500\times10^{14}$. A limit of sixteen
+characters removes almost none of the cuts. A machine that examined $10^9$ of
+them a second would need six and a half days for one string of fifty
+characters. The recursion makes $680$ lookups, because it settles each prefix
+once and never opens it again.
+
+</SolutionToggle>

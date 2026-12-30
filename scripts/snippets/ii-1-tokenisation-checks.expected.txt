@@ -1,0 +1,39 @@
+X03 NFC joins both spellings of e-acute, keeps 10^2 and the flower, and writes U+09DC as 2 code points
+P01 two equally likely strings merged lose 0.693147 nats, one bit
+P01 accent stripping sends flower to fruit: True; e-acute is 2 or 3 bytes; NFKC sends 10^2 to 102; Bangla: 5 characters, 15 bytes
+P01 1234567 from the left ['123', '456', '7'] from the right ['1', '234', '567']
+B01 95 symbols, 11 distinct; merges es (9), est (9), est_ (9), lo (7), low (7) -> 54 symbols, 16 pieces; lowest_ -> ['low', 'est_'] newer_ -> 6 pieces
+B01 sizes [95, 86, 77, 68, 61, 54] ; merges 6 to 8: ['ne', 'new', 'newest_'] -> 36
+B01 ties broken the other way: ['t_', 'st_', 'est_', 'ow', 'low']
+B01 host_ under the two merge lists: ['h', 'o', 's', 't', '_'] ['h', 'o', 'st_']
+X02 12 sequences spell 8 strings; never produced: ['a a b', 'a b a', 'a b b', 'b a b']
+P02 in aaaa the pair aa is counted 3 times and replaced 2
+X01 ['at (10)', 'at_ (6)', 'ats (4)'] 44 symbols -> 24 ; rats_ -> ['r', 'ats', '_'] with r unknown
+X05 26 symbols; two greedy merges leave 17 ; ab then cd leaves 16
+B02 15 segmentations; best un|able 0.012000 ; next una|ble 0.001500, u|n|able 0.001200, un|a|ble 0.000500
+B02 best(j): [1.0, 0.1, 0.1, 0.03, 0.005, 0.0005, 0.012] log best -4.422849
+B02 total(j): [1.0, 0.1, 0.11, 0.041, 0.00755, 0.000755, 0.015741] log total -4.151502 ; share of the best 0.762352
+B02 greedy longest match ['una', 'ble'] 0.001500
+B02 the sum pass with every probability 1 counts segmentations: [1, 1, 2, 3, 5, 5, 15] ; shares of the next two [0.095294, 0.076235]
+X06 una|ble overtakes un|able once the weight of una passes 0.24 which is p(una) = 0.198347 ; un for u|n multiplies by 10.0 log 2.302585
+X07 10 characters, pieces up to 2: 19 lookups, 89 segmentations; the 50-character count at 1e9 a second takes 6.51 days
+X07 50 characters, pieces up to 16: 680 lookups against 5.627996e+14 segmentations; unbounded pieces 2^49 = 5.629500e+14 ; segmentations per lookup 8.276e+11
+B03 untied: h [1.0, 0.333333]; p [0.384937, 0.197633, 0.275819, 0.14161]; loss 1.621342; dL/dh [0.660756, -1.078186]
+B03 untied: dL/dE rows [[0.440504, -0.718791], [0.0, 0.0], [0.220252, -0.359395], [0.0, 0.0]] norms [0.843033, 0.0, 0.421516, 0.0]
+B03 untied: reading term [[0.440504, -0.718791], [0.0, 0.0], [0.220252, -0.359395], [0.0, 0.0]] scoring term [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]
+B03 tied: h [1.0, 0.333333]; p [0.328476, 0.168645, 0.458425, 0.044454]; loss 1.779959; dL/dh [0.742446, -0.37293]
+B03 tied: dL/dE rows [[0.82344, -0.139128], [-0.831355, -0.277118], [0.705907, 0.028498], [0.044454, 0.014818]] norms [0.835111, 0.876325, 0.706482, 0.046859]
+B03 tied: reading term [[0.494964, -0.24862], [0.0, 0.0], [0.247482, -0.12431], [0.0, 0.0]] scoring term [[0.328476, 0.109492], [-0.831355, -0.277118], [0.458425, 0.152808], [0.044454, 0.014818]]
+X04 an unused row after 100000 steps of decoupled weight decay: 4.537723e-05 of its start; halved every 6931 steps; exp(-10) = 4.539993e-05
+B04 table 38597376 of 124439808 parameters, 0.3102; 154389504 bytes in float32; untied would add 0.3102
+B04 with a second table for the output: 163037184 parameters, tables 0.4735
+B04 vocabulary 200000 table 153600000 share 0.6415
+B04 bytes: table 196608 share 0.0023; at 4 bytes a token, attention entries 1048576 -> 16777216 ratio 16
+X08 numbers held: {'ids': 8192, 'embeddings': 6291456, 'logits': 411705344} ; logits 1646821376 bytes, whole model 497759232 bytes
+X08 one-hot product 39523713024 multiply-adds; lookup 786432 reads; ratio 50257
+P03 d = 512: a row with entries of variance 1/d has squared norm 1 on average; times sqrt(d) its norm is about 22.627417 ; every sinusoidal position vector has norm 16.0
+B05 bank after one mixing step: [1.0, 0.666667] [0.666667, 1.0] distance 0.471405 cosine 0.923077 ; reordering the sentence changes nothing: True
+B05 in a sentence of 30 words the gap is sqrt(2)/30 = 0.04714
+P04 senses 0.8 and 0.2: entropy 0.500402 nats; best single vector [0.8, 0.2] cosines 0.970143 0.242536
+X09 old bet on the old text 0.500402 ; on the new text 1.470808 = entropy 0.325083 + divergence 1.145726 ; ratio 2.94 ; cosine of the two rows 0.348187
+X10 rows [[1.0, 0.0], [1.0, 1.0]] turned by 45 degrees [[0.707107, 0.707107], [0.0, 1.414214]] ; cosine of both pairs 0.707107 ; ReLU of (1, -1) [1.0, 0.0] , turned, cut and turned back [1.0, -1.0]

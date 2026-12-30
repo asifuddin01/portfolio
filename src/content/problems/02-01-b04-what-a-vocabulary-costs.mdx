@@ -1,0 +1,95 @@
+---
+id: "II.1.B04"
+kind: problem
+chapter: "II.1"
+scope: chapter
+variant: complexity
+difficulty: 2
+title: "What a vocabulary costs"
+depends:
+  - "II.1.P02"
+  - "II.1.P03"
+rounding: "Exact counts; shares to a tenth of a per cent."
+hasSolution: true
+verified: true
+snippet: "ii-1-tokenisation-checks.py"
+status: published
+---
+<Statement>
+Find how much of a small language model is its embedding table, and what is
+gained and lost by making the vocabulary about four times larger, or by
+shrinking it to single bytes.
+</Statement>
+
+<Given>
+The smallest GPT-2: $50{,}257$ pieces, width $d=768$, a context of $1{,}024$
+positions with a learned vector for each, and $12$ blocks of $12d^2+13d$
+parameters. A final normalisation layer has $2d$ parameters. The output layer
+is tied to the embedding table. Parameters are stored in four bytes. For the
+byte vocabulary, assume that one GPT-2 piece covers four bytes of English on
+average.
+</Given>
+
+<Find>
+The table's parameters, its size in bytes and its share of the model; its
+share with $200{,}000$ pieces; the table for a vocabulary of $256$ bytes, and
+the number of attention entries, $T^2$, that the same text then needs.
+</Find>
+
+<Strategy>
+The table holds $|\set V|d$ numbers, and nothing else in the model depends on
+$|\set V|$. The length of the text depends on it in the other direction.
+</Strategy>
+
+<Solution>
+
+**The model.** The table has $50{,}257\cdot768=38{,}597{,}376$ parameters.
+The positions add $1{,}024\cdot768=786{,}432$, a block has $7{,}087{,}872$,
+and the total is
+
+$$
+\begin{aligned}
+&38{,}597{,}376+786{,}432\\
+&\;+12\cdot7{,}087{,}872+1{,}536\\
+&\;=124{,}439{,}808.
+\end{aligned}
+$$
+
+The table takes $154{,}389{,}504$ bytes and is $31.0$ per cent of the model.
+
+**More pieces.** With $200{,}000$ pieces the table has $153{,}600{,}000$
+parameters. It is now $64.2$ per cent of the model, and most of what is stored
+is one row for each piece.
+
+**Bytes only.** With $256$ pieces the table has $196{,}608$ parameters, a
+fifth of one per cent. The text pays instead. What took $1{,}024$ positions
+takes about $4{,}096$, and since attention compares every position with every
+other, its entries go from $1{,}048{,}576$ to $16{,}777{,}216$: sixteen times
+as many, in every head of every layer, for every text.
+
+</Solution>
+
+<Answer>
+$38{,}597{,}376$ parameters, $154$ megabytes, $31.0$ per cent of
+$124{,}439{,}808$. With $200{,}000$ pieces, $64.2$ per cent. With bytes,
+$196{,}608$ parameters, $0.2$ per cent, and sixteen times the attention
+entries.
+</Answer>
+
+<CheckSanity>
+Four times the length must give $4^2=16$ times the entries, whatever the
+model. The table's share grows with $|\set V|$ but never reaches one, because
+the blocks do not shrink.
+</CheckSanity>
+
+<Breaks>
+The four bytes per piece are an assumption about English. In a script the
+vocabulary was not fitted to, a piece may cover less than one character, and
+the text is long under both vocabularies.
+</Breaks>
+
+<Variation>
+Give the output its own matrix instead of tying it. The model grows by another
+$38{,}597{,}376$ parameters to $163{,}037{,}184$, and the two tables together
+are $47.3$ per cent of it.
+</Variation>

@@ -1,0 +1,112 @@
+---
+id: "II.1.B01"
+kind: problem
+chapter: "II.1"
+scope: chapter
+variant: numeric
+difficulty: 1
+title: "Five merges by hand"
+depends:
+  - "II.1.P02"
+rounding: "Exact integers."
+hasSolution: true
+verified: true
+snippet: "ii-1-tokenisation-checks.py"
+status: published
+---
+<Statement>
+Learn five byte-pair merges by hand, follow the size of the corpus as they are
+made, and use the finished list to cut two words the corpus does not contain.
+</Statement>
+
+<Given>
+The corpus Sennrich, Haddow and Birch (2016) print with their code, with `_`
+for the end of a word: `low_` five times, `lower_` twice, `newest_` six times
+and `widest_` three times. Every word starts as single characters. When pairs
+tie, take the one met first, reading the words in this order.
+</Given>
+
+<Find>
+Every pair that occurs at least seven times before the first merge; the five
+merges with their counts; the number of symbols in the corpus after each; the
+pieces of `lowest_` and `newer_`.
+</Find>
+
+<Strategy>
+A pair counts once for every time its word occurs. After a merge, only the
+pairs that touch the new symbol have changed.
+</Strategy>
+
+<Solution>
+
+**At the start.** The words have $4$, $6$, $7$ and $7$ symbols. Counted as
+often as each occurs, that makes
+
+$$
+20+12+42+21=95.
+$$
+
+The pairs `e s`, `s t` and `t _` occur in `newest_` and `widest_`, $6+3=9$
+times each. The pair `w e` occurs in `lower_` and `newest_`, $8$ times. The
+pairs `l o` and `o w` occur in `low_` and `lower_`, $7$ times each. Every
+other pair occurs six times or fewer.
+
+**Merges 1 to 3.** Three pairs tie at $9$, and `e s` is met first. Merging it
+gives `es`. Now `es t` and `t _` tie at $9$, and `es t` comes first, giving
+`est`. Then `est _` gives `est_`. Each merge replaces nine pairs by nine
+symbols, and the corpus shrinks from $95$ to $86$, $77$ and $68$.
+
+**What happened to `w e`.** It began in second place with $8$. The first merge
+used up the `e` of `newest_`, so it now occurs only in `lower_`, twice. A
+merge can destroy the pairs beside it.
+
+**Merges 4 and 5.** The pairs `l o` and `o w` lead with $7$ each. The first
+gives `lo`, and then `lo w` gives `low`. The corpus goes to $61$ and $54$.
+
+**New words.** Replay the list on `lowest_`: the first three merges turn its
+ending into `est_`, the last two turn its beginning into `low`, and two
+pieces remain. The word `newer_` contains none of the five pairs. It stays as
+six characters.
+
+</Solution>
+
+<Answer>
+`e s`, `s t` and `t _` occur $9$ times, `w e` $8$, `l o` and `o w` $7$. The
+merges are `es`, `est` and `est_` at $9$, then `lo` and `low` at $7$. The
+sizes are $95,\,86,\,77,\,68,\,61,\,54$. `lowest_` becomes `low` and `est_`;
+`newer_` stays as six characters.
+</Answer>
+
+<CheckSanity>
+The merges replaced $9+9+9+7+7=41$ pairs, and $95-41=54$. The vocabulary now
+holds the $11$ starting symbols and $5$ new ones.
+</CheckSanity>
+
+<CheckNumeric snippet="ii-1-tokenisation-checks.py" verified={true}>
+
+The [complete reproduction script](https://github.com/asifuddin01/portfolio/blob/main/scripts/snippets/ii-1-tokenisation-checks.py)
+uses only the Python standard library. From a checkout of the repository, run:
+
+~~~sh
+python3 scripts/snippets/ii-1-tokenisation-checks.py
+~~~
+
+It checks all fifteen problems of the chapter and the numbers quoted in its
+four propositions, including the gradients of B03, which it compares with
+finite differences, and the segmentations of B02, which it lists one by one.
+
+</CheckNumeric>
+
+<Breaks>
+The answer depends on the rule for ties. Taking the pair met last gives the
+merges `t_`, `st_`, `est_`, `ow` and `low`. They cut `lowest_` the same way,
+but `host_` becomes `h`, `o` and `st_` instead of five characters. It is the
+same corpus and the same algorithm, and a different tokeniser.
+</Breaks>
+
+<Variation>
+Continue for three more merges. They are `ne`, `new` and `newest_`, six each,
+and the corpus falls to $36$ symbols. The most frequent word has become one
+piece. Left running, the algorithm turns every word of its corpus into a
+piece of its own, and what is learned is a word list.
+</Variation>

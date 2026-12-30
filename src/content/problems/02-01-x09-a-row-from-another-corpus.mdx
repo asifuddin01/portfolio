@@ -1,0 +1,57 @@
+---
+id: "II.1.X09"
+kind: exercise
+chapter: "II.1"
+scope: chapter
+variant: probability
+difficulty: 2
+title: "A row that speaks for another corpus"
+depends:
+  - "II.1.P04"
+rounding: "Six decimal places."
+hasSolution: true
+verified: true
+snippet: "ii-1-tokenisation-checks.py"
+status: published
+---
+A table was trained on general text, where *bank* is financial $80$ per cent
+of the time and the edge of a river $20$ per cent. It is now used on reports
+about rivers, where the financial sense occurs $10$ per cent of the time. A
+predictor that sees only the token goes on betting the old frequencies. Find
+its accuracy and its expected log-loss before and after the move. How much of
+the new loss would go away if it learned the new frequencies, and how much can
+no predictor of this kind remove?
+
+<Hint>
+The expected loss of the bet $\vec q$ when the truth is $\vec p$ is
+$-\sum_kp_k\log q_k$. Compare it with the entropy of $\vec p$.
+</Hint>
+
+<SolutionToggle>
+
+**Before.** It names the financial sense and is right $80$ per cent of the
+time. Its loss is the entropy of $(0.8,\,0.2)$, which is $0.500402$ nats.
+
+**After.** It still names the financial sense, and is now right $10$ per cent
+of the time. Its loss is
+
+$$
+-0.1\log0.8-0.9\log0.2=1.470808,
+$$
+
+almost three times what it was.
+
+**What can be repaired.** With the new frequencies the loss would be the
+entropy of $(0.1,\,0.9)$, or $0.325083$, and the accuracy $90$ per cent. The
+difference, $1.145726$, is the Kullback–Leibler divergence of the new
+frequencies from the old bet (<ApparatusRef ref="0.IT.03" />). Learning the
+new frequencies removes it. The $0.325083$ stays for every predictor that sees
+only the token. Only the sentence can take that away.
+
+The river reports are the easier text. Their entropy is lower, and a guess
+from the frequencies alone is right more often. The old table does worse on
+them because it still speaks for the text it came from. By the mean rule of
+Proposition 4 its row for *bank* is $(0.8,\,0.2)$, the new text asks for
+$(0.1,\,0.9)$, and the cosine between the two is $0.348187$.
+
+</SolutionToggle>

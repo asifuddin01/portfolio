@@ -1,44 +1,145 @@
 ---
 chapter: foundations--tokenisation
 proposition: 1
-statement: Tokenisation fixes what a model can never afterwards distinguish.
+statement: "Tokenisation fixes what a model can never afterwards distinguish."
+claim: "A model computes on token ids and on nothing else. Two strings that the tokeniser sends to the same ids receive the same output whatever the parameters are, and the information lost this way can be counted."
 given: []
 figure: FigTokenBoundary
+figureType: D
 status: published
-updated: 2026-07-14
-claim: "The tokeniser decides which distinctions reach the model at all. Anything it merges arrives already merged, and no amount of training recovers it."
+updated: 2026-12-30
 sources:
-  - title: "Neural Machine Translation of Rare Words with Subword Units (BPE)"
+  - title: "Neural Machine Translation of Rare Words with Subword Units"
     url: https://arxiv.org/abs/1508.07909
+  - title: "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding"
+    url: https://arxiv.org/abs/1810.04805
+  - title: "BERT, notes on the multilingual models"
+    url: https://github.com/google-research/bert/blob/master/multilingual.md
+  - title: "SentencePiece: A Simple and Language Independent Subword Tokenizer and Detokenizer for Neural Text Processing"
+    url: https://arxiv.org/abs/1808.06226
+  - title: "Tokenization Counts: The Impact of Tokenization on Arithmetic in Frontier LLMs"
+    url: https://arxiv.org/abs/2402.14903
 ---
 
-## Demonstration
+## From a string to integers
 
-A transformer never sees text. It sees a sequence of integers produced by a
-tokeniser, and every downstream layer operates on embeddings indexed by those
-integers. Whatever the tokeniser merges, the model receives already merged.
+A language model never sees text. It sees integers. A **tokeniser** stands
+between the two: it cuts a string into pieces drawn from a finite
+**vocabulary** and replaces each piece by its index, its **token id**. Write
+$\operatorname{enc}(s)$ for the sequence of ids it returns for a string $s$.
+Everything the model does afterwards is a function of that sequence.
 
-Take `unhappiness`. Under a word-level vocabulary it is one symbol, and the model
-has no route from it to `unhappy` or to `happiness` other than whatever the
-embedding space happens to learn from co-occurrence. Under a subword vocabulary
-it arrives as `un` + `happi` + `ness`, and the negation is a token the model has
-seen thousands of times elsewhere. Under character-level segmentation the
-morphology is fully exposed and the sequence is ten times longer, which costs
-quadratic attention.
+The pieces can be of four kinds. A vocabulary of whole words gives short
+sequences, and has no entry for a word it was not built with: every such word
+becomes the same `<unk>` symbol. A vocabulary of characters is small and
+seldom meets a symbol it lacks, and one of bytes never does. Their sequences
+are long, though, and the cost of attention grows with the square of the
+length (II.3). A vocabulary of **subwords** sits between them. The figure cuts
+`unhappiness` three ways: one word, three subwords, or eleven characters.
+Proposition 2 shows where the subwords come from.
 
-The consequence is that certain failures are not modelling failures at all. A
-model that cannot do arithmetic on long numbers may be suffering from a tokeniser
-that splits `1234` into `12` and `34` in one context and `1`, `234` in another.
-No amount of training fixes a distinction that was destroyed before layer one.
+A string is already a choice. Unicode describes text as a sequence of code
+points, and UTF-8 writes each code point as one to four bytes. The letter é
+can be one code point, stored in two bytes, or an e followed by a combining
+accent, stored in three. Both look the same on the page. A tokeniser that
+reads bytes gives them different ids, so many tokenisers first **normalise**
+the text, which means rewriting it in one standard form.
 
-```python
-# Two strings that differ, and a segmentation that hides the difference.
-tok.encode("1234")   # -> [16, 2019]
-tok.encode(" 1234")  # -> [220, 4513]   different pieces entirely
-```
+## What is merged stays merged
 
-## Corollary
+Let $f(\,\cdot\,;\theta)$ be any model that reads token ids, with all its
+parameters collected in $\theta$. Then
 
-Before blaming the architecture, read the token ids. The input representation is
-the first place a capability can be lost, and the only place where the loss is
-silent.
+<Eq id="II.1.1" gloss="Whatever the tokeniser merges, every model merges.">
+
+$$
+\begin{aligned}
+&\operatorname{enc}(s)=\operatorname{enc}(s')\\
+&\;\Longrightarrow\;f(\operatorname{enc}(s);\theta)=f(\operatorname{enc}(s');\theta)\\
+&\qquad\;\text{for every }\theta.
+\end{aligned}
+$$
+
+</Eq>
+
+The proof is one substitution: equal inputs give equal outputs. What matters
+is what the statement leaves out. It does not mention the data, the
+architecture, the number of layers or the length of training. Training moves
+$\theta$, and (II.1.1) holds at every $\theta$.
+
+The loss can be measured. Let $\rv S$ be a random string from the text the
+model will meet. Its ids are a function of it, so
+(<ApparatusRef ref="0.IT.04" />)
+
+$$
+\begin{aligned}
+&\entropy(\rv S)-\entropy(\operatorname{enc}(\rv S))\\
+&\qquad=\entropy(\rv S\mid\operatorname{enc}(\rv S))\;\ge\;0.
+\end{aligned}
+$$
+
+The right-hand side is what remains unknown about the string once its ids are
+known. It is zero exactly when no two strings that occur share the same ids.
+Two equally likely strings that are merged lose $\log 2=0.693147$ nats, one
+bit, every time either of them appears.
+
+## A normaliser that turns a flower into a fruit
+
+The tokeniser of the uncased BERT models lower-cases its input, splits
+accented letters apart, and deletes every character of the Unicode category
+Mn, the non-spacing marks. For English text this is mild. `Résumé` and
+`resume` become one string, and so do `Polish` and `polish`, and `US` and
+`us`.
+
+Bengali writes some of its vowels with characters of the same category. The
+word <span lang="bn">ফুল</span>, *flower*, is the consonant ph, the vowel sign
+u and the consonant l. The vowel sign is in category Mn. Delete it and what
+is left is <span lang="bn">ফল</span>, *fruit*. Two sentences that differ only
+in this word have become one sentence, and by (II.1.1) no training can make a
+model answer them differently. In the figure both words arrive at the same
+input. BERT's authors recommend their later cased model, which skips the step,
+for languages with non-Latin alphabets.
+
+The compatibility form NFKC, which SentencePiece applies by default, has
+traps of its own. It turns full-width letters into ordinary ones, and it also
+turns `10²` into `102`: ten squared becomes one hundred and two
+([II.1.X03](/elementa/foundations/tokenisation/problems/x03)).
+
+## Keeping everything is not enough
+
+A tokeniser is **lossless** if a decoder can recover every string from its
+ids. Reading raw bytes is lossless, and then (II.1.1) is no threat. Losing
+nothing still does not mean that what was kept is easy to use.
+
+Numbers show it. Cut `1234567` into groups of three from the left and the
+pieces are `123`, `456` and `7`. Cut it from the right and they are `1`,
+`234` and `567`. In the second cut the last piece always holds the units and
+the one before it the thousands. In the first, what a piece is worth depends
+on how many digits follow it: `456` is worth 4,560 here, 45,600 in an
+eight-digit number and 456,000 in a nine-digit one. Both cuts keep every
+digit. Singh and Strouse (2024) found that GPT-3.5 and GPT-4, which cut from
+the left, did much better at arithmetic when commas in the prompt forced the
+cut from the right, and that the gap narrowed as models grew.
+
+So there are two questions to ask of a tokeniser. Which strings does it merge?
+And among the strings it keeps apart, is the difference written where the
+model can find it? The first has an exact answer, given by (II.1.1). The
+second is settled by experiment.
+
+## Read the ids
+
+~~~python
+from unicodedata import category
+
+def drop_marks(text):                    # the accent step of uncased BERT
+    return "".join(c for c in text if category(c) != "Mn")
+
+flower, fruit = "ফুল", "ফল"
+print(drop_marks(flower) == fruit)
+print(len(flower), len(fruit))
+~~~
+
+It prints <code>True</code> and <code>3 2</code>: three characters go in, two
+come out, and they spell another word. No error is raised at any point. When a
+model fails in a way that makes no sense, read the ids it was given before
+changing anything else.

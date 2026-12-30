@@ -1,0 +1,56 @@
+---
+id: "II.1.X04"
+kind: exercise
+chapter: "II.1"
+scope: chapter
+variant: limit
+difficulty: 2
+title: "The row nobody reads"
+depends:
+  - "II.1.P03"
+rounding: "Seven significant figures; whole steps."
+hasSolution: true
+verified: true
+snippet: "ii-1-tokenisation-checks.py"
+status: published
+---
+A piece is in the vocabulary and never occurs in the training data. The table
+is not tied, and the optimiser is plain gradient descent with decoupled weight
+decay, at a constant learning rate $\eta=10^{-3}$ and decay $\lambda=0.1$. In
+how many steps does the row halve? What is left of it after $100{,}000$
+steps? What do the rows of all such pieces tend to, and what does a model make
+of them?
+
+<Hint>
+The gradient on the row is zero, so every step multiplies the row by the same
+number. Take logarithms.
+</Hint>
+
+<SolutionToggle>
+
+By (II.1.6) the gradient on the row is zero at every step. Only the decay
+acts:
+
+$$
+\begin{aligned}
+\mat E_v^{(t)}&=(1-\eta\lambda)^t\,\mat E_v^{(0)}\\
+&=(1-10^{-4})^t\,\mat E_v^{(0)}.
+\end{aligned}
+$$
+
+The row halves after $\log\tfrac12/\log(1-10^{-4})=6{,}931$ steps. After
+$100{,}000$ steps the factor is $4.537723\times10^{-5}$, less than one part in
+twenty thousand. The usual approximation, $e^{-\eta\lambda t}=e^{-10}$, gives
+$4.539993\times10^{-5}$. It is close because $\eta\lambda$ is small.
+
+As $t$ grows the row tends to zero wherever it started, and so does the row of
+every other piece that never occurs. They began as different random vectors
+and end as the same one. The tokeniser kept these pieces apart, and training
+has merged them.
+
+A short row is therefore a cheap first sign of a piece that was never taught.
+It is a sign only under these assumptions. Without decay the row keeps its
+starting noise. With a tied table the scoring term of Proposition 3 moves it
+too, and its length alone no longer settles the matter.
+
+</SolutionToggle>

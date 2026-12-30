@@ -1,0 +1,50 @@
+---
+id: "II.1.X05"
+kind: exercise
+chapter: "II.1"
+scope: chapter
+variant: counterexample
+difficulty: 2
+title: "The most frequent pair is not the best pair"
+depends:
+  - "II.1.P02"
+rounding: "Exact integers."
+hasSolution: true
+verified: true
+snippet: "ii-1-tokenisation-checks.py"
+status: published
+---
+A corpus holds `ab` twice, `cd` twice, `abcd` three times and `bc` three
+times, with no end markers. Make two merges of byte-pair encoding and count
+the symbols that are left. Then find two merges that leave fewer. What does
+the greedy rule not see?
+
+<Hint>
+After the first merge, count again. Two of the pairs have lost most of their
+occurrences.
+</Hint>
+
+<SolutionToggle>
+
+The corpus holds $2\cdot2+2\cdot2+3\cdot4+3\cdot2=26$ symbols. The pair `b c`
+occurs six times, and `a b` and `c d` five times each.
+
+**Greedy.** Merge `b c`, and $20$ symbols are left. The merge has used up the
+middle of every `abcd`, so `a b` and `c d` now occur twice each, and the best
+pair left is worth three. The corpus ends at $17$.
+
+**Better.** Merge `a b` for five, and $21$ are left. The pair `c d` has lost
+nothing. Merge it for another five, and the corpus ends at $16$. Trying every
+two merges in every order shows that none leave fewer.
+
+The rule counts what a merge saves now. It does not count what the merge takes
+away from its neighbours: `b c` overlaps both of the other pairs, and they do
+not overlap each other.
+
+The loss is small here, $9$ symbols saved against $10$. Kozma and Voderholzer
+(2024) showed what can be said in general. Finding the best list of merges is
+APX-complete, so no efficient method is likely to come as close to it as one
+likes. The greedy list always saves at least a third of what the best one
+saves.
+
+</SolutionToggle>
