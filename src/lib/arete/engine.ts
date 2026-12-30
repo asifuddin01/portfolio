@@ -1668,9 +1668,14 @@ export function inGym(ctx: Ctx, mv: string, e: number): string {
   return `${fmt(kg)} kg × ${Math.max(1, Math.ceil(repsOf(e, kg) - 0.25))}`;
 }
 
-/** Whether sets of the plan went on the way up to a weight that was right: they are warm-ups, and the hard sets are fewer for it. */
-export const cameLate = (x: Exercise, e: Entry): boolean =>
-  e.r.filter(Boolean).length <= x.s && e.r.some((r, i) => r && r >= least(x) && kgAt(e, i)! > kgAt(e, 0)!);
+/** The weight the card asks of an exercise's first set, null where it knows of none. */
+export const cardKg = (ctx: Ctx, x: Exercise, c: number, w: number): number | null => kgAt(targetFor(ctx, x, c, w), 0);
+/**
+ * Whether sets of the plan went on the way up to a weight that was right, from a lighter one than the card asked for: they are
+ * warm-ups, and the hard sets are fewer for it. Going up from the weight on the card is what the card itself asks for.
+ */
+export const cameLate = (x: Exercise, e: Entry, card: number | null): boolean =>
+  card != null && kgAt(e, 0)! < card && e.r.filter(Boolean).length <= x.s && e.r.some((r, i) => r && r >= least(x) && kgAt(e, i)! > kgAt(e, 0)!);
 
 /** Whether a movement has not gone up in its last three full sessions. */
 export function stuck(ctx: Ctx, mv: string): boolean {
@@ -1710,7 +1715,7 @@ export function advice(ctx: Ctx, now: string, days: readonly Ahead[], cardio: nu
   const latest = [...new Map(recent.filter((p) => estimates(p.x, 0)).map((p) => [p.x.mv, p])).values()];
   const heavy = latest.filter((p) => (p.e.r?.[0] ?? 99) < least(p.x));
   if (heavy.length > 1) out.push({ head: `The first set was too heavy in ${heavy.length} of ${latest.length} exercises`, say: `${names(heavy.map((p) => p.x.mv))}. A first set far under its range leaves less for all the sets after it. The weights are worked out again: start at the one the card says.` });
-  const late = latest.filter(({ x, e }) => cameLate(x, e));
+  const late = latest.filter(({ x, e, c, w }) => cameLate(x, e, cardKg(ctx, x, c, w)));
   if (late.length > 4) out.push({ head: `You came to your weight late in ${late.length} of ${latest.length} exercises`, say: `${names(late.map((p) => p.x.mv))}. Do a light set first and leave it out of the log. Then start at the weight on the card, so that every set counts.` });
   // Left out of a session that was trained, one round and the other where it stands in it twice, and still there when that day comes back.
   const missed = [...new Set([...new Set(recent.map((p) => `${p.c} ${p.w} ${p.day}`))].flatMap((key) => {

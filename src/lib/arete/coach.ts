@@ -1,19 +1,22 @@
 /**
- * The coach: what a small language model is told of the log, and what its
- * answer is held against.
+ * The coach: what the page itself sees in the log and says of it, and what a
+ * language model is told of it.
  *
- * Every number is the engine's. Held against the owner's own sets, a language
- * model guessed the reps to come worse than the page does, so it is never
- * asked for one: it says what several of them have in common and what helps,
- * and answers questions. What comes next is said by the page itself
- * (`comesNext`). It runs in the account the log is kept in (edge/coach.js), and
- * is sent the facts below: what was lifted, without a name or a note of the
- * owner's. A number in its answer that is not among them was made up, and is
- * caught here (`invented`).
+ * What a set, a workout and the whole log show is found by rule and said in the
+ * page's own words: on top of the day (`brief`), on every card after every set
+ * (`cue`) and at the end of the day (`review`). So it is there at once, with no
+ * signal too, and whatever becomes of the model.
+ *
+ * The model reads the whole log after a workout and answers questions. Held
+ * against the owner's own sets, one guessed the reps to come worse than the
+ * page does, so it is never asked for a number. It runs in the account the log
+ * is kept in (edge/coach.js), and is sent the facts below: what was lifted,
+ * without a name or a note of the owner's. A number in its answer that is not
+ * among them was made up, and is caught here (`invented`).
  */
 import {
-  advice, against, bestBefore, blockGoal, bodyweightAt, cameLate, comesBack, dayMinutes, fmt, history, kgAt, lasted, lastTime, liftGoal, logText, lower, plannedVolume, record, rng, session, sessionSets, stuck, taught, targetFor, tenth, tgtText, tiredAt, trend, volume,
-  type Ahead, type Aims, type Ctx, type Entry, type LiftGoal, type Row, type Session, type Versus,
+  advice, against, bestBefore, blockGoal, bodyweightAt, cameLate, cardKg, comesBack, dayMinutes, fit, fmt, got, history, kgAt, kgText, lasted, lastTime, liftGoal, logText, lower, measure, plannedAt, plannedVolume, record, repsAt, rng, session, sessionSets, sinceLast, stuck, taught, targetFor, tenth, tgtText, tiredAt, trend, unitOf, volume,
+  type Ahead, type Aims, type Ctx, type Entry, type LiftGoal, type Point, type Row, type Session, type Versus,
 } from './engine.ts';
 import { AIMS, DAYS, dayList, grouped, phaseOf, sessionKey, type Exercise } from './program.ts';
 import { GROUPS, MOVES } from './moves.ts';
@@ -21,15 +24,14 @@ import { GROUPS, MOVES } from './moves.ts';
 /** A session by its place in the program, and the day it was trained. */
 export interface Place { c: number; w: number; d: number; t?: string }
 
-/** The last session trained, null in an empty log. */
-export function lastTrained(ctx: Ctx): Place | null {
-  const p = history(ctx).at(-1);
-  return p ? { c: p.c, w: p.w, d: p.day, t: p.t } : null;
-}
-
 /** Every session trained, the first first. */
 const trained = (ctx: Ctx): Place[] =>
   [...new Map(history(ctx).map((p) => [sessionKey(p.c, p.w, p.day), { c: p.c, w: p.w, d: p.day, t: p.t }])).values()];
+/** The last session trained. */
+export const lastTrained = (ctx: Ctx): Place | undefined => trained(ctx).at(-1);
+/** The last one that is over: marked complete, or of another day. */
+export const lastOver = (ctx: Ctx, now: string): Place | undefined =>
+  trained(ctx).findLast((p) => p.t !== now || (session(ctx, sessionKey(p.c, p.w, p.d)) as Session).f);
 
 /** A day by its date: a note is read for days, and "tomorrow" is not. */
 const day = (iso?: string): string => (iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }) : 'some day');
@@ -41,34 +43,119 @@ const say = (...parts: (string | false | null | undefined)[]): string => plain(p
  * asks. All of it is said and counted for the model: left to find a reason itself, it took the opposite one as readily.
  */
 const SEEN = {
-  late: ['the first of the planned sets went on a lighter weight than the later ones, so it was a warm-up', 'do one light set first and leave it out of the log, then start at the weight on the card, so that every set counts'],
-  heavy: ['the weight had to come down after the first set, so that one was too heavy', 'start at the weight on the card, which is worked out for all the sets'],
-  under: ['no set came near the planned reps, so the weight was too heavy for them', 'add no weight there yet: stay at the weight on the card and put one more rep on every set first'],
-  over: ['every set went past the planned reps, so the weight was too light', 'take the next weight as soon as the card gives it'],
-  fell: ['the reps fell by three or more from one set to the next at the same weight, most often a sign of too little rest', 'rest a minute longer before the next set'],
+  late: ['the first planned set was a warm-up, lighter than the card asked', 'do the warm-up before the first set and leave it out of the log, so that every set counts'],
+  heavy: ['the first set was heavier than the card asked, and the weight had to come down after it', 'start at the weight on the card, which is worked out for all the sets'],
+  under: ['no set came near the planned reps, so the weight is still too heavy for them', 'add no weight there yet: stay at the weight on the card and put one more rep on every set first'],
+  over: ['every set went past the planned reps, so the weight is too light by now', 'take the next weight as soon as the card gives it'],
+  fell: ['the reps fell by a quarter or more from one set to the next at the same weight, most often from too little rest', 'rest a minute longer before the next set'],
 } as const;
 type Mark = keyof typeof SEEN;
-/** What stood out in the sets of an exercise, and how much: the largest of it is the example to give. One done tired after a drop is weaker for that alone. */
-function seen(x: Exercise, e: Entry): Map<Mark, number> {
+/** Whether the reps fell more from one set to the next than the set before takes out of anybody. */
+const sharp = (from: number, to: number): boolean => from - to >= 3 && to <= from * 0.75;
+/** The sharpest such fall between two sets at one weight. One done tired after a drop is weaker for that alone; and of seconds and steps, three are nothing. */
+function fall(x: Exercise, e: Entry): [from: number, to: number] | null {
+  const sets = e.r.flatMap((r, i) => (r && !tiredAt(e, i) ? [{ r, kg: kgAt(e, i) }] : []));
+  const all = sets.flatMap((s, i): [number, number][] => (i && sets[i - 1].kg === s.kg && sharp(sets[i - 1].r, s.r) ? [[sets[i - 1].r, s.r]] : []));
+  return (!unitOf(x) && all.sort((a, b) => a[1] / a[0] - b[1] / b[0])[0]) || null;
+}
+/** What stood out in the sets of an exercise, and how much: the largest of it is the example to give. `card` is the weight its card asked of the first. */
+function seen(x: Exercise, e: Entry, card: number | null): Map<Mark, number> {
   const sets = e.r.flatMap((r, i) => (r && !tiredAt(e, i) ? [{ r, kg: kgAt(e, i) ?? 0 }] : []));
   const out = new Map<Mark, number>();
   if (x.lo == null || x.hi == null || !sets.length) return out;
   const [kgs, reps] = [sets.map((s) => s.kg), sets.map((s) => s.r)];
-  const [top, best] = [Math.max(...kgs), Math.max(...reps)];
-  const fall = Math.max(...sets.map((s, i) => (i && kgs[i - 1] === s.kg ? reps[i - 1] - s.r : 0)));
-  if (cameLate(x, e)) out.set('late', 1 - kgs[0] / top);
-  else if (kgs[0] > kgs.at(-1)!) out.set('heavy', 1 - kgs.at(-1)! / kgs[0]);
+  const best = Math.max(...reps);
+  const fell = fall(x, e);
+  if (cameLate(x, e, card)) out.set('late', 1 - kgs[0] / Math.max(...kgs));
+  else if (card != null && kgs[0] > card && kgs[0] > kgs.at(-1)!) out.set('heavy', 1 - kgs.at(-1)! / kgs[0]);
   if (best < x.lo - 1) out.set('under', 1 - best / x.lo);
   else if (Math.min(...reps) > x.hi) out.set('over', best / x.hi);
-  if (fall >= 3) out.set('fell', fall);
+  if (fell) out.set('fell', 1 - fell[1] / fell[0]);
   return out;
 }
 
 /** Every exercise done in a session, with what stood out in it. */
 const marksOf = (ctx: Ctx, { c, w, d }: Place): Map<Exercise, Map<Mark, number>> => {
   const done = (session(ctx, sessionKey(c, w, d)) as Session | null)?.x;
-  return new Map(dayList(w, d, c).flatMap((x) => (done?.[x.id]?.r?.some(Boolean) ? [[x, seen(x, done[x.id])] as const] : [])));
+  return new Map(dayList(w, d, c).flatMap((x) => (done?.[x.id]?.r?.some(Boolean) ? [[x, seen(x, done[x.id], cardKg(ctx, x, c, w))] as const] : [])));
 };
+
+/** An exercise the last time before a session, the light weeks left out: they are no measure. */
+const before = (ctx: Ctx, x: Exercise, c: number, w: number): Point | undefined =>
+  lastTime(history(ctx, x.mv).filter((p) => phaseOf(p.w) !== 'deload'), x, c, w);
+
+/** Whether an exercise needs a minute more between its sets: its reps fell sharply the last time, or do so now. */
+export function slower(ctx: Ctx, x: Exercise, c: number, w: number): boolean {
+  const [e, was] = [got(ctx, c, x, w), before(ctx, x, c, w)];
+  return phaseOf(w) !== 'deload' && !!((e && fall(x, e)) || (was && fall(was.x, was.e)));
+}
+
+/**
+ * What the coach says on the card of an exercise: before its first set, what the last time showed and what to do about it;
+ * after each set, how that one went; and with all of them in, what they have in common. Nothing in a light week.
+ */
+export function cue(ctx: Ctx, ex: Exercise, c: number, w: number): string {
+  if (phaseOf(w) === 'deload') return '';
+  const x = fit(ctx, ex);
+  const t = targetFor(ctx, ex, c, w);
+  const [e, was] = [got(ctx, c, ex, w), before(ctx, ex, c, w)];
+  const reps = (n: number): string => `${n}${unitOf(x) || (n === 1 ? ' rep' : ' reps')}`;
+  const kg = (L: Entry | typeof t, i = 0): string => kgText(x, kgAt(L, i)!);
+  /** What stood out in these sets, and what to do about it; `asked` is the weight the card had for the first. Never against the card of now, which goes by more than this. */
+  const said = (y: Exercise, L: Entry, asked: number | null, then: boolean): string => {
+    const [marks, fell, card] = [seen(y, L, asked), fall(y, L), kgAt(t, 0)];
+    const to = then && card != null ? Math.sign(card - (kgAt(L, 0) ?? 0)) : 0; // which way the card goes from there
+    const help = x.k === 'as';
+    const [last, next] = then ? ['Last time ', 'This time '] : ['', 'Next time '];
+    const out = marks.has('heavy') && (!then || to < 0) ? `${kg(L)} was too ${help ? 'little' : 'much'} for the first set. ${next}start at ${then ? kg(t) : 'the weight on the card'}.`
+      : marks.has('late') && (!then || to > 0) ? `the first set, at ${kg(L)}, was a warm-up. ${next}do it before and leave it out of the log${then ? `, then start at ${kg(t)}` : ', so that every set counts'}.`
+      : marks.has('fell') ? `the reps fell from ${fell![0]} to ${fell![1]}. ${next}rest a minute longer between the sets: the timer adds it.`
+      : marks.has('under') && to <= 0 ? `no set reached ${reps(y.lo!)}. ${to ? `So the card asks for ${help ? 'more help' : 'less weight'}` : `Get one more on every set before you ${help ? 'take less help' : 'add weight'}`}.`
+      : marks.has('over') && (!then || to > 0) ? `every set went past ${reps(y.hi!)}. ${to ? `So the card asks for ${help ? 'less help' : 'more weight'}` : 'Take the next weight as soon as the card gives it'}.` : '';
+    return out && last + (then && !/^\d/.test(out) ? out : out.charAt(0).toUpperCase() + out.slice(1));
+  };
+  if (!e) {
+    if (!was) {
+      return `New to you. ${t.kg ? 'Do the first set at this weight, and the card sets the others by it.'
+        : t.kg === 0 || unitOf(x) || x.lo == null ? 'What you do today is what the next time has to beat.' : 'Feel your way with light sets, and log only the hard ones.'}`;
+    }
+    const stood = said(was.x, was.e, cardKg(ctx, was.x, was.c, was.w), true);
+    if (stood) return stood;
+    if (stuck(ctx, x.mv)) return 'No gain in three sessions. Do one set less today, and give every one of them all you have.';
+    const went = sinceLast(ctx, was);
+    // The fewest reps that would be a new best, where one set is enough for it.
+    const best = bestBefore(ctx, x.mv, c, w, x.day) ?? Infinity;
+    const [asked, top] = [t.r[0] ?? 0, Math.max(t.r[0] ?? 0, x.hi ?? 0)];
+    const n = Array.from({ length: top }, (_, i) => i + 1).find((r) => measure(ctx, x, { kg: kgAt(t, 0), r: [r] }) > best);
+    return (went?.d ? `The last time went ${went.d > 0 ? 'up' : 'down'}: ${went.say}. ` : '')
+      + (n && n > asked - 3 ? `${n > asked ? `The card asks for ${asked}: ` : ''}${reps(n)} on the first set ${n === 1 ? 'is' : 'are'} a new best.`
+        : measure(ctx, x, t) > best ? 'Make the target and it is a new best.' : 'Every rep past the target brings the next weight closer.');
+  }
+  if (e.d) return 'Done as planned. Type the reps too, and the next target goes by them.';
+  const n = Math.min(t.n ?? x.s, e.r.length || x.s);
+  const done = e.r.flatMap((r, i) => (r ? [i] : []));
+  if (done.length < n) {
+    const i = done.at(-1)!;
+    const [v, asked, then] = [e.r[i]!, repsAt(ctx, x, t, e, i), was?.e.r[i]];
+    const from = e.r[i - 1];
+    if (from && !unitOf(x) && !tiredAt(e, i) && kgAt(e, i) === kgAt(e, i - 1) && sharp(from, v)) return `${reps(v)}, ${from - v} fewer than the set before. Rest a minute longer before the next one: the timer adds it.`;
+    const off = asked == null ? 0 : v - asked;
+    const more = then && tiredAt(e, i) === tiredAt(was!.e, i) ? (kgAt(e, i) ?? 0) - (kgAt(was!.e, i) ?? 0) : null;
+    return [
+      [
+        reps(v),
+        asked == null ? '' : off > 0 ? `${off} more than asked` : off < 0 ? `${-off} short of the ${asked} asked` : 'just as asked',
+        more == null ? '' : more > 0 ? (x.k === 'as' ? 'with less help than the last time' : `at ${fmt(more)} kg more than the last time`) : more < 0 ? '' : v === then ? 'the same as the last time' : `${Math.abs(v - then!)} ${v > then! ? 'more' : 'fewer'} than the last time`,
+      ].filter(Boolean).join(', '),
+      t.up && done.length === n - 1 ? 'One set left: go on until no clean rep is left' : '',
+    ].filter(Boolean).map((s) => `${s}.`).join(' ');
+  }
+  // Held against the plan, not against the rep more that a good set asks of the next one.
+  const held = done.flatMap((i) => { const r = i < n ? plannedAt(ctx, x, t, e, i) : null; return r == null ? [] : [e.r[i]! >= r]; });
+  const [asked, met] = [held.length, held.filter(Boolean).length];
+  return said(x, e, kgAt(t, 0), false)
+    || (!asked ? 'All the sets are in.' : met === asked ? 'Every set met its target.' : `${met || 'None'} of ${met ? '' : 'the '}${asked} sets met ${met > 1 ? 'their' : 'its'} target.`);
+}
 
 /** What several exercises of a session have in common, the most frequent first, each with the one that shows it best in front. Nothing in a light week: it is light on purpose. */
 function shared(ctx: Ctx, at: Place): { k: Mark; of: Exercise[] }[] {
@@ -87,6 +174,41 @@ const called = (list: readonly Exercise[], x: Exercise): string =>
 function rightAfter(c: number, w: number, x: Exercise): Exercise | null {
   const row = grouped(dayList(w, x.day, c)).find((g) => g.some((y) => y.id === x.id)) ?? [];
   return row[row.findIndex((y) => y.id === x.id) - 1] ?? null;
+}
+
+/** What an exercise is asked for when it comes back, in its own place where that day still has it. */
+function nextOf(ctx: Ctx, back: ReturnType<typeof comesBack>, x: Exercise): string {
+  const n = back.get(x.mv);
+  const y = n && (dayList(n.w, n.d, n.c).find((o) => o.id === x.id) ?? n.x);
+  return y ? tgtText(y, targetFor(ctx, y, n.c, n.w)) : '';
+}
+
+/** Lines of the coach, each with its label. */
+export type Said = [label: string, say: string][];
+/** What the page sees in a workout: what several exercises have in common, what helps, and the one that shows it best with its sets. Null after a light week's. */
+function noted(ctx: Ctx, at: Place): { see: string; help: string; x?: Exercise; did?: string } | null {
+  const marks = marksOf(ctx, at);
+  if (marks.size < 2 || phaseOf(at.w) === 'deload') return null; // one exercise is not a workout yet
+  const [first] = shared(ctx, at);
+  if (!first) {
+    const went = against(ctx, at.c, at.w, at.d);
+    const up = went.filter((v) => v.d > 0).length;
+    return { see: `${went.length ? `${up || 'None'} of ${went.length} exercises went better than the time before.` : 'The first time through this day.'} No weak spot showed in more than one.`, help: 'Go on like this: the weight on the card, and every rep there is on the last set.' };
+  }
+  const [x] = first.of;
+  const [why, help] = SEEN[first.k];
+  const { kg, k, r } = (session(ctx, sessionKey(at.c, at.w, at.d)) as Session).x![x.id];
+  return { see: `In ${first.of.length} of ${marks.size} exercises ${why}.`, help: `${help.charAt(0).toUpperCase()}${help.slice(1)}.`, x, did: logText(x, { kg, k, r }) };
+}
+
+/** The coach after a workout: what it showed, and what to do about it the next time. Nothing after one of a light week. */
+export function review(ctx: Ctx, at: Place, days: readonly Ahead[]): Said {
+  const n = noted(ctx, at);
+  const next = n?.x && nextOf(ctx, comesBack(days), n.x);
+  return n ? [
+    ['What I see', `${n.see}${n.x ? ` The ${lower(n.x.name)} shows it best: ${n.did}.` : ''}`],
+    ['Next time', `${n.help}${next ? ` Target for the ${lower(n.x!.name)}: ${lower(next)}.` : ''}`],
+  ] : [];
 }
 
 /** A step up or down in a few words: the estimated max where it went that way too, else the weight or the reps. */
@@ -108,9 +230,8 @@ export function sessionFacts(ctx: Ctx, at: Place, days: readonly Ahead[]): strin
   const best = history(ctx).filter((p) => p.c === c && p.w === w && p.day === d && p.m > (bestBefore(ctx, p.x.mv, c, w, d) ?? Infinity)).map((p) => p.x).filter((x, i, all) => all.findIndex((y) => y.mv === x.mv) === i);
   const marks = marksOf(ctx, at);
   const asked = (x: Exercise): string => {
-    const n = back.get(x.mv);
-    const y = n && (dayList(n.w, n.d, n.c).find((o) => o.id === x.id) ?? n.x);
-    return y ? `next time ${tgtText(y, targetFor(ctx, y, n.c, n.w))}` : '';
+    const next = nextOf(ctx, back, x);
+    return next && `next time ${next}`;
   };
   /** An exercise as the example of a thing, with all that is to be said of it. */
   const show = (x: Exercise): string => `${x.name} shows it best: ${plain(logText(x, s.x![x.id]))} for ${rng(x)} reps${asked(x) && `, and ${plain(asked(x))}`}.`;
@@ -161,9 +282,9 @@ const goalsAhead = (ctx: Ctx, days: readonly Ahead[], now: string, aims: Aims): 
     .sort((a, b) => a.steps[0].t.localeCompare(b.steps[0].t));
 const toward = (g: LiftGoal): string => `${g.steps[0].say}, about ${day(g.steps[0].t)}`;
 
-/** The workout that comes next: where to start, and which goal it brings closer. In the page's own words, as a model took the day of another goal, or gave a goal to the wrong lift. */
-export function comesNext(ctx: Ctx, days: readonly Ahead[], now: string, aims: Aims = {}): string {
-  const { c, w, d, t } = days[0];
+/** Where to start in the first of these workouts, and which goal it brings closer. In the page's own words, as a model took the day of another goal, or gave a goal to the wrong lift. */
+function startWith(ctx: Ctx, days: readonly Ahead[], now: string, aims: Aims): string {
+  const { c, w, d } = days[0];
   const list = dayList(w, d, c);
   const light = phaseOf(w) === 'deload'; // it moves no goal, and is not meant to
   const goals = light ? [] : goalsAhead(ctx, days, now, aims);
@@ -173,12 +294,32 @@ export function comesNext(ctx: Ctx, days: readonly Ahead[], now: string, aims: A
   const g = main ? goal(main) : goals[0];
   const at = (x: Exercise): string => `${lower(x.name)} at ${lower(tgtText(x, targetFor(ctx, x, c, w)))}`;
   return [
-    `Day ${d}, ${DAYS[d - 1].name}, on ${day(t)}${light ? ', in the light week' : ''}.`,
     list[0] && `Start with the ${at(list[0])}.`,
     g && (main
-      ? `${main === list[0] ? 'That' : `The ${at(main)}`} brings your goal for the ${lower(MOVES[g.mv].name)} closer: ${toward(g)}.`
+      ? `${main === list[0] ? 'That' : `The ${at(main)}`} brings your goal${main.mv === g.mv ? '' : ` for the ${lower(MOVES[g.mv].name)}`} closer: ${toward(g)}.`
       : `No lift of that day moves a goal. The closest is your ${lower(MOVES[g.mv].name)}: ${toward(g)}.`),
   ].filter(Boolean).join(' ');
+}
+
+/** The workout that comes next, and where to start in it. */
+export function comesNext(ctx: Ctx, days: readonly Ahead[], now: string, aims: Aims = {}): string {
+  const { w, d, t } = days[0];
+  return `Day ${d}, ${DAYS[d - 1].name}, on ${day(t)}${phaseOf(w) === 'deload' ? ', in the light week' : ''}. ${startWith(ctx, days, now, aims)}`.trim();
+}
+
+/** The coach on top of a workout, before it and during it: what that day showed the last time, what to do about it, and until the first set is in where to start. Nothing in a light week. */
+export function brief(ctx: Ctx, at: Place, days: readonly Ahead[], now: string, aims: Aims = {}): Said {
+  const list = dayList(at.w, at.d, at.c);
+  if (phaseOf(at.w) === 'deload' || !list.length) return [];
+  const was = trained(ctx).findLast((p) => p.d === at.d && (p.c - at.c || p.w - at.w) < 0 && phaseOf(p.w) !== 'deload');
+  const n = was && noted(ctx, was);
+  return [
+    ...(n ? [
+      [`Last time, ${day(was.t)}`, n.see],
+      ['This time', `${n.help}${n.x && list.some((x) => x.mv === n.x!.mv) ? ` Watch the ${lower(n.x.name)} most: it went ${n.did}.` : ''}`],
+    ] as Said : []),
+    ...(list.some((x) => got(ctx, at.c, x, at.w)) ? [] : [['Where to start', startWith(ctx, [{ ...at, t: now }, ...days], now, aims)]] as Said),
+  ];
 }
 
 /** What comes next: the workout and its targets, the goals and their days, and how the week and the body stand. */
@@ -215,7 +356,12 @@ export function recordFacts(ctx: Ctx, days: readonly Ahead[], now: string, cardi
     return [`- The exercise that ${went} most: ${most ?? 'none'}.`, ...(rest.length ? [`- Others that ${went}: ${rest.join(', ')}.`] : [])];
   };
   const flat = rows.filter((r) => stuck(ctx, r.mv)).map((r) => MOVES[r.mv].name);
-  const latest = [...new Map(trained(ctx).map((p) => [p.d, p])).values()].sort((a, b) => a.t!.localeCompare(b.t!));
+  const all = trained(ctx);
+  const latest = [...new Map(all.map((p) => [p.d, p])).values()].sort((a, b) => a.t!.localeCompare(b.t!));
+  // What comes back in one workout after another: only counted over all of them does it show.
+  const heavy = all.filter((p) => phaseOf(p.w) !== 'deload').map((p) => ({ p, marks: [...marksOf(ctx, p)] }));
+  const times = (k: Mark, of = heavy) => of.flatMap(({ p, marks }) => marks.flatMap(([x, m]) => (m.has(k) ? [{ p, x, much: m.get(k)! }] : [])));
+  const habits = (Object.keys(SEEN) as Mark[]).map((k) => ({ k, of: times(k).sort((a, b) => b.much - a.much) })).filter(({ of }) => of.length > 1).sort((a, b) => b.of.length - a.of.length);
   return [
     `TODAY is ${day(now)}.`,
     'HOW THE EXERCISES STAND, the last time against the time before:',
@@ -223,6 +369,8 @@ export function recordFacts(ctx: Ctx, days: readonly Ahead[], now: string, cardi
     ...moved(1, 'grew'),
     ...moved(-1, 'fell'),
     `- Done only once, so with nothing to compare: ${rows.filter((r) => !r.was).length} exercises.`,
+    `HABITS, counted over all ${heavy.length} workouts so far, in which ${heavy.reduce((n, { marks }) => n + marks.length, 0)} exercises were done, the most frequent first:`,
+    ...(habits.length ? habits.map(({ k, of }) => `- In ${of.length} exercises ${SEEN[k][0]}, ${times(k, heavy.slice(-3)).length || 'none'} of these in the last three workouts. Most of all in ${of[0].x.name} on ${day(of[0].p.t)}: ${logText(of[0].x, session(ctx, sessionKey(of[0].p.c, of[0].p.w, of[0].p.d))!.x![of[0].x.id])}. What helps: ${SEEN[k][1]}.`) : ['- None: nothing went wrong twice.']),
     'HOW THE LAST WORKOUT OF EACH DAY WENT:',
     ...latest.map((p) => {
       const { done, planned } = sessionSets(ctx, p.c, p.w, p.d);
@@ -247,21 +395,23 @@ export function recordFacts(ctx: Ctx, days: readonly Ahead[], now: string, cardi
   ].join('\n');
 }
 
-/** What the model is told to be, and to write. The example is of a pattern the page never finds, as a small model copies what it can. */
+/** What the model is told to be, and to write. The examples are of things the page never finds, as a model copies what it can. */
 const COACH =
   'You are a strength coach. You write to the lifter whose training log is summed up below, and call them "you". ' +
   'A program has already worked out every number, pattern and reason. Copy numbers from the facts exactly as they stand there, each with the exercise it belongs to; never work out or guess one. ' +
   'The lifter wants maximum strength and muscle and trains to failure, so never tell them to take it easy, but for a light week. ' +
   'Short sentences and everyday words: English is not their first language. No greeting, no headings, no bold type.\n\n';
 export const TASKS = {
-  note:
+  view:
     COACH +
-    'Write exactly two lines, each of two short sentences:\n' +
-    'I see: the first of the patterns, said simply: in how many exercises, the reason, and the exercise that shows it best with its sets.\n' +
-    'Change: what helps, as one clear order, and what that exercise is asked for the next time.\n\n' +
+    'Read the whole log and write exactly three lines, each of one or two short sentences:\n' +
+    'Going well: what has grown most so far, with its numbers.\n' +
+    'In the way: the one thing that costs this lifter most, seen over all the workouts and not only the last, with how often it showed and the exercise that shows it best.\n' +
+    'Do first: what helps against that, as one clear order for the next workout, and the goal that is closest with its day.\n\n' +
     'This is how it reads for another lifter:\n' +
-    'I see: You left out the last set in 3 of 12 exercises, because the time ran out. The leg curl shows it best: 30 kg × 11 · 10, then nothing.\n' +
-    'Change: Do the exercise you cut short first, while there is time. The leg curl is then 30 kg × 12 · 11 · 11.',
+    'Going well: Your front squat grew most, by 3 reps since the time before.\n' +
+    'In the way: You left out the last set in 9 of 40 exercises. The leg curl shows it best: 30 kg × 11 · 10, then nothing.\n' +
+    'Do first: Do the exercise you cut short first, while there is time. Your closest goal is 90 kg on the front squat, about 3 March.',
   ask:
     COACH +
     'Answer the question at the end in two to four sentences, from the facts alone: the answer first, then the numbers that show it, then what to do about it where the facts say so. ' +
@@ -289,12 +439,10 @@ export function invented(answer: string, facts: string): string[] {
   }))];
 }
 
-/** A note taken apart into its lines, each with its label; null where it is not in the shape asked for. */
-export function noteLines(text: string): [label: string, say: string][] | null {
-  const out = text.split('\n').flatMap((l): [string, string][] => {
-    const m = /^\W*(I see|Change)\W*:\W*(.+)$/i.exec(l.trim());
+/** What the model says of the whole log, line by line with its label. */
+export const viewLines = (text: string): Said =>
+  text.split('\n').flatMap((l): Said => {
+    const m = /^\W*(Going well|In the way|Do first)\W*:\W*(.+)$/i.exec(l.trim());
     const said = m?.[2].replaceAll('**', '').trim();
     return m && said ? [[m[1], said.charAt(0).toUpperCase() + said.slice(1)]] : [];
   });
-  return out.length === 2 ? out : null;
-}

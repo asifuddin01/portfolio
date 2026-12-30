@@ -22,7 +22,7 @@ import {
   logText, lastLog, tonnage, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp, dayMinutes, weekOrder, weekWords, trend, tapeDay, tapeSteps, cardioWeek, liftTrend, verdict, fromHere, repsAt, stranded, fit, strength,
   nextSet, upNow, setText, wasText, daily, stuck, versus, against, ahead, blockGoal, record, pace, liftGoal, inGym, advice, openAt, taught, tenth, offBy, holds, measure,
 } from '../src/lib/arete/engine.ts';
-import { aheadFacts, comesNext, invented, lastTrained, noteLines, recordFacts, sessionFacts } from '../src/lib/arete/coach.ts';
+import { aheadFacts, brief, comesNext, cue, invented, lastOver, lastTrained, recordFacts, review, sessionFacts, slower, viewLines } from '../src/lib/arete/coach.ts';
 
 let passed = 0;
 const check = (name, fn) => {
@@ -646,7 +646,7 @@ check('a set done tired after a drop counts as work, and against nothing', () =>
   const pause = ctxOf({ 'A1-3': { 2: { kg: 40, r: [12, 11, 10], k: [null, 35, null], dr: [{ kg: null, r: 6, i: 1 }] } } });
   assert.equal(tonnage(pause, 1, 2, 1), 40 * 22 + 35 * 11 + 35 * 6, 'a rest-pause is at the weight of the set it followed');
   const facts = (ctx) => sessionFacts(ctx, lastTrained(ctx), []);
-  const fell = /reps fell by three or more/;
+  const fell = /reps fell by a quarter or more/;
   const both = (dr) => ({ docs: { 's:c1-w2-d1': { t: '2026-01-08', x: Object.fromEntries(['A1-1', 'A1-3'].map((id) => [id, { kg: 60, r: [9, 9, 5], dr }])) } }, lifts: LIFTS });
   assert.deepEqual([fell.test(facts(both())), fell.test(facts(both([D])))], [true, false], 'nor is the coach told that the rest was too short');
 });
@@ -887,13 +887,15 @@ check('what the log says to do next', () => {
   const later = say(day, '2026-01-13');
   applyEdits({});
   assert.deepEqual(later, ['The first set was too heavy in 2 of 3 exercises']);
-  // The weight that was right came only after the first set, in five of six.
+  // The weight that was right came only after the first set, in five of six: late where the card had asked for it from the start.
   const o = null;
-  const climb = dated(ctxOf({
-    'A1-1': { 2: { kg: 60, r: [8, 8, 8], k: [50, o, o] } }, 'A1-3': { 2: { kg: 40, r: [12, 10, 10], k: [35, o, o] } }, 'A1-4': { 2: { kg: 30, r: [12, 9], k: [25, o] } },
-    'A2-1': { 2: { kg: 100, r: [6, 5], k: [90, o] } }, 'A3-1': { 2: { kg: 50, r: [8, 8, 8], k: [40, o, o] } }, 'A4-6': { 2: [40, [12, 11, 10, 10]] },
-  }, 1, { 'b:2026-01-12': { bw: 80, wa: 90, ar: 40 } }));
-  assert.ok(say(climb, '2026-01-13').includes('You came to your weight late in 5 of 6 exercises'), say(climb, '2026-01-13').join(' | '));
+  const week1 = { 'A1-1': [60, [8, 8, 8]], 'A1-3': [40, [10, 10, 10]], 'A1-4': [30, [10, 9]], 'A2-1': [100, [5, 5]], 'A3-1': [50, [7, 7, 7]], 'A4-6': [40, [11, 11, 10, 10]] };
+  const climb = (part = 1) => dated(ctxOf(Object.fromEntries(Object.entries({
+    'A1-1': { kg: 60, r: [8, 8, 8], k: [50, o, o] }, 'A1-3': { kg: 40, r: [12, 10, 10], k: [35, o, o] }, 'A1-4': { kg: 30, r: [12, 9], k: [25, o] },
+    'A2-1': { kg: 100, r: [6, 5], k: [90, o] }, 'A3-1': { kg: 50, r: [8, 8, 8], k: [40, o, o] }, 'A4-6': [40, [12, 11, 10, 10]],
+  }).map(([id, e]) => [id, { 1: [week1[id][0] * part, week1[id][1]], 2: e }])), 1, { 'b:2026-01-12': { bw: 80, wa: 90, ar: 40 } }));
+  assert.ok(say(climb(), '2026-01-13').includes('You came to your weight late in 5 of 6 exercises'), say(climb(), '2026-01-13').join(' | '));
+  assert.ok(!say(climb(0.75), '2026-01-13').some((t) => /late/.test(t)), 'going up from the weight on the card is what the card asks for');
   // The next session asks for more than the best so far.
   const next3 = dated(ctxOf({ 'A3-1': { 1: [60, [6, 6, 6]] }, 'A2-1': { 2: [100, [5, 5]] } }, 1, { 'b:2026-01-12': { bw: 80, wa: 90 } }));
   assert.ok(say(next3, '2026-01-14').includes('1 record within reach'), say(next3, '2026-01-14').join(' | '));
@@ -907,7 +909,7 @@ check('the coach is told what was done, counted and compared, and no number of i
   ctx.docs['s:c1-w2-d1'].x['A1-4'].n = 'my shoulder hurt';
   const at = lastTrained(ctx);
   assert.deepEqual(at, { c: 1, w: 2, d: 1, t: '2026-01-12' });
-  assert.equal(lastTrained({ docs: {}, lifts: {} }), null);
+  assert.equal(lastTrained({ docs: {}, lifts: {} }), undefined);
   const days = ahead(ctx, [2, 5], '2026-01-12');
   const said = sessionFacts(ctx, at, days);
   assert.match(said, /^LAST WORKOUT \(12 January\): Day 1, .*week 2 of 12/);
@@ -918,7 +920,7 @@ check('the coach is told what was done, counted and compared, and no number of i
   // What several exercises share is counted, with its reason and the one that shows it best, so that the model has none to find.
   assert.match(said, new RegExp(`- Nothing went wrong in two exercises or more\\. 1 of 2 went better than the last time\\. ${EX['A1-1'].name} shows it best: 80 kg × 8 · 9 · 8 for [^.]+ reps, and next time `), 'one of them is no pattern');
   Object.assign(ctx.docs['s:c1-w2-d1'].x, { 'A1-2': { kg: 100, r: [2, 2, 2] } });
-  assert.match(sessionFacts(ctx, at, days), new RegExp(`- In 2 of 4 exercises no set came near the planned reps, so the weight was too heavy for them\\. ${EX['A1-2'].name} shows it best: 100 kg × 2 · 2 · 2 for [^.]+ reps, and next time [^A]+ Also ${EX['A1-3'].name}, a second time that day\\.`));
+  assert.match(sessionFacts(ctx, at, days), new RegExp(`- In 2 of 4 exercises no set came near the planned reps, so the weight is still too heavy for them\\. ${EX['A1-2'].name} shows it best: 100 kg × 2 · 2 · 2 for [^.]+ reps, and next time [^A]+ Also ${EX['A1-3'].name}, a second time that day\\.`));
   assert.ok(!said.includes('shoulder hurt'), "the owner's own notes stay on the page");
   // Sets past their range say nothing in a week that is light on purpose.
   ctx.docs['s:c1-w6-d1'] = { x: { 'A1-1': { kg: 60, r: [15, 15] }, 'A1-3': { kg: 30, r: [20, 20] } }, t: '2026-02-09', f: true };
@@ -943,8 +945,69 @@ check('the coach is told what was done, counted and compared, and no number of i
   assert.deepEqual(invented('Step up to 42.5 kg in the superset.', facts), [], '"up" is no exercise');
   assert.deepEqual(invented('You get there about 5 June.', facts), ['5 june'], 'nor is that day in it');
   MOVES['press-a'].name = MOVES.curl.name = kept;
-  assert.deepEqual(noteLines('I see: more reps.\n**Change:** start heavier.\n- Next: the squat.'), [['I see', 'More reps.'], ['Change', 'Start heavier.']]);
-  assert.equal(noteLines('Great job today!'), null);
+  assert.deepEqual(viewLines('Going well: more reps.\n**In the way:** the rest.\n- Next: the squat.\nDo first: rest longer.'), [['Going well', 'More reps.'], ['In the way', 'The rest.'], ['Do first', 'Rest longer.']]);
+  assert.deepEqual(viewLines('Great job today!'), []);
+});
+
+check('the coach speaks on every card at every set, on top of the day and at its end', () => {
+  const [flat, held] = [EX['A1-3'], EX['A1-1']]; // 3 × 8–12 on a machine, 3 × 6–10 with a barbell
+  // The first time: what there is to go by.
+  assert.match(cue(ctxOf({}), held, 1, 1), /^New to you\. Do the first set at this weight/);
+  assert.match(cue(ctxOf({}), flat, 1, 1), /^New to you\. Feel your way/);
+  assert.match(cue(ctxOf({}), EX['A5-10'], 1, 1), /^New to you\. What you do today/);
+  // The reps fell the last time: said before the first set, and the timer has its minute more.
+  const week = (e2, e1 = { 'A1-3': [40, [12, 12, 7]], 'A1-1': [60, [8, 8, 8]] }) => {
+    const ctx = ctxOf(Object.fromEntries(Object.entries(e1).map(([id, e]) => [id, { 1: e, ...(e2?.[id] ? { 2: e2[id] } : {}) }])));
+    ctx.docs['s:c1-w1-d1'].t = '2026-01-05';
+    if (e2) ctx.docs['s:c1-w2-d1'].t = '2026-01-12';
+    return ctx;
+  };
+  assert.equal(cue(week(), flat, 1, 2), 'Last time the reps fell from 12 to 7. This time rest a minute longer between the sets: the timer adds it.');
+  assert.deepEqual([slower(week(), flat, 1, 2), slower(week(), held, 1, 2), slower(week(), flat, 1, 6)], [true, false, false]);
+  assert.equal(cue(week(), held, 1, 2), 'The card asks for 6: 7 reps on the first set are a new best.', 'at 62.5 kg, after 60 for 8');
+  assert.equal(cue(week(null, { 'A1-1': [60, [8, 7, 6]] }), held, 1, 2), '9 reps on the first set are a new best.');
+  // Never against the card: it goes up where every set was past its reps, and stays where the next weight is too far off.
+  const past = (kg, r, x = held) => cue(week(null, { [x.id]: [kg, r] }), x, 1, 2);
+  assert.equal(past(60, [12, 12, 12]), 'Last time every set went past 10 reps. So the card asks for more weight.');
+  assert.equal(past(2.5, [12, 12, 12]), '13 reps on the first set are a new best.');
+  assert.equal(past(60, [4, 4, 4]), 'Last time no set reached 6 reps. So the card asks for less weight.');
+  assert.match(past(-20, [6, 6, 6], { ...flat, k: 'as' }), /help/, 'help on a machine is no weight');
+  // After each set how it went, and with the last one ahead that it goes all the way.
+  const after = (r, id = 'A1-3', k) => cue(week({ [id]: { kg: id === 'A1-3' ? 40 : 62.5, r, ...(k ? { k } : {}) } }), { ...EX[id], t: 'Last set to failure' }, 1, 2);
+  assert.equal(after([10, null, null]), '10 reps, 2 short of the 12 asked, 2 fewer than the last time.');
+  assert.equal(after([12, 12, null]), '12 reps, just as asked, the same as the last time. One set left: go on until no clean rep is left.');
+  assert.equal(after([12, 8, null]), '8 reps, 4 fewer than the set before. Rest a minute longer before the next one: the timer adds it.');
+  assert.equal(after([11, null, null], 'A1-1', [65, null, null]).split(', ').at(-1), 'at 5 kg more than the last time.');
+  // All of them in: what they have in common, held against what the card had asked.
+  assert.equal(after([12, 12, 8]), 'The reps fell from 12 to 8. Next time rest a minute longer between the sets: the timer adds it.');
+  assert.deepEqual([[6, 6, 6], [7, 6, 6], [6, 6, 5]].map((r) => after(r, 'A1-1')), ['Every set met its target.', 'Every set met its target.', '2 of 3 sets met their target.']);
+  assert.match(after([10, 9, 9], 'A1-1', [50, null, null]), /^The first set, at 50 kg, was a warm-up\. Next time do it before/);
+  assert.doesNotMatch(after([9, 8, 8], 'A1-1', [null, 67.5, 67.5]), /warm-up/, 'the first one was at the weight on the card');
+  assert.match(after([3, 9, 9], 'A1-1', [80, null, null]), /^80 kg was too much for the first set\. Next time start at the weight on the card/);
+  assert.equal(cue(week(), flat, 1, 6), '', 'a light week is light on purpose');
+
+  // On top of the day: what it showed the last time, and until the first set is in where to start.
+  const both = { 'A1-3': [40, [12, 12, 7]], 'A1-1': [60, [10, 9, 6]] };
+  const at = { c: 1, w: 2, d: 1 };
+  const top = (ctx, p = at) => brief(ctx, p, ahead(ctx, [2, 5], '2026-01-12'), '2026-01-12');
+  const said = top(week(null, both));
+  assert.deepEqual(said.map(([head]) => head), ['Last time, 5 January', 'This time', 'Where to start']);
+  assert.match(said[0][1], /^In 2 of 2 exercises the reps fell by a quarter or more/);
+  assert.match(said[1][1], /Watch the exercise A1-3 most: it went 40 kg × 12 · 12 · 7\.$/);
+  assert.match(said[2][1], /^Start with the exercise A1-1 at 60 kg × /);
+  assert.deepEqual(top(week({ 'A1-1': [60, [10]] }, both)).map(([head]) => head), ['Last time, 5 January', 'This time']);
+  assert.deepEqual(top(week(null, both), { ...at, w: 6 }), [], 'and none in a light week');
+  // At its end, once two exercises are in; the model reads the log after a workout that is over.
+  const now = week({ 'A1-1': [60, [10, 9, 6]] }, both);
+  assert.deepEqual(review(now, lastTrained(now), []), []);
+  now.docs['s:c1-w2-d1'].x['A1-3'] = { kg: 40, r: [12, 12, 8] };
+  assert.deepEqual(review(now, lastTrained(now), ahead(now, [2, 5], '2026-01-12')).map(([head]) => head), ['What I see', 'Next time']);
+  assert.equal(lastOver(now, '2026-01-12').w, 1);
+  assert.equal(lastOver(now, '2026-01-13').w, 2, 'another day');
+  now.docs['s:c1-w2-d1'].f = true;
+  assert.equal(lastOver(now, '2026-01-12').w, 2, 'marked complete');
+  // What comes back is counted over all of them, for the model has no way to.
+  assert.match(recordFacts(now, ahead(now, [2, 5], '2026-01-12'), '2026-01-12', 0), /HABITS, counted over all 2 workouts so far, in which 4 exercises were done[^\n]*\n- In 4 exercises the reps fell/);
 });
 
 check('a rest day can follow any training day, two of them in a row', () => {

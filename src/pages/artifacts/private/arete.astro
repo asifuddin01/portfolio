@@ -132,6 +132,11 @@ const VIEWS = [
         the first set corrects it.
       </p>
       <p class="pl-note">
+        The coach speaks on every card: before the first set, what the last time showed; after each
+        set, how that one went; at the end, what to do next time. Where the reps fell by a quarter or
+        more from one set to the next, you get a minute more rest for that exercise, and the timer adds it.
+      </p>
+      <p class="pl-note">
         After every set the card and the timer say what comes next. Go past a number and the sets
         after it ask for as much more; fall short and they ask for no more than you did. Once every
         set is in, the card says how it went against the last time and what it earns next week, and
@@ -170,6 +175,18 @@ const VIEWS = [
         number and a day for it, and the page says whether your pace gets you there. Your record
         lists every exercise: how it went against the time before, what comes next, and where the six
         weeks take it.
+      </p>
+
+      <h3 class="pl-h3">Your coach, and the AI behind it</h3>
+      <p class="pl-note">
+        What stands on top of the day, on the cards and at the end of the day comes from this page: it
+        counts and compares your own sets, at once and with no internet. The AI is a language
+        model, Gemma 4 26B by Google, that Cloudflare runs in the account this log is kept in. It
+        reads the whole log once after every workout, and answers what you ask it under Progress. It is sent your
+        lifts, goals, weight and tape, without your name and without the notes you write. A number
+        in its words that is not in your log is caught, and that line is left out. It can still
+        be wrong: the cards decide your weights. When it gives no answer, the page says why and
+        asks again by itself.
       </p>
 
       <h3 class="pl-h3">Changing a day</h3>
@@ -732,7 +749,9 @@ const VIEWS = [
     .pl-stage .tag { display: block; }
   }
   .pl-check { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: end; margin-top: 0.8rem; }
-  .pl-coach > .pl-note { margin-top: 0.7rem; }
+  .pl-view > .pl-coach { margin-bottom: 1.2rem; }
+  .pl-coach > .pl-fold { margin-top: 0.8rem; }
+  .pl-model > .pl-note { margin-top: 0.7rem; }
   .pl-check .pl-enote input { padding-inline: 0.6rem; }
   .pl-answer { max-width: 110ch; font-size: var(--t-sm); line-height: 1.6; }
   .pl-answer p { margin: 0.7rem 0 0; }

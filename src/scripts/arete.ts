@@ -28,7 +28,7 @@ import {
   type Ctx, type Session, type Entry, type Drop, type Check, type Measure, type Docs, type Point, type Ahead, type Aims, type LiftGoal, type Row,
 } from '../lib/arete/engine.ts';
 
-import { aheadFacts, comesNext, invented, lastTrained, noteLines, recordFacts, sessionFacts, TASKS } from '../lib/arete/coach.ts';
+import { aheadFacts, brief, comesNext, cue, invented, lastOver, lastTrained, recordFacts, review, sessionFacts, slower, TASKS, viewLines, type Said } from '../lib/arete/coach.ts';
 
 const API = '/artifacts/private/api/arete';
 const MEDIA = `${API}/media/`;
@@ -270,6 +270,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   if (Date.now() - readAt > 300_000) void renew();
   again();
+  if ($('.pl-model')) void readLog();
 });
 let lastWidth = innerWidth;
 let resizeTimer = 0;
@@ -660,7 +661,7 @@ function renderSession(): void {
   const end = h('div', { class: 'pl-end' });
   detachFigures(root);
   root.replaceChildren(
-    head, restBlock() ?? '', notes, flagBox ?? '', warmBlock(list, sx) ?? '', h('ol', { class: 'pl-cards', style: 'margin-top:1.2rem' }, ...items),
+    head, restBlock() ?? '', briefBox() ?? '', notes, flagBox ?? '', warmBlock(list, sx) ?? '', h('ol', { class: 'pl-cards', style: 'margin-top:1.2rem' }, ...items),
     h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-more', onclick: () => openAdd() }, '+ Add an exercise'), coolBlock(sx) ?? '', end,
   );
   renderEnd(end);
@@ -865,7 +866,8 @@ function card(x: Exercise, into?: string): HTMLElement {
       onchange: () => {
         // Straight into the next of the superset, or a set done before and only typed now: no rest.
         if (r.value.trim() === '' || into || !going(sessOf(c, w, d), Date.now())) return;
-        startRest(restOf(x), nextWords(x));
+        // With the minute more that the coach asks for, where the reps fell.
+        startRest(restOf(x) + (row.some((y) => slower(ctx(), y, c, w)) ? 60 : 0), nextWords(x));
       },
       // Tab goes from set to set, over the weights: the arrows reach those.
       onkeydown: (e: Event) => {
@@ -1029,6 +1031,14 @@ function card(x: Exercise, into?: string): HTMLElement {
   const vs = h('p', { class: 'pl-next', hidden: true });
   const coming = h('p', { class: 'pl-next', hidden: true });
   const up = h('p', { class: 'pl-next pl-up', role: 'status' });
+  const tip = h('p', { class: 'pl-next pl-cue' });
+  let soon = 0;
+  /** The coach, before the first set and after every one. */
+  const speak = () => {
+    const say = cue(ctx(), x, c, w);
+    tip.hidden = !say;
+    tip.replaceChildren(h('b', {}, 'Coach'), say);
+  };
   /** All there is of a finished exercise once the owner has gone on to another: what was done, and what that earns. */
   const result = h('button', { type: 'button', class: 'pl-result', 'aria-label': `${x.name}: open again`, onclick: () => fold(false) });
   const fold = (on: boolean) => {
@@ -1121,6 +1131,10 @@ function card(x: Exercise, into?: string): HTMLElement {
   };
   const mark = () => {
     hints();
+    // Not at the first digit of a number that is being typed.
+    clearTimeout(soon);
+    if (el.isConnected) soon = window.setTimeout(speak, 400);
+    else speak();
     sets.forEach((q, i) => {
       const v = typedNum(q.r.value, true);
       const goal = i < planned ? want(i) : null;
@@ -1236,7 +1250,7 @@ function card(x: Exercise, into?: string): HTMLElement {
     commit();
   });
 
-  el.append(result, fig, top, log, up, vs, pr, coming, acts, note, altFold(x) ?? '');
+  el.append(result, fig, top, log, tip, up, vs, pr, coming, acts, note, altFold(x) ?? '');
   mark();
   fold(true);
   return el;
@@ -1401,10 +1415,9 @@ function renderEnd(end: HTMLElement): void {
   const went = against(k, c, w, d);
   const rests = restAfter().filter((r) => r === d).length;
   const restFirst = rests ? `${rests === 1 ? 'rest day' : `${rests} rest days`}, then ` : '';
-  // The coach reads the last workout once it is complete: its note stands under it.
-  const at = sx.f && lastTrained(k);
-  const read = at && at.c === c && at.w === w && at.d === d;
-  if (read) queueMicrotask(() => void readWorkout());
+  // What the coach sees in the workout, from its first set on, and once it is complete what the model says of the whole log.
+  const at = lastTrained(k);
+  const said = at && at.c === c && at.w === w && at.d === d ? review(k, at, ahead(k, restAfter(), today())) : [];
   end.replaceChildren(
     endNote ? h('p', { class: 'pl-lines' }, h('span', {}, h('b', {}, 'To finish'), endNote)) : '',
     dayChecks(sx.t ?? today(), DAYS[d - 1].cardio ?? 0),
@@ -1414,7 +1427,7 @@ function renderEnd(end: HTMLElement): void {
           h('summary', {}, 'Against last time', h('small', {}, tally(went))),
           h('ul', { class: 'pl-prs' }, ...went.map((v) => h('li', {}, h('span', {}, v.x.name), h('i', { 'data-d': v.d }, [v.say, v.max].filter(Boolean).join(', '))))))
       : '',
-    read ? h('div', { class: 'pl-coach', 'aria-live': 'polite' }, ...noteParts()) : '',
+    said.length ? h('section', { class: 'pl-panel pl-coach' }, h('h3', {}, 'Your coach'), saidList(said), sx.f ? modelBox(true) : '') : '',
     h(
       'label',
       { class: 'pl-field' },
@@ -2503,30 +2516,30 @@ function nextPanel(k: Ctx, days: readonly Ahead[]): HTMLElement {
 
 /* ---- the coach ---- */
 
-const NOTE = 'arete-note-v1';
+const VIEW = 'arete-coach-v2';
+/** After a refusal the model is asked again by itself, but not sooner than this. */
+const AGAIN = 600_000;
 /**
- * The coach: its note on the last workout, kept on this device so that the
- * model is asked once for each; what it is busy with; what went wrong; and
- * the last question with its answer.
+ * What the model says of the whole log, kept on this device so that it is asked once after each workout: the workout it was
+ * written after, its lines, which model wrote them and when. With it what the model is busy with, why and when it last gave
+ * no answer, and the last question with its answer.
  */
-const coach: { note: { key: string; lines: [string, string][] } | null; busy: '' | 'note' | 'ask'; failed: string; q: string; a: string } = { note: null, busy: '', failed: '', q: '', a: '' };
+const coach: { view: { key: string; lines: Said; model: string; at: number } | null; busy: '' | 'view' | 'ask'; failed: string; since: number; q: string; a: string } =
+  { view: null, busy: '', failed: '', since: 0, q: '', a: '' };
 try {
-  coach.note = JSON.parse(localStorage.getItem(NOTE) ?? 'null');
+  coach.view = JSON.parse(localStorage.getItem(VIEW) ?? 'null');
+  localStorage.removeItem('arete-note-v1'); // what it wrote before it read the whole log
 } catch {
   /* it is written again */
 }
-const LABELS: Record<string, string> = { 'i see': 'What I see', change: 'Change this' };
 
-/**
- * What a model says to these facts, in a shape that will do and with no number of its own. Three tries: a question by the best model
- * alone, as the other one called a lift stuck that was not.
- */
-async function askModel(task: keyof typeof TASKS, facts: string): Promise<string> {
-  let why = new Error('The coach could not answer just now.');
-  for (const n of task === 'note' ? [0, 0, 1] : [0, 0, 0]) {
-    let answer: { text?: string; why?: string } = {};
+/** What a model says to these facts, with no number of its own, and its name: the answer to a question, or the lines on the log that hold. Three tries. */
+async function askModel(task: keyof typeof TASKS, facts: string): Promise<{ text: string; lines: Said; model: string }> {
+  let why = new Error('The AI could not answer just now.');
+  for (let n = 0; n < 3; n++) {
+    let answer: { text?: string; model?: string; why?: string } = {};
     try {
-      const res = await call('/coach', { method: 'POST', body: JSON.stringify({ system: TASKS[task], user: facts, n }), signal: AbortSignal.timeout(20_000) });
+      const res = await call('/coach', { method: 'POST', body: JSON.stringify({ system: TASKS[task], user: facts }), signal: AbortSignal.timeout(20_000) });
       answer = (await res.json()) as typeof answer;
     } catch (e) {
       if ((e as { expired?: boolean }).expired || !navigator.onLine) throw e;
@@ -2536,42 +2549,49 @@ async function askModel(task: keyof typeof TASKS, facts: string): Promise<string
         await new Promise((ok) => setTimeout(ok, 1500));
       }
     }
-    const { text } = answer;
-    if (/free allocation/i.test(answer.why ?? '')) throw new Error("Today's free answers are used up. The coach is back tomorrow morning.");
-    if (!text || (task === 'note' && !noteLines(text))) continue;
-    if (!invented(text, facts).length) return text;
-    why = new Error('The coach used numbers that are not in your log, so its answer is left out.');
+    const { text, model = 'the AI' } = answer;
+    if (/free allocation/i.test(answer.why ?? '')) throw new Error('Cloudflare gives the AI a free allowance a day, and it is used up.');
+    if (!text) continue;
+    const lines = viewLines(text).filter(([, say]) => !invented(say, facts).length);
+    if (task === 'ask' ? !invented(text, facts).length : lines.length > 1) return { text, lines, model };
+    why = new Error('The AI used numbers that are not in your log, so its answer is left out.');
   }
   throw why;
 }
 
 const whyNot = (e: unknown): string =>
-  !navigator.onLine ? 'The coach needs the internet.'
-    : (e as { expired?: boolean }).expired ? 'You are signed out: open the page again, then ask.'
-    : e instanceof TypeError ? 'The coach could not be reached.' : (e as Error).message;
+  !navigator.onLine ? 'The AI needs the internet.'
+    : (e as { expired?: boolean }).expired ? 'You are signed out: open the page again.'
+    : e instanceof TypeError ? 'The AI could not be reached.' : (e as Error).message;
 
-/** Every place on the page that shows the coach, as it stands now. */
+/** Every place on the page that shows the model's words, as they stand now. */
 const showCoach = (): void => {
-  for (const el of $$('.pl-coach')) el.replaceChildren(...noteParts());
+  for (const el of $$('.pl-model')) el.replaceChildren(...modelParts());
+  for (const el of $$('.pl-model-by')) el.textContent = modelBy();
   $('#pl-answer')?.replaceChildren(...answerParts());
 };
 
-/** Has the last workout read, once it is over: marked complete, or of another day. */
-async function readWorkout(again = false): Promise<void> {
+/** The workout the model reads the log after: the last one that is over. None in a light week: a model told the lifter not to hold back in it. */
+const readAfter = (k: Ctx): string => {
+  const at = lastOver(k, today());
+  return at && phaseOf(at.w) !== 'deload' ? sessionKey(at.c, at.w, at.d) : '';
+};
+
+/** Has the whole log read, once after each workout. */
+async function readLog(again = false): Promise<void> {
   const k = ctx();
-  const at = lastTrained(k);
-  if (!at || coach.busy || phaseOf(at.w) === 'deload') return;
-  const key = sessionKey(at.c, at.w, at.d);
-  if (!again && (coach.note?.key === key || coach.failed || !(sessOf(at.c, at.w, at.d).f || at.t !== today()))) return;
-  Object.assign(coach, { busy: 'note', failed: '' });
+  const key = readAfter(k);
+  if (!key || coach.busy || (!again && (coach.view?.key === key || Date.now() - coach.since < AGAIN))) return;
+  Object.assign(coach, { busy: 'view', failed: '' });
   showCoach();
   try {
     const days = ahead(k, restAfter(), today());
-    const lines = noteLines(await askModel('note', sessionFacts(k, at, days)))!;
-    coach.note = { key, lines };
-    localStorage.setItem(NOTE, JSON.stringify(coach.note));
+    const { lines, model } = await askModel('view', [recordFacts(k, days, today(), cardioPlan()), aheadFacts(k, days, today(), aims())].join('\n\n'));
+    Object.assign(coach, { view: { key, lines, model, at: Date.now() }, since: 0 }); // the next workout is read at once again
+    localStorage.setItem(VIEW, JSON.stringify(coach.view));
   } catch (e) {
-    coach.failed = whyNot(e);
+    Object.assign(coach, { failed: whyNot(e), since: Date.now() });
+    setTimeout(() => $('.pl-model') && void readLog(), AGAIN + 1000);
   }
   coach.busy = '';
   showCoach();
@@ -2586,7 +2606,7 @@ async function askCoach(q: string): Promise<void> {
   showCoach();
   try {
     const days = ahead(k, restAfter(), today());
-    coach.a = await askModel('ask', [recordFacts(k, days, today(), cardioPlan()), sessionFacts(k, at, days), aheadFacts(k, days, today(), aims()), `QUESTION: ${coach.q}`].join('\n\n'));
+    coach.a = (await askModel('ask', [recordFacts(k, days, today(), cardioPlan()), sessionFacts(k, at, days), aheadFacts(k, days, today(), aims()), `QUESTION: ${coach.q}`].join('\n\n'))).text;
   } catch (e) {
     coach.a = whyNot(e);
   }
@@ -2594,37 +2614,61 @@ async function askCoach(q: string): Promise<void> {
   showCoach();
 }
 
-/** What comes next, said by the page, and now: it has every number right and waits for no model. With it the model's note on the last workout, or why there is none. */
-function noteParts(): Node[] {
+const saidList = (said: Said): HTMLElement => h('ul', { class: 'pl-tips' }, ...said.map(([head, say]) => h('li', {}, h('b', {}, head), h('span', {}, say))));
+
+/** The coach on top of the workout that is up next or under way. */
+function briefBox(): HTMLElement | null {
   const k = ctx();
-  const at = lastTrained(k);
-  // Nothing to read in a week that is light on purpose, and a model told the lifter not to hold back in it.
-  const light = !!at && phaseOf(at.w) === 'deload';
-  const mine = !light && !!at && coach.note?.key === sessionKey(at.c, at.w, at.d);
-  const tips = mine ? coach.note!.lines.flatMap(([head, say]) => (LABELS[head.toLowerCase()] ? [[LABELS[head.toLowerCase()], say]] : [])) : [];
-  tips.push(['What comes next', comesNext(k, ahead(k, restAfter(), today()), today(), aims())]);
-  const [foot, act]: [string, string?] = light ? ['The light week: less weight and fewer sets on purpose, so that your body can catch up. Hold back until it is over.']
-    : coach.busy === 'note' ? ['Reading your last workout…']
-    : mine ? [`A small language model wrote the first two from the numbers on this page. It can be wrong: the cards decide your weights. ${coach.failed}`, 'Write it again']
-    : coach.failed ? [coach.failed, 'Try again']
-    : ['Complete the day, and the coach reads it.'];
+  const { c, w, d } = openAt(k, today());
+  if (c !== ui.c || w !== ui.w || d !== ui.d) return null;
+  const said = brief(k, { c, w, d }, ahead(k, restAfter(), today()), today(), aims());
+  return said.length ? h('section', { class: 'pl-panel pl-coach' }, h('h3', {}, 'Your coach'), saidList(said), modelBox(false)) : null;
+}
+
+const writtenAt = (at: number): string => new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+/** Beside the name of the model's part, where it is folded: whether there is something in it, and from when. */
+const modelBy = (): string =>
+  coach.busy === 'view' ? 'reading…' : coach.view ? writtenAt(coach.view.at) : coach.failed ? 'no answer yet' : '';
+
+/** What the model says of the whole log, or why it does not: which one it is, and when it wrote that. */
+function modelParts(): Node[] {
+  const { view, busy, failed } = coach;
+  const key = readAfter(ctx());
+  const old = !!view && view.key !== key;
+  const foot = busy === 'view' ? 'Reading your whole log…'
+    : failed ? `${failed} The page asks again by itself.`
+    : view ? '' : 'It reads your whole log after your next workout.';
   return [
-    h('ul', { class: 'pl-tips' }, ...tips.map(([head, say]) => h('li', {}, h('b', {}, head), h('span', {}, say)))),
-    h('p', { class: 'pl-note' }, `${foot.trim()} `, act && h('button', { type: 'button', class: 'pl-link', onclick: () => void readWorkout(true) }, act)),
+    ...(view && key ? [
+      saidList(view.lines),
+      h('p', { class: 'pl-note' }, `Written by ${view.model}, ${writtenAt(view.at)}${old ? ', before your last workout' : ''}. It can be wrong: the cards decide your weights. `),
+    ] : []),
+    h('p', { class: 'pl-note' }, key ? foot && `${foot} ` : 'The light week: less weight and fewer sets on purpose, so that your body can catch up. Hold back until it is over.',
+      key && busy !== 'view' && h('button', { type: 'button', class: 'pl-link', onclick: () => void readLog(true) }, failed ? 'Ask now' : 'Write it again')),
   ];
+}
+/** The model's part under the coach's own lines. Drawing it is what has the log read. */
+function modelBox(open: boolean): HTMLElement {
+  queueMicrotask(() => void readLog());
+  const key = `model ${open}`;
+  return h('details', { class: 'pl-fold', open: unfolded.get(key) ?? open, ontoggle: (e: Event) => unfolded.set(key, (e.target as HTMLDetailsElement).open) },
+    h('summary', {}, 'The AI on your whole log', h('small', { class: 'pl-model-by' }, modelBy())),
+    h('div', { class: 'pl-model', role: 'status' }, ...modelParts()));
 }
 const answerParts = (): Node[] =>
   coach.busy === 'ask' ? [h('p', { class: 'pl-note' }, 'Reading your log…')] : coach.a ? [h('p', {}, h('b', {}, coach.q)), h('p', {}, coach.a)] : [];
 
-/** The coach: its note on the last workout, and a question to it. */
-function coachPanel(k: Ctx): HTMLElement | null {
-  if (!lastTrained(k)) return null;
+/** The coach: what it sees in the last workout, what comes next, what the model says of the whole log, and a question to it. */
+function coachPanel(k: Ctx, days: readonly Ahead[]): HTMLElement | null {
+  const at = lastTrained(k);
+  if (!at) return null;
   const q = h('input', { type: 'text', maxlength: 300, required: true, autocomplete: 'off', enterkeyhint: 'send', placeholder: 'Which lift is stuck?' });
-  return h('section', { class: 'pl-panel' },
+  return h('section', { class: 'pl-panel pl-coach' },
     h('h2', {}, 'Your coach'),
-    h('div', { class: 'pl-coach', 'aria-live': 'polite' }, ...noteParts()),
+    saidList([...review(k, at, days), ['What comes next', comesNext(k, days, today(), aims())]]),
+    modelBox(true),
     h('form', { class: 'pl-check', onsubmit: (e: Event) => { e.preventDefault(); void askCoach(q.value); q.value = ''; } },
-      h('label', { class: 'pl-field pl-enote' }, h('span', {}, 'Ask about your training'), q),
+      h('label', { class: 'pl-field pl-enote' }, h('span', {}, 'Ask the AI about your training'), q),
       h('button', { type: 'submit', class: 'pl-btn' }, 'Ask')),
     h('div', { id: 'pl-answer', class: 'pl-answer', role: 'status' }, ...answerParts()));
 }
@@ -2909,8 +2953,7 @@ function renderProgress(): void {
     checkForm(['bw', 'wa', 'ca']),
     h('ul', { class: 'pl-goals' }, ...bodyGoals(k, ['bw', 'wa'])));
 
-  root.replaceChildren(nextPanel(k, days), coachPanel(k) ?? '', taughtPanel(k) ?? '', goalPanel(k, days) ?? '', recordPanel(k, days), lift, goals(k), body, tapePanel(k), musclePanel(k), tonPanel);
-  void readWorkout();
+  root.replaceChildren(nextPanel(k, days), coachPanel(k, days) ?? '', taughtPanel(k) ?? '', goalPanel(k, days) ?? '', recordPanel(k, days), lift, goals(k), body, tapePanel(k), musclePanel(k), tonPanel);
 }
 
 /** The goals: what shows each of them, what the numbers say together, and what to do about it. */
@@ -3613,7 +3656,7 @@ async function forget(): Promise<void> {
   if (no && say) say.textContent = `Not done: ${no}`;
   if (no) return;
   $('#pl')?.remove(); // an app on a Home Screen can keep this page open behind the next
-  for (const key of [CACHE, PROGRAM, UI_KEY, REST_KEY, NOTE, 'codex-owner']) localStorage.removeItem(key);
+  for (const key of [CACHE, PROGRAM, UI_KEY, REST_KEY, VIEW, 'codex-owner']) localStorage.removeItem(key);
   try {
     await Promise.all(['arete-page', 'arete-pictures'].map((name) => caches.delete(name)));
     await (await navigator.serviceWorker.getRegistration('/artifacts/private/arete'))?.unregister();

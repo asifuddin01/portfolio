@@ -749,15 +749,15 @@ test('the coach answers the owner alone, in whichever shape the model does', asy
     assert.deepEqual(seen[0].input.messages.map((m) => m.content), ['Be short.', 'Facts']);
   });
   await withCoach({ choices: [{ message: { content: '<think>7 or 8?</think>\n\nEight.' } }] }, async (seen) => {
-    const { text, model } = await (await coachAsk({ system: 's', user: 'u', n: 1 })).json();
+    const { text, model } = await (await coachAsk({ system: 's', user: 'u', n: 1 })).json(); // `n` is of a page opened before there was one model
     assert.equal(text, 'Eight.');
-    assert.ok(seen[0].model.endsWith(model) && !model.includes('/'));
+    assert.match(seen[0].model, new RegExp(model.split(' ').slice(1, 4).join('-'), 'i'), 'the name shown is that of the model asked');
   });
 });
 
 test('the coach refuses what it cannot read, and a model that fails is a 503', async () => {
   await withCoach({ response: 'x' }, async (seen) => {
-    for (const bad of [null, {}, { system: 's', user: ' ' }, { system: 's', user: 'u', n: 9 }, { system: 's', user: 'u', n: 'length' }]) {
+    for (const bad of [null, {}, { system: 's', user: ' ' }, { system: 's', user: 7 }]) {
       assert.equal((await coachAsk(bad)).status, 400, JSON.stringify(bad));
     }
     assert.equal((await coachAsk({ system: 's', user: 'x'.repeat(100_001) })).status, 413);
