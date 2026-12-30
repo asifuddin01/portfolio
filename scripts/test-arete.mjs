@@ -974,6 +974,7 @@ check('the coach speaks on every card at every set, on top of the day and at its
   assert.match(past(-20, [6, 6, 6], { ...flat, k: 'as' }), /help/, 'help on a machine is no weight');
   // After each set how it went, and with the last one ahead that it goes all the way.
   const after = (r, id = 'A1-3', k) => cue(week({ [id]: { kg: id === 'A1-3' ? 40 : 62.5, r, ...(k ? { k } : {}) } }), { ...EX[id], t: 'Last set to failure' }, 1, 2);
+  assert.equal(after([null, null, null]), cue(week(), flat, 1, 2), 'a weight typed before the reps is no set yet');
   assert.equal(after([10, null, null]), '10 reps, 2 short of the 12 asked, 2 fewer than the last time.');
   assert.equal(after([12, 12, null]), '12 reps, just as asked, the same as the last time. One set left: go on until no clean rep is left.');
   assert.equal(after([12, 8, null]), '8 reps, 4 fewer than the set before. Rest a minute longer before the next one: the timer adds it.');

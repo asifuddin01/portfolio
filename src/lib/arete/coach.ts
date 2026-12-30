@@ -98,7 +98,8 @@ export function cue(ctx: Ctx, ex: Exercise, c: number, w: number): string {
   if (phaseOf(w) === 'deload') return '';
   const x = fit(ctx, ex);
   const t = targetFor(ctx, ex, c, w);
-  const [e, was] = [got(ctx, c, ex, w), before(ctx, ex, c, w)];
+  const [L, was] = [got(ctx, c, ex, w), before(ctx, ex, c, w)];
+  const e = L && (L.d || L.r.some(Boolean)) ? L : null; // a weight typed is no set yet
   const reps = (n: number): string => `${n}${unitOf(x) || (n === 1 ? ' rep' : ' reps')}`;
   const kg = (L: Entry | typeof t, i = 0): string => kgText(x, kgAt(L, i)!);
   /** What stood out in these sets, and what to do about it; `asked` is the weight the card had for the first. Never against the card of now, which goes by more than this. */
