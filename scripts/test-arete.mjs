@@ -1517,17 +1517,26 @@ check('the strength of a lift never trained is that of its nearest relative', ()
 });
 
 check('a movement with nothing to go by starts from the most like it that was trained', () => {
-  const push = (name, tool, more) => move(['triceps'], [], { name, tool, k: 'mc', iso: true, ...more });
+  const push = (name, tool, gear, more) => move(['triceps'], [], { name, tool, gear, k: 'mc', iso: true, ...more });
   beside({
-    'v-pushdown': push('V-bar pushdown', 'machine'),
-    'one-pushdown': push('One-arm pushdown', 'machine', { each: 'each arm' }),
-    'rope-pushdown': push('Rope pushdown', 'machine'),
-    'over-extension': push('Overhead extension', 'machine'),
-    'bar-pushdown': push('Pushdown', 'cable'),
-  }, { 'one-pushdown': [[10], [10, 10, 10]], 'rope-pushdown': [[40], [10, 10, 10]], 'over-extension': [[20], [10, 10, 10]], 'bar-pushdown': [[60], [10, 10, 10]] }, (ctx, x, start) => {
+    'v-pushdown': push('V-bar pushdown', 'machine', 'Pushdown machine, V-bar'),
+    'one-pushdown': push('One-arm pushdown', 'machine', 'Pushdown machine', { each: 'each arm' }),
+    'rope-pushdown': push('Rope pushdown', 'machine', 'Pushdown machine (a stack)'),
+    'over-extension': push('Overhead extension', 'machine', 'Pushdown machine'),
+    'bar-pushdown': push('Pushdown', 'cable', 'Cable, straight bar'),
+    'sled-pushdown': push('V-bar pushdown on a sled', 'machine', 'Sled machine'),
+    'two-pushdown': push('Two-cable pushdown', 'cable', 'Cables, high pulleys'),
+    'light-kickback': push('Kickback', 'dumbbell', 'Light dumbbells', { k: 'ds' }),
+    'heavy-kickback': push('Heavy kickback', 'dumbbell', 'Dumbbells', { k: 'db' }),
+  }, {
+    'one-pushdown': [[10], [10, 10, 10]], 'rope-pushdown': [[40], [10, 10, 10]], 'over-extension': [[20], [10, 10, 10]], 'bar-pushdown': [[60], [10, 10, 10]],
+    'sled-pushdown': [[160], [10, 10, 10]], 'light-kickback': [[4], [10, 10, 10]],
+  }, (ctx, x, start) => {
     // 40 kg × 10 is a max of 53.3. A tenth off, for 8 reps with 1 in hand: 36.9.
     const t = start('v-pushdown');
     assert.deepEqual([t.kg, t.r, t.why], [37.5, [8, 8, 8], 'A first guess from your rope pushdown, 1 rep short of failure']);
+    assert.equal(start('two-pushdown').kg, null, 'the weight of one cable for both hands is not that of a cable in each');
+    assert.equal(start('heavy-kickback').kg, null, 'nor that of a light raise the weight of a heavy lift');
   });
 });
 

@@ -20,7 +20,7 @@ import {
   EX, KINDS, LIFTS, WEEKS, sessionKey, blockStart, phaseOf, versionOf, cycleOf, dayList, isOn, grouped, applyEdits,
   type Exercise, type LiftKey, type Lifts,
 } from './program.ts';
-import { GROUPS, MOVES, groupsOf, inName, restOf, swapsFor, type Tool } from './moves.ts';
+import { GROUPS, MOVES, groupsOf, inName, restOf, swapsFor, type Move, type Tool } from './moves.ts';
 
 /** What followed a set with no rest: a drop at its weight, or a rest-pause at the set's own (null). */
 export interface Drop {
@@ -249,14 +249,21 @@ export function strength(ctx: Ctx, mv: string, before = Infinity): { e: number; 
 }
 
 /**
+ * What a weight hangs on, as far as its number goes: the machine by its name, as one says nothing of another, and whether
+ * there is a cable in each hand or one for both.
+ */
+const rig = ({ tool, gear }: Move): string | boolean => (tool === 'machine' ? gear.replace(/\s*[,(].*/, '') : /^Cables/.test(gear));
+
+/**
  * The most like it that was trained, for a movement with no number to go by: of what it stands in for on its day and its
- * alternatives, those done with the same thing, for the same muscle, in the same way, the one with most of its name.
+ * alternatives, those done with the same thing, for the same muscle, in the same way, the one with most of its name. A light
+ * raise is not like a shrug, though dumbbells do both.
  */
 function twin(ctx: Ctx, x: Exercise, before: number): Point | null {
   const m = MOVES[x.mv];
   const like = (y: string): boolean => {
     const o = MOVES[y];
-    return y !== x.mv && !!o && o.tool === m.tool && (o.p.includes(m.p[0]) || m.p.includes(o.p[0])) && !o.iso === !m.iso && (o.tool === 'dumbbell' || !o.each === !m.each) && estimates({ ...x, k: o.k }, 0);
+    return y !== x.mv && !!o && o.tool === m.tool && o.k === m.k && rig(o) === rig(m) && (o.p.includes(m.p[0]) || m.p.includes(o.p[0])) && !o.iso === !m.iso && (o.tool === 'dumbbell' || !o.each === !m.each) && estimates({ ...x, k: o.k }, 0);
   };
   const all = [EX[x.of ?? '']?.mv ?? '', ...swapsFor(x.mv)].filter(like).flatMap((y) => lately(ctx, y, before) ?? []);
   return all.reduce<Point | null>((a, p) => (!a || inName(x.mv, p.x.mv) > inName(x.mv, a.x.mv) ? p : a), null);
