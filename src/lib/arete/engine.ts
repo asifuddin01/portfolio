@@ -174,7 +174,7 @@ export const kgAt = (L: Sets, i: number): number | null => L.k?.[i] ?? L.kg;
 export const lighter = (L: Sets, i: number): boolean => L.kg != null && kgAt(L, i)! < L.kg;
 
 /** The weight most of these are; of two as common `like`, or else the later. Null where none is known. */
-function usual(kgs: readonly (number | null)[], like: number | null): number | null {
+export function usual(kgs: readonly (number | null)[], like: number | null): number | null {
   const count = (w: number | null) => kgs.filter((v) => v === w).length + (w === like ? 0.5 : 0);
   return kgs.reduce((a, v) => (v != null && (a == null || count(v) >= count(a)) ? v : a), null);
 }

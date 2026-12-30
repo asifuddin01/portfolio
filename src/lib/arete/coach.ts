@@ -7,19 +7,22 @@
  * (`cue`) and at the end of the day (`review`). So it is there at once, with no
  * signal too, and whatever becomes of the model.
  *
- * The model reads the whole log after a workout and answers questions. Held
- * against the owner's own sets, one guessed the reps to come worse than the
- * page does, so it is never asked for a number. It runs in the account the log
- * is kept in (edge/coach.js), and is sent the facts below: what was lifted,
- * without a name or a note of the owner's. A number in its answer that is not
- * among them was made up, and is caught here (`invented`).
+ * The model reads the whole log after a workout, every note the owner writes
+ * beside an exercise or on a workout, and answers questions. Held against the
+ * owner's own sets, one guessed the reps to come worse than the page does, so
+ * it is never asked for a number. What a note calls for it says in one line,
+ * which is made out here and held against the day and the library
+ * (`changeOf`): the owner makes the change, with a button. The model runs in
+ * the account the log is kept in (edge/coach.js), and is sent the facts below:
+ * what was lifted and noted, without a name. A number in its answer that is
+ * not among them was made up, and is caught here (`invented`).
  */
 import {
-  advice, against, bestBefore, blockGoal, bodyweightAt, cameLate, cardKg, comesBack, dayMinutes, fit, fmt, got, history, kgAt, kgText, lasted, lastTime, liftGoal, logText, lower, measure, plannedAt, plannedVolume, record, repsAt, rng, session, sessionSets, sinceLast, stuck, taught, targetFor, tenth, tgtText, tiredAt, trend, unitOf, volume,
+  advice, against, bestBefore, blockGoal, bodyweightAt, cameLate, cardKg, comesBack, dayMinutes, fit, fmt, got, history, kgAt, kgText, lasted, lastTime, liftGoal, logText, lower, measure, plannedAt, plannedVolume, record, repsAt, rng, session, sessionSets, sinceLast, stuck, taught, targetFor, tenth, tgtText, tiredAt, trend, unitOf, usual, volume,
   type Ahead, type Aims, type Ctx, type Entry, type LiftGoal, type Point, type Row, type Session, type Versus,
 } from './engine.ts';
 import { AIMS, DAYS, dayList, grouped, phaseOf, sessionKey, type Exercise } from './program.ts';
-import { GROUPS, MOVES } from './moves.ts';
+import { GROUPS, MOVES, swapsFor } from './moves.ts';
 
 /** A session by its place in the program, and the day it was trained. */
 export interface Place { c: number; w: number; d: number; t?: string }
@@ -33,9 +36,16 @@ export const lastTrained = (ctx: Ctx): Place | undefined => trained(ctx).at(-1);
 export const lastOver = (ctx: Ctx, now: string): Place | undefined =>
   trained(ctx).findLast((p) => p.t !== now || (session(ctx, sessionKey(p.c, p.w, p.d)) as Session).f);
 
-/** A day by its date: a note is read for days, and "tomorrow" is not. */
+/** The last time a day was trained before this one, the light weeks left out. */
+export const lastOfDay = (ctx: Ctx, at: Place): Place | undefined =>
+  trained(ctx).findLast((p) => p.d === at.d && (p.c - at.c || p.w - at.w) < 0 && phaseOf(p.w) !== 'deload');
+
+/** A day by its date: what the coach says is read for days, and "tomorrow" is not. */
 const day = (iso?: string): string => (iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }) : 'some day');
 const plain = (s: string): string => s.replaceAll('\u00a0', ' ');
+const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim();
+/** A note of the owner's as the model is told of it, after what it stands beside; '' for none. */
+const noted = (n: string | undefined, before = ', with the note '): string => (n?.trim() ? `${before}“${oneLine(n)}”` : '');
 const say = (...parts: (string | false | null | undefined)[]): string => plain(parts.filter(Boolean).join('; '));
 
 /**
@@ -187,7 +197,7 @@ function nextOf(ctx: Ctx, back: ReturnType<typeof comesBack>, x: Exercise): stri
 /** Lines of the coach, each with its label. */
 export type Said = [label: string, say: string][];
 /** What the page sees in a workout: what several exercises have in common, what helps, and the one that shows it best with its sets. Null after a light week's. */
-function noted(ctx: Ctx, at: Place): { see: string; help: string; x?: Exercise; did?: string } | null {
+function stood(ctx: Ctx, at: Place): { see: string; help: string; x?: Exercise; did?: string } | null {
   const marks = marksOf(ctx, at);
   if (marks.size < 2 || phaseOf(at.w) === 'deload') return null; // one exercise is not a workout yet
   const [first] = shared(ctx, at);
@@ -204,7 +214,7 @@ function noted(ctx: Ctx, at: Place): { see: string; help: string; x?: Exercise; 
 
 /** The coach after a workout: what it showed, and what to do about it the next time. Nothing after one of a light week. */
 export function review(ctx: Ctx, at: Place, days: readonly Ahead[]): Said {
-  const n = noted(ctx, at);
+  const n = stood(ctx, at);
   const next = n?.x && nextOf(ctx, comesBack(days), n.x);
   return n ? [
     ['What I see', `${n.see}${n.x ? ` The ${lower(n.x.name)} shows it best: ${n.did}.` : ''}`],
@@ -253,7 +263,7 @@ export function sessionFacts(ctx: Ctx, at: Place, days: readonly Ahead[]): strin
   if (phaseOf(w) === 'deload') stood.push('- It was the light week, with less weight and fewer sets on purpose, so that the body can catch up. What helps: hold back until it is over, and start the next block fresh.');
   else if (!stood.length && top) stood.push(`- Nothing went wrong in two exercises or more.${went.size ? ` ${n(1)} of ${went.size} went better than the last time.` : ''} ${show(top)} What helps: go on like this, with the weight on the card and every rep there is on the last set.`);
   return [
-    `LAST WORKOUT (${day(at.t)}): Day ${d}, ${DAYS[d - 1].name}, week ${w} of 12; ${done} of ${planned} sets done${minutes ? `, in ${minutes} minutes` : ''}.`,
+    `LAST WORKOUT (${day(at.t)}): Day ${d}, ${DAYS[d - 1].name}, week ${w} of 12; ${done} of ${planned} sets done${minutes ? `, in ${minutes} minutes` : ''}${noted(s.n, '. The lifter noted: ')}.`,
     same ? `The same day the time before: ${sessionSets(ctx, same.c, same.w, same.d).done} sets${took ? `, in ${took} minutes` : ''}.` : '',
     went.size ? `Of the exercises done before, ${n(1)} went better than the last time, ${n(0)} the same, ${n(-1)} worse.` : '',
     best.length ? `New bests: ${best.map((x) => x.name).join(', ')}.` : '',
@@ -268,7 +278,7 @@ export function sessionFacts(ctx: Ctx, at: Place, days: readonly Ahead[]): strin
       const was = lastTime(history(ctx, x.mv), x, c, w);
       const other = was && !!rightAfter(was.c, was.w, was.x) !== !!after;
       return [`- ${say(
-        `${called(list, x)}, for ${rng(x)} reps${after ? `, straight after ${after.name} with no rest` : ''}: did ${logText(x, e)}`,
+        `${called(list, x)}, for ${rng(x)} reps${after ? `, straight after ${after.name} with no rest` : ''}: did ${logText(x, e)}${noted(e.n)}`,
         v && `${v.d > 0 ? 'better than' : v.d < 0 ? 'worse than' : 'the same as'} the last time${other ? `, when it ${after ? 'stood alone, not in a superset' : 'came second in a superset'}` : ''}${v.d ? `, ${step(v)}` : ''}`,
         asked(x),
       )}.`];
@@ -312,8 +322,8 @@ export function comesNext(ctx: Ctx, days: readonly Ahead[], now: string, aims: A
 export function brief(ctx: Ctx, at: Place, days: readonly Ahead[], now: string, aims: Aims = {}): Said {
   const list = dayList(at.w, at.d, at.c);
   if (phaseOf(at.w) === 'deload' || !list.length) return [];
-  const was = trained(ctx).findLast((p) => p.d === at.d && (p.c - at.c || p.w - at.w) < 0 && phaseOf(p.w) !== 'deload');
-  const n = was && noted(ctx, was);
+  const was = lastOfDay(ctx, at);
+  const n = was && stood(ctx, was);
   return [
     ...(n ? [
       [`Last time, ${day(was.t)}`, n.see],
@@ -384,11 +394,12 @@ export function recordFacts(ctx: Ctx, days: readonly Ahead[], now: string, cardi
         went.length ? `${went.filter((v) => v.d > 0).length} exercises went better than the time before, ${went.filter((v) => v.d < 0).length} worse` : 'it was the first of its kind, so there is nothing to compare',
         ...shared(ctx, p).map(({ k, of }) => `in ${of.length} of ${did.size} exercises ${SEEN[k][0]}, most of all in ${of[0].name}: ${logText(of[0], e.x![of[0].id])}`),
         `all of its exercises: ${[...did.keys()].map((x) => x.name).join(', ')}`,
+        noted(e.n, 'the lifter noted: '),
       )}.`;
     }),
     'EVERY EXERCISE TRAINED, its last sessions and its next target:',
     ...rows.map((r) => `- ${say(
-      `${MOVES[r.mv].name}: ${r.pts.slice(-3).map((p) => `${day(p.t)}: ${logText(p.x, p.e)}`).join('; ')}`,
+      `${MOVES[r.mv].name}: ${r.pts.slice(-3).map((p) => `${day(p.t)}: ${logText(p.x, p.e)}${noted(p.e.n)}`).join('; ')}`,
       r.back && `next ${day(r.back.t)}: ${tgtText(r.back.x, r.back.to)}, because: ${r.back.to.why}`,
     )}.`),
     'WHAT THE PAGE ADVISES:',
@@ -401,6 +412,7 @@ const COACH =
   'You are a strength coach. You write to the lifter whose training log is summed up below, and call them "you". ' +
   'A program has already worked out every number, pattern and reason. Copy numbers from the facts exactly as they stand there, each with the exercise it belongs to; never work out or guess one. ' +
   'The lifter wants maximum strength and muscle and trains to failure, so never tell them to take it easy, but for a light week. ' +
+  'The notes are their own words, written in the gym: they tell what the sets do not, so go by them. ' +
   'Short sentences and everyday words: English is not their first language. No greeting, no headings, no bold type.\n\n';
 export const TASKS = {
   view:
@@ -421,7 +433,31 @@ export const TASKS = {
     'QUESTION: Is my front squat stuck?\n' +
     'No, it grew by 3 reps since the time before. Stay at 70 kg until every set has 8 reps, then take the next weight.\n' +
     'QUESTION: Do I sleep enough?\n' +
-    'Your log does not show how you sleep. It has your lifts, your weight and your tape.',
+    'Your log does not show how you sleep. It has your lifts, your notes, your weight and your tape.',
+  note:
+    COACH +
+    'Read the note at the end beside the sets it belongs to, and answer in exactly two lines:\n' +
+    'Say: one or two short sentences: what the note tells you that the sets do not, and what to do about it the next time.\n' +
+    'Change: the one change to the plan or to the log that the note calls for, in one of the forms below, or none.\n' +
+    'superset 5 after 4 (5 was done straight after 4 with no rest, or is to be)\n' +
+    'split 5 (5 is to stand on its own, with rest before it)\n' +
+    'swap 5 for Cable side bend (another exercise was done in place of 5, or is wanted there)\n' +
+    'add Cable side bend, 2 sets (an exercise was done, or is wanted, that the day does not have)\n' +
+    'remove 5 (5 is not wanted any more)\n' +
+    'sets 5 to 4 (5 is to have 4 sets)\n' +
+    'log 5: 30 kg × 11 · 10, drop to 20 kg × 9 (every set of 5 as it was done, where the log has it otherwise)\n' +
+    'The numbers of the exercises are those of the workout below. Take the name of a new one from the names below, letter by letter; only where none of them is what the note means, write new before a name of your own: swap 5 for new Kneeling side bend. ' +
+    'Most notes call for no change: where the log and the workout already have what the note says, or it only tells how a set was done, write none.\n\n' +
+    'This is how it reads for other lifters:\n' +
+    'THE NOTE stands beside 2 Front squat: “knees fine today”\n' +
+    'Say: Good that your knees felt fine. Go on with the weight on the card.\n' +
+    'Change: none\n' +
+    'THE NOTE stands beside 4 Leg curl, in the log with 30 kg × 11 · 10: “third set on the other machine 25x12”\n' +
+    'Say: Your third set is not in the log yet. Put it in, so that the next target counts it.\n' +
+    'Change: log 4: 30 kg × 11 · 10, 25 kg × 12\n' +
+    'THE NOTE stands beside 6 Barbell row: “bar was taken, did it with the T-bar”\n' +
+    'Say: A T-bar row has other weights, so these reps say little about the barbell row. Swap it if the bar is often taken.\n' +
+    'Change: swap 6 for T-bar row',
 } as const;
 
 const numbers = (s: string): string[] => (s.match(/\d+(?:[.,]\d+)?/g) ?? []).map((n) => String(+n.replace(',', '.')));
@@ -447,3 +483,139 @@ export const viewLines = (text: string): Said =>
     const said = m?.[2].replaceAll('**', '').trim();
     return m && said ? [[m[1], said.charAt(0).toUpperCase() + said.slice(1)]] : [];
   });
+
+/* ---- a note, and the change it calls for ---- */
+
+/** The movements that share the rarest words with a note, the closest first: names for a change to take. */
+function namesIn(note: string): string[] {
+  const all = Object.entries(MOVES).map(([mv, m]) => [mv, [m.name, ...(m.was ?? []), m.gear].join(' ').toLowerCase()] as const);
+  const worth = new Map<string, number>();
+  for (const word of new Set(note.toLowerCase().match(/[a-z]{4,}/g) ?? [])) {
+    if (/^(with|from|then|than|that|this|each|also|last|same|used|were|did|done|sets?|super|exercise)$/.test(word)) continue;
+    const has = all.filter(([, text]) => new RegExp(`\\b${word}`).test(text));
+    if (has.length < 40) for (const [mv] of has) worth.set(mv, (worth.get(mv) ?? 0) + 1 / has.length); // more have it: it says nothing
+  }
+  const best = Math.max(...worth.values());
+  return [...worth].filter(([, n]) => n > best / 3).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([mv]) => mv);
+}
+
+/** The note beside an exercise of a workout (`id`), or with none on the whole of it. */
+export const noteAt = (ctx: Ctx, at: Place, id: string): string => {
+  const s = session(ctx, sessionKey(at.c, at.w, at.d));
+  return oneLine((id ? s?.x?.[id]?.n : s?.n) ?? '');
+};
+
+/** What the model is told to read a note: the workout as the log has it, how else the exercise can be done, the names a change can take, and the note. */
+export function noteFacts(ctx: Ctx, at: Place, id: string, days: readonly Ahead[]): string {
+  const { c, w, d } = at;
+  const s = (session(ctx, sessionKey(c, w, d)) ?? {}) as Session;
+  const list = dayList(w, d, c);
+  const x = list.find((y) => y.id === id);
+  const next = x && nextOf(ctx, comesBack(days), x);
+  const names = (mvs: readonly string[]): string => mvs.map((mv) => MOVES[mv].name).join(', ');
+  const near = x ? swapsFor(x.mv).slice(0, 8) : [];
+  const like = namesIn(noteAt(ctx, at, id)).filter((mv) => mv !== x?.mv && !near.includes(mv));
+  const ways = x ? (MOVES[x.mv].hold?.or ?? []) : [];
+  return [
+    `THE WORKOUT (${day(s.t)}): Day ${d}, ${DAYS[d - 1].name}${phaseOf(w) === 'deload' ? ', in a light week: less weight and fewer sets on purpose' : ''}. Its exercises, each after its number, with the sets the log has:`,
+    ...list.map((y) => {
+      const [e, after] = [s.x?.[y.id], rightAfter(c, w, y)];
+      return `- ${y.n} ${y.name}${after ? ` (straight after ${after.n} with no rest)` : ''}: ${e?.d || e?.r?.some(Boolean) ? plain(logText(y, e)) : 'no sets'}.`;
+    }),
+    next ? `The next time the card asks of ${x!.n} ${x!.name}: ${plain(next)}.` : '',
+    ways.length ? `Its guide has these other ways to do it: ${ways.map(([way, why]) => `${way} (${why.replace(/\.$/, '')})`).join('; ')}.` : '',
+    near.length ? `NAMES of exercises close to it: ${names(near)}.` : '',
+    like.length ? `NAMES of exercises with a word of the note: ${names(like)}.` : '',
+    `THE NOTE ${x ? `stands beside ${x.n} ${x.name}` : 'is on the whole workout'}${noted(noteAt(ctx, at, id), ': ')}`,
+  ].filter(Boolean).join('\n');
+}
+
+/** What the model says of a note, and the change it wants, '' for none. Null where it said nothing that can be used. */
+export function noteLines(text: string): { say: string; change: string } | null {
+  const [say, change] = ['Say', 'Change'].map((head) => new RegExp(`^\\W*${head}\\W*:\\W*(.+)$`, 'im').exec(text)?.[1].replaceAll('**', '').trim() ?? '');
+  return say ? { say, change: /^none\b/i.test(change) ? '' : change } : null;
+}
+
+/** Sets as the log writes them, read back into an entry. Null where they cannot be made out, or have lost their weight. */
+function entryOf(text: string, was: Entry | undefined): Entry | null {
+  const sets: { kg: number | null; r: number; dr: { kg: number | null; r: number }[] }[] = [];
+  for (const part of text.split(/,\s*/)) {
+    const m = /^(drop to )?(?:(bodyweight|no help|[+−-]?[\d.]+ kg(?: of help)?) × )?(\d+(?: · \d+)*)(?: s| steps)?$/i.exec(part.trim());
+    if (!m || (m[1] && !sets.length)) return null;
+    const n = parseFloat((m[2] ?? '').replace('−', '-'));
+    const kg = m[2] ? (n || 0) * (/help$/i.test(m[2]) ? -1 : 1) || 0 : null;
+    const reps = m[3].split(' · ').map(Number);
+    if (m[1]) sets.at(-1)!.dr.push(...reps.map((r) => ({ kg, r })));
+    else sets.push(...reps.map((r) => ({ kg, r, dr: [] })));
+  }
+  const kg = usual(sets.map((s) => s.kg), was?.kg ?? null);
+  const own = sets.map((s) => (s.kg === kg ? null : s.kg));
+  const dr = sets.flatMap((s, i) => s.dr.map((q) => ({ ...q, ...(i < sets.length - 1 ? { i } : {}) })));
+  const e: Entry = { kg, r: sets.map((s) => s.r), ...(own.some((v) => v != null) ? { k: own } : {}), ...(dr.length ? { dr } : {}) };
+  return was?.kg != null && sets.some((s) => s.kg == null) ? null : e;
+}
+
+/** A change to a day or to its log. Its exercises go by id: the numbers the model knows them by move with every change. */
+export interface Change {
+  do: 'superset' | 'split' | 'swap' | 'add' | 'remove' | 'sets' | 'log';
+  /** The exercise it is made to; none for one that is added. */
+  x?: string;
+  /** For a superset: the one it is done straight after. */
+  after?: string;
+  /** What comes in: its name, and its movement, '' where the library has none by that name. */
+  mv?: string;
+  name?: string;
+  /** How many sets it is to have. */
+  s?: number;
+  /** The sets as they were done. */
+  e?: Entry;
+}
+/** Whether every set and drop with reps in a log is in this one too: a change may correct what was typed, and never loses a set. */
+export function keepsAll(was: Entry | undefined, e: Entry): boolean {
+  const reps = (L?: Entry): (number | null)[] => [...(L?.r ?? []), ...(L?.dr ?? []).map((q) => q.r)].filter(Boolean);
+  const left = reps(e);
+  return reps(was).every((r) => left.includes(r) && left.splice(left.indexOf(r), 1));
+}
+/** What stands after the name of each change: the numbers of its exercises first, whatever the model puts beside them. */
+const FORMS: Record<Change['do'], RegExp> = {
+  superset: /^(\d+[a-h]?)\b.*?\b(?:after|with|and) (\d+[a-h]?)\b/i,
+  split: /^(\d+[a-h]?)\b/i,
+  swap: /^(\d+[a-h]?)\b.*?\bfor (.+)$/i,
+  add: /^(.+?),? (\d+) sets?\b/i,
+  remove: /^(\d+[a-h]?)\b/i,
+  sets: /^(\d+[a-h]?)\b.*?\bto (\d+)\b/i,
+  log: /^(\d+[a-h]?)\b[^:]*: *(.+)$/i,
+};
+/**
+ * The change the model wrote after a note, made out. Null where it is none the page knows, or names what the day has not; and
+ * for the log, where it has a number that nobody wrote down, or loses a set that is there.
+ */
+export function changeOf(ctx: Ctx, at: Place, id: string, line: string): Change | null {
+  const [, word, rest] = /^(\w+) (.+?)\.?$/.exec(plain(oneLine(line)).replace(/ x (?=\d)/g, ' × ')) ?? [];
+  const what = word?.toLowerCase() as Change['do'];
+  const m = FORMS[what]?.exec(rest);
+  if (!m) return null;
+  const named = (n: string): Exercise | undefined => dayList(at.w, at.d, at.c).find((x) => x.n === n.toUpperCase());
+  const same = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const coming = (said: string): Pick<Change, 'mv' | 'name'> => {
+    const name = said.replace(/^new /i, '');
+    const mv = Object.keys(MOVES).find((k) => same(MOVES[k].name) === same(name)) ?? '';
+    return { mv, name: mv ? MOVES[mv].name : name.charAt(0).toUpperCase() + name.slice(1) };
+  };
+  const some = (n: string): number => Math.min(8, Math.max(1, Number(n)));
+  if (what === 'add') return { do: what, ...coming(m[1]), s: some(m[2]) };
+  const x = named(m[1]);
+  if (!x) return null;
+  const one = { do: what, x: x.id };
+  if (what === 'superset') {
+    const after = named(m[2]);
+    return after && after !== x ? { ...one, after: after.id } : null;
+  }
+  if (what === 'swap') return { ...one, ...coming(m[2]) };
+  if (what === 'sets') return { ...one, s: some(m[2]) };
+  if (what !== 'log') return one;
+  const was = (session(ctx, sessionKey(at.c, at.w, at.d)) as Session | null)?.x?.[x.id];
+  const known = new Set(numbers(`${was ? logText(x, was) : ''} ${noteAt(ctx, at, id)}`));
+  const e = numbers(m[2]).every((n) => known.has(n)) ? entryOf(m[2], was) : null;
+  return e && keepsAll(was, e) ? { ...one, e } : null;
+}

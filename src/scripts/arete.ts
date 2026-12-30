@@ -23,12 +23,15 @@ import { Player, timing, phase, type Timing } from '../lib/arete/figure.ts';
 import {
   targetFor, tgtText, lastLog, cell, fmt, kgText, rng, unitOf, got, history, metricOf, volume, plannedVolume,
   tonnage, daysDone, sessionSets, setsTyped, clock, going, lasted, recoveryFlag, nextUp, dayInfo, e1rm, logText, lower, logged, kgAt, repsAt, fromHere, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp,
-  weekOrder, weekWords, dayMinutes, MEASURES, TAPE, TAPE_DAYS, bodyweightAt, readings, trend, still, leaner, tapeDay, tapeSteps, cardioWeek, liftTrend, verdict, stranded,
+  weekOrder, weekWords, dayMinutes, lastTime, MEASURES, TAPE, TAPE_DAYS, bodyweightAt, readings, trend, still, leaner, tapeDay, tapeSteps, cardioWeek, liftTrend, verdict, stranded,
   fit, strength, daily, sinceLast, plannedAt, nextSet, upNow, lastDone, setText, wasText, dropsAfter, goesBy, tiredAt, against, ahead, blockGoal, record, liftGoal, inGym, advice, measure, openAt, comesBack, next, taught, tenth, offBy, holds,
   type Ctx, type Session, type Entry, type Drop, type Check, type Measure, type Docs, type Point, type Ahead, type Aims, type LiftGoal, type Row,
 } from '../lib/arete/engine.ts';
 
-import { aheadFacts, brief, comesNext, cue, invented, lastOver, lastTrained, recordFacts, review, sessionFacts, slower, TASKS, viewLines, type Said } from '../lib/arete/coach.ts';
+import {
+  aheadFacts, brief, changeOf, comesNext, cue, invented, keepsAll, lastOfDay, lastOver, lastTrained, noteAt, noteFacts, noteLines, recordFacts, review, sessionFacts, slower, TASKS, viewLines,
+  type Change, type Place, type Said,
+} from '../lib/arete/coach.ts';
 
 const API = '/artifacts/private/api/arete';
 const MEDIA = `${API}/media/`;
@@ -270,7 +273,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   if (Date.now() - readAt > 300_000) void renew();
   again();
-  if ($('.pl-model')) void readLog();
+  askAgain();
 });
 let lastWidth = innerWidth;
 let resizeTimer = 0;
@@ -1217,6 +1220,7 @@ function card(x: Exercise, into?: string): HTMLElement {
     if (end) renderEnd(end);
   };
   $<HTMLTextAreaElement>('textarea', note)?.addEventListener('input', commit);
+  $<HTMLTextAreaElement>('textarea', note)?.addEventListener('change', () => readNote({ c, w, d }, x.id, true));
   noteBtn.addEventListener('click', () => {
     note.hidden = !note.hidden;
     const t = $<HTMLTextAreaElement>('textarea', note);
@@ -1250,7 +1254,10 @@ function card(x: Exercise, into?: string): HTMLElement {
     commit();
   });
 
-  el.append(result, fig, top, log, tip, up, vs, pr, coming, acts, note, altFold(x) ?? '');
+  const before = lastTime(history(ctx(), x.mv), x, c, w);
+  el.append(
+    result, fig, top, log, tip, before?.e.n ? noteBox({ ...before, d: before.day }, before.x.id, true) : '', up, vs, pr, coming, acts, note, noteBox(ui, x.id), altFold(x) ?? '',
+  );
   mark();
   fold(true);
   return el;
@@ -1276,7 +1283,7 @@ function nextWords(x: Exercise): string {
 /* ---- alternatives ---- */
 
 /** What the program itself has in an exercise's place: nothing, for one the owner added. */
-const ownOf = (x: Exercise): Exercise | undefined => programDay(ui.w, ui.d, ui.c).find((y) => y.id === (x.of ?? x.id));
+const ownOf = (x: Exercise, w = ui.w): Exercise | undefined => programDay(w, ui.d, ui.c).find((y) => y.id === (x.of ?? x.id));
 
 /** Where a day has a movement already: "7A in this day", '' where it has not. */
 const inDay = (list: readonly Exercise[], mv: string): string => {
@@ -1375,15 +1382,15 @@ function altFold(x: Exercise): HTMLElement | null {
 }
 
 /** Puts a movement in an exercise's place, and says why where it cannot. */
-const swapped = (x: Exercise, mv: string, once: boolean): string => {
-  const twice = inDay(dayList(ui.w, ui.d, ui.c), mv);
+const swapped = (x: Exercise, mv: string, once: boolean, w = ui.w): string => {
+  const twice = inDay(dayList(w, ui.d, ui.c), mv);
   return change((list) => {
     const i = list.findIndex((y) => y.id === x.id);
     // A day changed in a later week may have the movement already, where this one does not.
     if (i >= 0 && !twice && inDay(list, mv)) list.splice(i, 1);
-    else if (i >= 0) swapIn(list, i, mv);
+    else if (i >= 0) swapIn(list, i, mv, w);
     return list;
-  }, once, `${MOVES[mv].name} in`, mv);
+  }, once, `${MOVES[mv].name} in`, mv, w);
 };
 const takePlace = (x: Exercise, mv: string, button: HTMLElement): void => ask(button, 'Swap', (once) => swapped(x, mv, once));
 
@@ -1435,8 +1442,10 @@ function renderEnd(end: HTMLElement): void {
       h('textarea', {
         rows: 2, placeholder: 'How it felt, sleep, anything to change next time',
         oninput: (e: Event) => save(sessionKey(c, w, d), { ...sessOf(c, w, d), n: (e.target as HTMLTextAreaElement).value || undefined }),
+        onchange: () => readNote({ c, w, d }, '', true),
       }, sx.n ?? ''),
     ),
+    noteBox(ui, ''),
     h(
       'div',
       { class: 'pl-actions' },
@@ -1521,12 +1530,12 @@ function complete(c: number, w: number, d: number): void {
 /* ---- changing a day ---- */
 
 /**
- * Changes the day on screen, from this week until the version ends or in this
- * week alone, and shows `mv` where that was put in. Says why where it cannot:
- * no exercise with sets logged leaves its day.
+ * Changes the day on screen, from this week (or a later one, `w`) until the
+ * version ends or in that week alone, and shows `mv` where that was put in.
+ * Says why where it cannot: no exercise with sets logged leaves its day.
  */
-function change(op: (list: Exercise[]) => Exercise[], once: boolean, said: string, mv?: string): string {
-  const { c, w, d } = ui;
+function change(op: (list: Exercise[]) => Exercise[], once: boolean, said: string, mv?: string, w = ui.w): string {
+  const { c, d } = ui;
   const made = changeDay(w, d, c, op, once);
   const lost = stranded(ctx(), c, w, d, Object.fromEntries(made));
   if (lost) return `${lost.x.name} has sets logged in week ${lost.w}: clear them first.`;
@@ -1545,24 +1554,27 @@ function change(op: (list: Exercise[]) => Exercise[], once: boolean, said: strin
   render();
   const end = blockStart(w) + 5;
   toast(`${said}, ${once || w === end ? `week ${w}` : `weeks ${w}–${end}`}`);
-  if (mv) show(mv, was);
+  if (mv && w === ui.w) show(mv, was);
   return '';
 }
 
-/** Asks, in the place of the button pressed, how long a change is for; Cancel puts the button back. */
-function ask(button: HTMLElement, what: string, act: (once: boolean) => string): void {
-  const { w } = ui;
+/** Asks how long a change is for, from week `w` on; `no` is what turning it down does. */
+function howLong(what: string, act: (once: boolean) => string, not: string, no: () => void, w = ui.w): HTMLElement {
   const end = blockStart(w) + 5;
   const say = h('span', { class: 'pl-note', role: 'status' }, `${what} for`);
   const pick = (label: string, once: boolean) => h('button', { type: 'button', class: 'pl-btn', onclick: () => (say.textContent = act(once) || say.textContent) }, label);
-  const box: HTMLElement = h(
+  return h(
     'div',
     { class: 'pl-ask', role: 'group', 'aria-label': `${what} for how long?` },
     say,
     w < end ? pick(`Weeks ${w}–${end}`, false) : '',
-    pick('This week only', true),
-    h('button', { type: 'button', class: 'pl-link', onclick: () => { box.replaceWith(button); button.focus(); } }, 'Cancel'),
+    pick(w === ui.w ? 'This week only' : `Week ${w} only`, true),
+    h('button', { type: 'button', class: 'pl-link', onclick: no }, not),
   );
+}
+/** Asks that in the place of the button pressed; Cancel puts the button back. */
+function ask(button: HTMLElement, what: string, act: (once: boolean) => string): void {
+  const box = howLong(what, act, 'Cancel', () => { box.replaceWith(button); button.focus(); });
   button.replaceWith(box);
   $<HTMLElement>('button', box)?.focus({ preventScroll: true });
 }
@@ -1884,12 +1896,12 @@ function template(mv: string): Exercise {
 /** Weight and reps, bodyweight reps, seconds or steps: a swap keeps the rep range only within one. */
 const counted = (k: Kind): string => (KINDS[k].sec ? 'sec' : KINDS[k].bw ? 'bw' : k === 'st' ? 'steps' : 'kg');
 
-function swapIn(list: Exercise[], i: number, mv: string): void {
+function swapIn(list: Exercise[], i: number, mv: string, w = ui.w): void {
   const old = list[i];
   // The program's own movement goes back as the program has it, unless it is in the day again already.
-  const own = ownOf(old);
+  const own = ownOf(old, w);
   if (own?.mv === mv && !list.some((y) => y.id === own.id)) return void (list[i] = { ...own, n: old.n });
-  const id = idFor(ui.w, ui.d, mv, list, docs);
+  const id = idFor(w, ui.d, mv, list, docs);
   if (!id) return toast('This day has no room for another exercise.');
   const tpl = template(mv);
   const keep = counted(tpl.k) === counted(old.k);
@@ -2533,7 +2545,7 @@ try {
   /* it is written again */
 }
 
-/** What a model says to these facts, with no number of its own, and its name: the answer to a question, or the lines on the log that hold. Three tries. */
+/** What a model says to these facts, with no number of its own, and its name: the answer to a question or on a note, or the lines on the log that hold. Three tries. */
 async function askModel(task: keyof typeof TASKS, facts: string): Promise<{ text: string; lines: Said; model: string }> {
   let why = new Error('The AI could not answer just now.');
   for (let n = 0; n < 3; n++) {
@@ -2553,8 +2565,9 @@ async function askModel(task: keyof typeof TASKS, facts: string): Promise<{ text
     if (/free allocation/i.test(answer.why ?? '')) throw new Error('Cloudflare gives the AI a free allowance a day, and it is used up.');
     if (!text) continue;
     const lines = viewLines(text).filter(([, say]) => !invented(say, facts).length);
-    if (task === 'ask' ? !invented(text, facts).length : lines.length > 1) return { text, lines, model };
-    why = new Error('The AI used numbers that are not in your log, so its answer is left out.');
+    const all = task === 'note' ? noteLines(text)?.say : text;
+    if (task === 'view' ? lines.length > 1 : all && !invented(all, facts).length) return { text, lines, model };
+    why = new RangeError('The AI used numbers that are not in your log, so its answer is left out.');
   }
   throw why;
 }
@@ -2569,6 +2582,17 @@ const showCoach = (): void => {
   for (const el of $$('.pl-model')) el.replaceChildren(...modelParts());
   for (const el of $$('.pl-model-by')) el.textContent = modelBy();
   $('#pl-answer')?.replaceChildren(...answerParts());
+};
+
+/** Asks the model again for what it has not read yet: the log where that is shown, and the notes. */
+const askAgain = (): void => {
+  if ($('.pl-model')) void readLog();
+  void readNotes();
+};
+/** The model gave no answer: why not, and another try later. */
+const refused = (e: unknown): void => {
+  Object.assign(coach, { failed: whyNot(e), since: Date.now() });
+  setTimeout(askAgain, AGAIN + 1000);
 };
 
 /** The workout the model reads the log after: the last one that is over. None in a light week: a model told the lifter not to hold back in it. */
@@ -2589,9 +2613,9 @@ async function readLog(again = false): Promise<void> {
     const { lines, model } = await askModel('view', [recordFacts(k, days, today(), cardioPlan()), aheadFacts(k, days, today(), aims())].join('\n\n'));
     Object.assign(coach, { view: { key, lines, model, at: Date.now() }, since: 0 }); // the next workout is read at once again
     localStorage.setItem(VIEW, JSON.stringify(coach.view));
+    void readNotes();
   } catch (e) {
-    Object.assign(coach, { failed: whyNot(e), since: Date.now() });
-    setTimeout(() => $('.pl-model') && void readLog(), AGAIN + 1000);
+    refused(e);
   }
   coach.busy = '';
   showCoach();
@@ -2622,7 +2646,179 @@ function briefBox(): HTMLElement | null {
   const { c, w, d } = openAt(k, today());
   if (c !== ui.c || w !== ui.w || d !== ui.d) return null;
   const said = brief(k, { c, w, d }, ahead(k, restAfter(), today()), today(), aims());
-  return said.length ? h('section', { class: 'pl-panel pl-coach' }, h('h3', {}, 'Your coach'), saidList(said), modelBox(false)) : null;
+  const last = lastOfDay(k, { c, w, d });
+  return said.length ? h('section', { class: 'pl-panel pl-coach' }, h('h3', {}, 'Your coach'), saidList(said), last ? noteBox(last, '', true) : '', modelBox(false)) : null;
+}
+
+/* ---- the notes, read by the model ---- */
+
+const NOTES = 'arete-notes-v1';
+/** What the model said of a note, `n` as it was then, and the change that calls for: once it is made or turned down, the words for that. */
+interface Reading {
+  n: string;
+  say: string;
+  ch: Change | string | null;
+}
+/** One for each note, by its session and exercise, kept on this device so that a note is read once. */
+let heard: Record<string, Reading> = {};
+try {
+  heard = JSON.parse(localStorage.getItem(NOTES) ?? '{}');
+} catch {
+  /* they are read again */
+}
+/** The notes still to be read, the one being read, and what a log had before the model's change to it. */
+const unread = new Set<string>();
+let reading = '';
+const undo = new Map<string, { id: string; e: Entry }>();
+
+const noteKey = (at: Place, id: string): string => `${sessionKey(at.c, at.w, at.d)}/${id}`;
+const noteIn = (key: string): { at: Place; id: string } => {
+  const [, c, w, d, id] = /^s:c(\d+)-w(\d+)-d(\d)\/(.*)$/.exec(key)!;
+  return { at: { c: +c, w: +w, d: +d }, id };
+};
+const showNotes = (): void => {
+  for (const el of $$<HTMLElement>('[data-note]')) el.replaceChildren(...noteParts(el.dataset.note!, 'last' in el.dataset));
+};
+const keepNotes = (): void => {
+  try {
+    localStorage.setItem(NOTES, JSON.stringify(heard));
+  } catch {
+    /* no room: they are read again the next time */
+  }
+  showNotes();
+};
+
+/** Has a note read: at once where the owner has just written it (`now`), and where it is only drawn not too soon after a refusal. */
+function readNote(at: Place, id: string, now = false): void {
+  unread.add(noteKey(at, id));
+  queueMicrotask(() => void readNotes(now));
+}
+/** Has the notes read that wait for it, one after another. */
+async function readNotes(now = false): Promise<void> {
+  if (now) showNotes(); // one taken out has nothing said of it any more
+  if (reading || (!now && Date.now() - coach.since < AGAIN)) return;
+  for (const key of unread) {
+    unread.delete(key); // one written anew while it is read comes back in, and is read again
+    const { at, id } = noteIn(key);
+    const k = ctx();
+    const n = noteAt(k, at, id);
+    if (n && heard[key]?.n !== n) {
+      reading = key;
+      showNotes();
+      try {
+        const said = noteLines((await askModel('note', noteFacts(k, at, id, ahead(k, restAfter(), today())))).text)!;
+        heard[key] = { n, say: said.say, ch: changeOf(ctx(), at, id, said.change) };
+        Object.assign(coach, { failed: '', since: 0 });
+      } catch (e) {
+        if (!(e instanceof RangeError)) {
+          unread.add(key);
+          refused(e);
+          break;
+        }
+        heard[key] = { n, say: '', ch: null }; // three times nothing of use: it would be so again
+      }
+    }
+  }
+  if (reading) {
+    reading = '';
+    keepNotes();
+  }
+}
+
+/** What the model says of a note, under it, or of the `last` one on the exercise or the day that comes back. Drawing it is what has the note read. */
+function noteBox(at: Place, id: string, last = false): HTMLElement {
+  const key = noteKey(at, id);
+  if (noteAt(ctx(), at, id)) readNote(at, id);
+  return h('div', { class: 'pl-next pl-ai', role: 'status', 'data-note': key, 'data-last': last && '' }, ...noteParts(key, last));
+}
+function noteParts(key: string, last: boolean): Node[] {
+  const { at, id } = noteIn(key);
+  const n = noteAt(ctx(), at, id);
+  const r = heard[key];
+  const head = h('b', {}, last ? 'AI on your last note' : 'AI on your note');
+  if (!n) return [];
+  if (r?.n === n) return r.say ? [h('p', {}, head, r.say), ...noteChange(key, r)] : [];
+  if (key === reading) return [h('p', {}, head, 'Reading it…')];
+  return coach.failed && !last ? [h('p', {}, head, `Not read yet. ${coach.failed} The page asks again by itself.`)] : [];
+}
+
+/** The change a note calls for, made with one tap: to the log it belongs to, or to the day on the screen for some weeks or one. None where it is so already, or cannot be. */
+function noteChange(key: string, r: Reading): Node[] {
+  const { at } = noteIn(key);
+  const { c, w, d } = ui;
+  const link = (text: string, onclick: () => void) => h('button', { type: 'button', class: 'pl-link', onclick }, text);
+  /** It was made, or turned down: it is not asked again. */
+  const settle = (how: string) => {
+    r.ch = how;
+    keepNotes();
+  };
+  const no = () => settle('Left as it is.');
+  const inLog = (id: string, e: Entry, said: string) => {
+    const s = sessOf(at.c, at.w, at.d);
+    save(sessionKey(at.c, at.w, at.d), { ...s, x: { ...s.x, [id]: e } });
+    render();
+    toast(said);
+  };
+  const was = undo.get(key);
+  if (was) return [h('p', {}, 'It is in your log. ', link('Undo', () => { undo.delete(key); no(); inLog(was.id, was.e, 'As it was before'); }))];
+  const { ch } = r;
+  if (!ch) return [];
+  if (typeof ch === 'string') return [h('p', { class: 'pl-note' }, ch)];
+
+  const then = dayList(at.w, at.d, at.c);
+  if (ch.do === 'log') {
+    const x = then.find((y) => y.id === ch.x);
+    const { k, dr, o, ...L } = sessOf(at.c, at.w, at.d).x?.[ch.x!] ?? { kg: null, r: [] };
+    // A drop the card asks for was taken off, or not: with one after the last set now, it was not.
+    const e: Entry = { ...L, ...ch.e!, ...(o && !ch.e!.dr?.some((q) => q.i == null) ? { o } : {}) };
+    const now: Entry = { ...L, ...(k ? { k } : {}), ...(dr ? { dr } : {}) };
+    // More may have been typed since the note was read.
+    if (!x || !keepsAll(now, e) || logText(x, now) === logText(x, e)) return [];
+    return [h('div', { class: 'pl-ask' }, h('span', { class: 'pl-note' }, `Your log, then: ${logText(x, e)}`),
+      h('button', { type: 'button', class: 'pl-btn', onclick: () => { undo.set(key, { id: x.id, e: { ...now, ...(o ? { o } : {}) } }); settle('Done.'); inLog(x.id, e, `${x.name}: in your log`); } }, 'Put it in'), link('No', no))];
+  }
+
+  // The same six weeks have the same exercises, by id; others may have the movement.
+  const same = at.c === c && blockStart(at.w) === blockStart(w);
+  const here = (list: readonly Exercise[], of?: string): Exercise | undefined => {
+    const y = then.find((z) => z.id === of);
+    return y && ((same && placeOf(list, y)) || list.find((z) => z.mv === y.mv));
+  };
+  // Sets logged stay where they are: another exercise, or another number of sets, comes in the week after.
+  const on = here(dayList(w, d, c), ch.x);
+  const from = on && ['swap', 'remove', 'sets'].includes(ch.do) && got(ctx(), c, on, w) ? w + 1 : w;
+  if (phaseOf(from) === 'deload') return []; // light on purpose, and the last of its weeks
+  const list = dayList(from, d, c);
+  const x = here(list, ch.x);
+  const after = here(list, ch.after);
+  const rowOf = (y?: Exercise) => grouped(list).find((g) => g.some((z) => z === y)) ?? [];
+  const row = rowOf(x);
+  if (ch.do !== 'add' && !x) return [];
+  const { mv = '', name = '', s = 0 } = ch;
+  const add = (own: string, once: boolean): string => change((to) => {
+    const id = to.length < MAX_DAY && idFor(from, d, own, to, docs);
+    return id ? insertAfter(to, { ...template(own), id, of: '', n: '', s, w: undefined, rest: undefined, v: versionOf(from), day: d }, to.at(-1)?.id ?? '') : to;
+  }, once, `${MOVES[own].name} added`, own, from);
+  const [what, so, act] = ({
+    superset: () => [`Superset of ${after?.n} + ${x!.n}`, !after || row.includes(after) || rowOf(after).length >= MAX_ROW, (once) => change((to) => pairWith(to, placeOf(to, x!) ?? x!, placeOf(to, after!)?.id ?? ''), once, `Superset with ${after!.name.toLowerCase()}`, x!.mv, from)],
+    split: () => [`Rest between ${row.map((y) => y.n).join(' and ')}`, row.length < 2, (once) => change((to) => unpaired(to, placeOf(to, x!)?.id ?? ''), once, 'Superset split', undefined, from)],
+    swap: () => [`${name} in place of ${x!.name}`, !!inDay(list, mv), (once) => swapped(x!, mv, once, from)],
+    add: () => [`${name}, ${s === 1 ? '1 set' : `${s} sets`},`, !!inDay(list, mv), (once) => add(mv, once)],
+    remove: () => [`Delete ${x!.name}`, false, (once) => change((to) => to.filter((y) => y.id !== x!.id), once, `${x!.name} deleted`, undefined, from)],
+    sets: () => [`${s === 1 ? '1 set' : `${s} sets`} of ${x!.name}`, x!.s === s, (once) => change((to) => to.map((y) => (y.id === x!.id ? { ...y, s } : y)), once, `${x!.name}: ${s} sets`, undefined, from)],
+  } satisfies Record<Exclude<Change['do'], 'log'>, () => [what: string, so: boolean, act: (once: boolean) => string]>)[ch.do]();
+  if (so) return [];
+  /** Settled once it is made; else it says why it cannot be. */
+  const make = (why: string): string => {
+    if (!why) settle('Done.');
+    return why;
+  };
+  if (name && !mv) {
+    // Not in the library: it is made there first, by the owner.
+    const own = () => openOwn({ name, p: x && MOVES[x.mv].p[0], what: x ? 'Swap' : 'Add', use: (made, once) => make(x ? swapped(x, made, once, from) : add(made, once)) });
+    return [h('div', { class: 'pl-ask' }, h('button', { type: 'button', class: 'pl-btn', onclick: own }, `Add ${name} to your exercises`), link('No', no))];
+  }
+  return [howLong(what, (once) => make(act(once)), 'No', no, from)];
 }
 
 const writtenAt = (at: number): string => new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -3656,7 +3852,7 @@ async function forget(): Promise<void> {
   if (no && say) say.textContent = `Not done: ${no}`;
   if (no) return;
   $('#pl')?.remove(); // an app on a Home Screen can keep this page open behind the next
-  for (const key of [CACHE, PROGRAM, UI_KEY, REST_KEY, VIEW, 'codex-owner']) localStorage.removeItem(key);
+  for (const key of [CACHE, PROGRAM, UI_KEY, REST_KEY, VIEW, NOTES, 'codex-owner']) localStorage.removeItem(key);
   try {
     await Promise.all(['arete-page', 'arete-pictures'].map((name) => caches.delete(name)));
     await (await navigator.serviceWorker.getRegistration('/artifacts/private/arete'))?.unregister();

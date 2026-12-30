@@ -182,11 +182,17 @@ const VIEWS = [
         What stands on top of the day, on the cards and at the end of the day comes from this page: it
         counts and compares your own sets, at once and with no internet. The AI is a language
         model, Gemma 4 26B by Google, that Cloudflare runs in the account this log is kept in. It
-        reads the whole log once after every workout, and answers what you ask it under Progress. It is sent your
-        lifts, goals, weight and tape, without your name and without the notes you write. A number
-        in its words that is not in your log is caught, and that line is left out. It can still
-        be wrong: the cards decide your weights. When it gives no answer, the page says why and
-        asks again by itself.
+        reads the whole log once after every workout, each of your notes as soon as you have written
+        it, and answers what you ask it under Progress. It is sent your lifts, notes, goals, weight
+        and tape, without your name. A number in its words that is not in your log is caught, and
+        that line is left out. It can still be wrong: the cards decide your weights. When it gives
+        no answer, the page says why and asks again by itself.
+      </p>
+      <p class="pl-note">
+        What the AI makes of a note stands under it, and again on the card the next time that
+        exercise comes back. Where a note calls for a change, there is a button for it: a superset,
+        another exercise, one more or one less, another number of sets, or a set that your log does
+        not have yet. Nothing changes until you press it.
       </p>
 
       <h3 class="pl-h3">Changing a day</h3>
@@ -444,7 +450,7 @@ const VIEWS = [
   /* A finished exercise once the next is begun: what was done and what it earns, until it is opened again. */
   .pl-result { display: none; }
   .pl-card[data-fold] { padding: 0; }
-  .pl-card[data-fold] > :not(.pl-result) { display: none; }
+  .pl-card[data-fold] > :not(.pl-result, .pl-ai) { display: none; }
   .pl-card[data-fold] > .pl-result {
     grid-column: 1 / -1; display: grid; gap: 0.2rem; padding: 0.7rem 1.1rem; border: 0; border-radius: inherit; background: none; color: inherit;
     font: inherit; font-size: var(--t-sm); line-height: 1.45; text-align: left; cursor: pointer;
@@ -512,7 +518,11 @@ const VIEWS = [
   .pl-pr { grid-column: 2; margin: 0.2rem 0 0; font-size: var(--t-sm); color: var(--pl-done); }
   .pl-pr::before { content: '▲ '; }
   .pl-next { grid-column: 2; margin: 0.2rem 0 0; font-size: var(--t-sm); line-height: 1.5; }
-  .pl-up:empty { display: none; }
+  /* What the AI says of a note. A finished card keeps it: it may come once the next exercise is begun. */
+  .pl-up:empty, .pl-ai:empty, .pl-card[data-fold] > .pl-ai[data-last] { display: none; }
+  .pl-ai p { margin: 0; }
+  .pl-ai .pl-ask { margin-top: 0.3rem; }
+  .pl-card[data-fold] > .pl-ai { grid-column: 1 / -1; margin: 0; padding: 0 1.1rem 0.7rem; }
   .pl-up .pl-btn { margin: 0.15rem 0; }
   .pl-cnote { grid-column: 2; }
   .pl textarea { width: 100%; field-sizing: content; } /* as tall as what is in it: grow() where a browser cannot */
@@ -750,7 +760,7 @@ const VIEWS = [
   }
   .pl-check { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: end; margin-top: 0.8rem; }
   .pl-view > .pl-coach { margin-bottom: 1.2rem; }
-  .pl-coach > .pl-fold { margin-top: 0.8rem; }
+  .pl-coach > :is(.pl-fold, .pl-ai) { margin-top: 0.8rem; }
   .pl-model > .pl-note { margin-top: 0.7rem; }
   .pl-check .pl-enote input { padding-inline: 0.6rem; }
   .pl-answer { max-width: 110ch; font-size: var(--t-sm); line-height: 1.6; }

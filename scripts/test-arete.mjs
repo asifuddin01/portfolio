@@ -22,7 +22,7 @@ import {
   logText, lastLog, tonnage, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp, dayMinutes, weekOrder, weekWords, trend, tapeDay, tapeSteps, cardioWeek, liftTrend, verdict, fromHere, repsAt, stranded, fit, strength,
   nextSet, upNow, setText, wasText, daily, stuck, versus, against, ahead, blockGoal, record, pace, liftGoal, inGym, advice, openAt, taught, tenth, offBy, holds, measure,
 } from '../src/lib/arete/engine.ts';
-import { aheadFacts, brief, comesNext, cue, invented, lastOver, lastTrained, recordFacts, review, sessionFacts, slower, viewLines } from '../src/lib/arete/coach.ts';
+import { aheadFacts, brief, changeOf, comesNext, cue, invented, lastOver, lastTrained, noteFacts, noteLines, recordFacts, review, sessionFacts, slower, viewLines } from '../src/lib/arete/coach.ts';
 
 let passed = 0;
 const check = (name, fn) => {
@@ -921,7 +921,7 @@ check('the coach is told what was done, counted and compared, and no number of i
   assert.match(said, new RegExp(`- Nothing went wrong in two exercises or more\\. 1 of 2 went better than the last time\\. ${EX['A1-1'].name} shows it best: 80 kg × 8 · 9 · 8 for [^.]+ reps, and next time `), 'one of them is no pattern');
   Object.assign(ctx.docs['s:c1-w2-d1'].x, { 'A1-2': { kg: 100, r: [2, 2, 2] } });
   assert.match(sessionFacts(ctx, at, days), new RegExp(`- In 2 of 4 exercises no set came near the planned reps, so the weight is still too heavy for them\\. ${EX['A1-2'].name} shows it best: 100 kg × 2 · 2 · 2 for [^.]+ reps, and next time [^A]+ Also ${EX['A1-3'].name}, a second time that day\\.`));
-  assert.ok(!said.includes('shoulder hurt'), "the owner's own notes stay on the page");
+  assert.match(line('A1-4'), /, with the note “my shoulder hurt”/, "the owner's own notes are read too");
   // Sets past their range say nothing in a week that is light on purpose.
   ctx.docs['s:c1-w6-d1'] = { x: { 'A1-1': { kg: 60, r: [15, 15] }, 'A1-3': { kg: 30, r: [20, 20] } }, t: '2026-02-09', f: true };
   assert.match(sessionFacts(ctx, lastTrained(ctx), days), /PATTERNS[^\n]*\n- It was the light week.*\nITS/);
@@ -947,6 +947,42 @@ check('the coach is told what was done, counted and compared, and no number of i
   MOVES['press-a'].name = MOVES.curl.name = kept;
   assert.deepEqual(viewLines('Going well: more reps.\n**In the way:** the rest.\n- Next: the squat.\nDo first: rest longer.'), [['Going well', 'More reps.'], ['In the way', 'The rest.'], ['Do first', 'Rest longer.']]);
   assert.deepEqual(viewLines('Great job today!'), []);
+});
+
+check('a note is read beside its sets, and the change it calls for is held against the day, the log and the library', () => {
+  const ctx = ctxOf({ 'A1-1': { 2: [60, [10, 9, 6]] }, 'A1-3': { 2: { kg: 40, r: [12, 10, 8], n: 'Set 2 had a drop too, 30 x 9' } } });
+  Object.assign(ctx.docs['s:c1-w2-d1'], { t: '2026-01-12', n: 'Also did 2 sets of the wheel' });
+  const at = { c: 1, w: 2, d: 1 };
+  const days = ahead(ctx, [2, 5], '2026-01-13');
+  const told = noteFacts(ctx, at, 'A1-3', days);
+  assert.match(told, /^THE WORKOUT \(12 January\)/);
+  assert.match(told, /\n- 3 Exercise A1-3: 40 kg × 12 · 10 · 8\.\n- 4 Exercise A1-4: no sets\./);
+  assert.match(told, /\nTHE NOTE stands beside 3 Exercise A1-3: “Set 2 had a drop too, 30 x 9”$/);
+  assert.match(noteFacts(ctx, at, '', days), /\nTHE NOTE is on the whole workout: “Also did 2 sets of the wheel”$/);
+  assert.deepEqual(noteLines('Say: **A drop** is missing.\nChange: none.'), { say: 'A drop is missing.', change: '' });
+  assert.deepEqual(noteLines('Say: Put it in.\n**Change:** log 3: 40 kg × 12'), { say: 'Put it in.', change: 'log 3: 40 kg × 12' });
+  assert.equal(noteLines('Great job!'), null);
+
+  const made = (line, id = 'A1-3') => changeOf(ctx, at, id, line);
+  assert.deepEqual(made('superset 3 after 1'), { do: 'superset', x: 'A1-3', after: 'A1-1' });
+  assert.deepEqual(made('Superset 3 Exercise A1-3 with 1.'), { do: 'superset', x: 'A1-3', after: 'A1-1' }, 'whatever stands beside the numbers');
+  assert.deepEqual([made('superset 3 after 3'), made('superset 3 after 9'), made('split 9'), made('stretch 3'), made('none'), made('')], [null, null, null, null, null, null]);
+  assert.deepEqual(['split 3', 'remove 3'].map((l) => made(l).do), ['split', 'remove']);
+  assert.deepEqual(made('sets 3 to 40'), { do: 'sets', x: 'A1-3', s: 8 });
+  assert.deepEqual(made('swap 3 for wheel-rollout'), { do: 'swap', x: 'A1-3', name: 'Wheel rollout', mv: 'wheel' });
+  assert.deepEqual(made('swap 3 for new kneeling side bend'), { do: 'swap', x: 'A1-3', name: 'Kneeling side bend', mv: '' });
+  assert.deepEqual(made('add Wheel rollout, 2 sets'), { do: 'add', name: 'Wheel rollout', mv: 'wheel', s: 2 });
+  // Sets are read back as the log writes them: a drop after the set it followed, a set at a weight of its own.
+  assert.deepEqual(made('log 3: 40 kg × 12 · 10, drop to 30 kg × 9, 40 kg × 8').e, { kg: 40, r: [12, 10, 8], dr: [{ kg: 30, r: 9, i: 1 }] });
+  assert.deepEqual(made('log 3: 40 kg x 12 · 10, 30 kg x 8').e, { kg: 40, r: [12, 10, 8], k: [null, null, 30] });
+  assert.deepEqual(made('log 3: 40 kg × 12, 40 kg × 10 · 8, drop to 30 kg × 9').e, { kg: 40, r: [12, 10, 8], dr: [{ kg: 30, r: 9 }] }, 'a weight said twice');
+  assert.equal(made('log 3: 40 kg × 12 · 10 · 8 · 11'), null, 'a set nobody wrote down');
+  assert.equal(made('log 3: 12 · 10 · 8'), null, 'a set with its weight lost');
+  assert.equal(made('log 3: 40 kg × 12 · 10, drop to 30 kg × 9'), null, 'a set of the log left out');
+  assert.equal(made('log 3: 12 and 10 at 40 kg'), null);
+  ctx.docs['s:c1-w2-d1'].x['A1-3'].dr = [{ kg: 30, r: 9 }];
+  assert.equal(made('log 3: 40 kg × 12 · 10 · 8'), null, 'a drop of the log left out');
+  assert.ok(made('log 3: 40 kg × 12 · 10 · 8, drop to 30 kg × 9'));
 });
 
 check('the coach speaks on every card at every set, on top of the day and at its end', () => {
@@ -1007,6 +1043,12 @@ check('the coach speaks on every card at every set, on top of the day and at its
   assert.equal(lastOver(now, '2026-01-13').w, 2, 'another day');
   now.docs['s:c1-w2-d1'].f = true;
   assert.equal(lastOver(now, '2026-01-12').w, 2, 'marked complete');
+  // A note goes along with the sets it stands beside, and one on the whole workout with that.
+  now.docs['s:c1-w2-d1'].n = 'slept\n badly';
+  now.docs['s:c1-w2-d1'].x['A1-3'].n = 'straight after the first';
+  const all = recordFacts(now, ahead(now, [2, 5], '2026-01-12'), '2026-01-12', 0);
+  assert.match(all, /40 kg × 12 · 12 · 8, with the note “straight after the first”/);
+  assert.match(all, /; the lifter noted: “slept badly”\./);
   // What comes back is counted over all of them, for the model has no way to.
   assert.match(recordFacts(now, ahead(now, [2, 5], '2026-01-12'), '2026-01-12', 0), /HABITS, counted over all 2 workouts so far, in which 4 exercises were done[^\n]*\n- In 4 exercises the reps fell/);
 });
