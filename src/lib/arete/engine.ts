@@ -884,7 +884,8 @@ function level(x: Exercise, b: Pick<Entry, 'kg' | 'r'> & { proj?: boolean }, bod
       };
     }
     // As many as the set was worth there, or as a heavier one after it showed, so that more weight never asks for less than was done.
-    const at = filled(able.map((v) => v && (sized ? ask({ ...x, lo: from }, Math.max(worth(v, step), goodFor(can, step + body!, R)), 1) : lo)));
+    // Half the bottom of the range at least: where a small weight doubles, the arm or the head that goes up with it has not.
+    const at = filled(able.map((v) => v && (sized ? ask({ ...x, lo: from }, Math.max(worth(v, step), goodFor(can, step + body!, R)), Math.ceil(from / 2)) : lo)));
     const by = helped ? `take ${fmt(step - b.kg!)} kg of help off` : x.pins ? `go up to ${fmt(step)} kg` : `add ${fmt(step - b.kg!)} kg`;
     const why = top ? `Every set hit ${hi}${unitOf(x)}: ${by}${at.every((v) => v === lo) ? `, back to ${lo}` : ''}` : `${upper(by)}, as every set should still make ${from} reps`;
     return { kg: step, r: at, why, say: by };

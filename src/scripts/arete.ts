@@ -3330,7 +3330,6 @@ function musclePanel(k: Ctx): HTMLElement {
   const now = h('p', { class: 'pl-now' });
   const rest = () => now.replaceChildren(h('b', {}, `${all.done} of ${all.planned} sets`), ` done this week${all.extra ? `, and ${all.extra} extra` : ''}. Tap a muscle for its own.`);
   const left = (a: number, b: number) => (b ? `${a} of ${b} sets${a < b ? `, ${b - a} to go` : ', the plan is met'}` : a ? `${a} ${a === 1 ? 'set' : 'sets'}, none planned` : 'none planned this week');
-  const latin = (m: Muscle) => [...new Set([...bodyMap('front').parts, ...bodyMap('back').parts].filter((p) => p.m === m).map((p) => p.n.split(',')[0].toLowerCase()))].join(', ');
   const figures = h('div', { class: 'pl-map' }, ...(['front', 'back'] as const).map((v) => bodySvg(v, () => '', (m) => (asked[m] ? `${did[m] ?? 0}/${asked[m]}${(did[m] ?? 0) >= asked[m] ? ' ✓' : ''}` : '–'))));
   const bars = h('ul', { class: 'pl-bars' }, ...GROUPS.filter((g) => plan[g.key]).map((g) => {
     const [a, b] = [done[g.key], plan[g.key]];
@@ -3720,6 +3719,10 @@ function buildLibrary(): void {
   narrow();
 }
 
+const latins: Partial<Record<Muscle, string>> = {};
+/** A muscle's names in anatomy, as the drawing has them: the gastrocnemius and the soleus for the calves. */
+const latin = (m: Muscle): string => (latins[m] ??= [...new Set([...bodyMap('front').parts, ...bodyMap('back').parts].filter((p) => p.m === m).map((p) => p.n.split(',')[0].toLowerCase()))].join(', '));
+
 /** A text as a search reads it: a hyphen may be typed as a space, as it is, or left out. */
 const spelt = (...text: (string | undefined)[]): string => [' ', '-', ''].map((x) => ` ${text.join(' ').toLowerCase().replaceAll('-', x)}`).join('');
 
@@ -3727,6 +3730,8 @@ const spelt = (...text: (string | undefined)[]): string => [' ', '-', ''].map((x
  * Shows the movements of a list that are of a group, done with one kind of
  * equipment, and whose name, equipment, grip or muscles hold every word
  * searched for, those whose name says it first, and says how many they are.
+ * The muscles by their Latin names too, but who looks for biceps does not
+ * want the biceps femoris.
  */
 function narrowed(list: Element, group: string, search: string, tool: string): string {
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
@@ -3734,7 +3739,7 @@ function narrowed(list: Element, group: string, search: string, tool: string): s
   for (const li of $$<HTMLElement>(':scope > li', list)) {
     const mv = li.dataset.move!;
     const m = MOVES[mv];
-    const text = spelt(m.name, ...(m.was ?? []), m.gear, m.hold?.use, TOOLS.find(([t]) => t === m.tool)?.[1], ...[...m.p, ...(m.s ?? [])].map((x) => MUSCLE_NAMES[x]));
+    const text = spelt(m.name, ...(m.was ?? []), m.gear, m.hold?.use, TOOLS.find(([t]) => t === m.tool)?.[1], ...[...m.p, ...(m.s ?? [])].flatMap((x) => [MUSCLE_NAMES[x], x === 'hamstrings' ? '' : latin(x)]));
     const name = spelt(m.name);
     const inGroup = !group || (group === 'now' ? 'now' in li.dataset : groupsOf(mv).includes(group));
     li.hidden = !inGroup || (!!tool && m.tool !== tool) || !words.every((w) => text.includes(w));

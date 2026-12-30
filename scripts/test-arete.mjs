@@ -1549,6 +1549,8 @@ check('a machine is asked for the weights it has, learnt from the log', () => {
       // Five past the top is as far as it goes. The step is taken then, for what the reps were worth there, and it is not taken back.
       assert.deepEqual([after('a', 18, [17, 17, 17]).kg, after('a', 18, [17, 17, 17]).r], [25, [4, 4, 4]]);
       assert.equal(after('a', 25, [5, 5, 4]).kg, 25);
+      // A small weight that doubles is asked for more than one rep: the arm or the head that goes up with it weighs what it did.
+      assert.deepEqual([after('light', 2.5, [25, 25, 25], { lo: 15, hi: 20 }).kg, after('light', 2.5, [25, 25, 25], { lo: 15, hi: 20 }).r], [5, [8, 8, 8]]);
       // Too heavy: down to a pin there is, for the reps that gives.
       assert.deepEqual([after('stack', 50, [5, 5, 4]).kg, after('stack', 50, [5, 5, 4]).r], [45, [8, 8, 8]]);
       assert.deepEqual([fromHere(ctx, fit(ctx, x('stack')), { kg: 50, r: [4, null, null] }), dropTo(fit(ctx, x('stack')), 41)], [45, 32]);
