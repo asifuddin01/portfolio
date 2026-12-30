@@ -936,9 +936,10 @@ test('a set can have a weight of its own, and a drop its weight and reps', async
   assert.equal((await put({ r: [8] })).status, 200, 'fewer sets than the plan');
   assert.equal((await put({ dr: [{ kg: 7.5, r: 9 }, { kg: null, r: null }] })).status, 200, 'a drop added and not done yet');
   assert.equal((await put({ dr: [0, 1, 2].flatMap((i) => Array(4).fill({ kg: 5, r: 6, i })) })).status, 200, 'drops after any set');
+  assert.equal((await put({ kg: null, r: [null, null, null], o: 2 })).status, 200, 'or none of those the card asks for');
   assert.equal((await putDoc('s:c1-w2-d2', { u, x: { 'A2-999': { kg: 10, r: [8] } } })).status, 200, 'an exercise the owner added');
   assert.equal((await put({ kg: -20, k: [null, -25, null], dr: [{ kg: -30, r: 9 }] })).status, 200, 'help from a machine is a weight under none');
-  for (const bad of [{ k: 10 }, { k: ['heavy'] }, { k: Array(9).fill(1) }, { dr: { kg: 1, r: 1 } }, { dr: [null] }, { dr: [9] }, { kg: -1e9 }, { r: [-5] }, { dr: [{ kg: 5, r: -9 }] }, { dr: [{ kg: 5, r: '9' }] }, { dr: [{ kg: 5, r: 9, i: 8 }] }, { dr: [{ kg: 5, r: 9, i: 0.5 }] }, { dr: [{ kg: 5, r: 9, i: '1' }] }, { dr: Array(25).fill({ kg: 5, r: 9 }) }]) {
+  for (const bad of [{ k: 10 }, { k: ['heavy'] }, { k: Array(9).fill(1) }, { dr: { kg: 1, r: 1 } }, { dr: [null] }, { dr: [9] }, { kg: -1e9 }, { r: [-5] }, { dr: [{ kg: 5, r: -9 }] }, { dr: [{ kg: 5, r: '9' }] }, { dr: [{ kg: 5, r: 9, i: 8 }] }, { dr: [{ kg: 5, r: 9, i: 0.5 }] }, { dr: [{ kg: 5, r: 9, i: '1' }] }, { dr: Array(25).fill({ kg: 5, r: 9 }) }, { o: -1 }, { o: '1' }, { o: 9 }]) {
     assert.equal((await put(bad)).status, 400, JSON.stringify(bad));
   }
 });

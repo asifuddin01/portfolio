@@ -41,6 +41,8 @@ export interface Entry {
   k?: (number | null)[];
   /** What followed the sets, in their order. After the last come those the card asks for, then any the owner added, kept here even while they are empty. */
   dr?: Drop[];
+  /** How many of those the card asks for the owner took off that day. */
+  o?: number;
   /** A note for this exercise in this session. */
   n?: string;
   /** Every set done as planned: a set left blank was done, its count not typed. */
@@ -215,7 +217,7 @@ export function lasted({ a, b }: Session): number {
 /** The better of a movement's last two sessions before a day of the program, as an estimated max: one bad day takes nothing off. */
 function lately(ctx: Ctx, mv: string, before: number): Point | null {
   const since = String((ctx.lifts as { u?: string }).u ?? '').slice(0, 10);
-  const last = history(ctx, mv).filter((p) => p.m > 0 && (p.t ?? '9') >= since && order(p.c, p.w, p.day) < before).slice(-2);
+  const last = daily(ctx, history(ctx, mv).filter((p) => p.m > 0 && (p.t ?? '9') >= since && order(p.c, p.w, p.day) < before)).slice(-2);
   return last.length ? last.reduce((a, p) => (p.m >= a.m ? p : a)) : null;
 }
 
@@ -337,12 +339,28 @@ export interface Taught {
 }
 const BOOK: Taught = { R: 30, cost: 2, sure: 0, n: 0 };
 
-/** How tired an exercise finds its main muscle: 1 straight after another for it in a superset, a half after one it only helps in, else 0. */
+/** How often its movement was done on its day before it: once for the second of two goes at it. */
+const goOf = (c: number, w: number, x: Exercise): number => {
+  const list = dayList(w, x.day, c);
+  return list.slice(0, Math.max(0, list.findIndex((y) => y.id === x.id))).filter((y) => y.mv === x.mv).length;
+};
+
+/**
+ * The last of these sessions of a movement before an exercise's own. Where it was done twice that day, the same one of the two,
+ * by its id or else by its turn: a second go finds the muscle tired, and is no measure for a first one.
+ */
+export function lastTime<T extends Done>(all: readonly T[], x: Exercise, c: number, w: number): T | undefined {
+  const was = all.findLast((p) => order(p.c, p.w, p.day) < order(c, w, x.day));
+  const that = was ? all.filter((p) => p.c === was.c && p.w === was.w && p.day === was.day) : [];
+  return that.find((p) => p.x.id === x.id) ?? that[goOf(c, w, x)] ?? was;
+}
+
+/** How tired an exercise finds its main muscle: 1 straight after another for it in a superset, a half after one it only helps in or in a second go at the same that day, else 0. */
 function tired(c: number, w: number, x: Exercise): number {
   const row = grouped(dayList(w, x.day, c)).find((g) => g.some((y) => y.id === x.id)) ?? [];
   const main = MOVES[x.mv].p[0];
   const before = row.slice(0, row.findIndex((y) => y.id === x.id)).map((y) => MOVES[y.mv]);
-  return Math.max(0, ...before.map((m) => (m.p.includes(main) ? 1 : m.s?.includes(main) ? 0.5 : 0)));
+  return Math.max(goOf(c, w, x) ? 0.5 : 0, ...before.map((m) => (m.p.includes(main) ? 1 : m.s?.includes(main) ? 0.5 : 0)));
 }
 
 /**
@@ -353,7 +371,7 @@ function tired(c: number, w: number, x: Exercise): number {
  */
 function learn(ctx: Ctx): (Taught & { at: number })[] {
   type Seen = { r: number; kg: number; after: number };
-  const last = new Map<string, Seen[]>();
+  const past = new Map<string, (Done & { sets: Seen[] })[]>();
   let [rr, rc, cc, ry, cy, n] = [1 / 15 ** 2, 0, 1, BOOK.R / 15 ** 2, BOOK.cost, 0];
   const see = (from: Seen[], to: Seen, share: number): void => {
     const mean = (of: (s: Seen) => number): number => from.reduce((a, s) => a + of(s), 0) / from.length;
@@ -366,13 +384,14 @@ function learn(ctx: Ctx): (Taught & { at: number })[] {
     if (phaseOf(p.w) !== 'deload' && estimates(p.x, body)) {
       const after = tired(p.c, p.w, p.x);
       const sets = (p.e.r ?? []).flatMap((r, i) => { const kg = (kgAt(p.e, i) ?? NaN) + body; return r && kg > 0 && !tiredAt(p.e, i) ? [{ r, kg, after }] : []; });
-      const was = last.get(p.x.mv);
+      const all = past.get(p.x.mv) ?? [];
+      const was = lastTime(all, p.x, p.c, p.w)?.sets;
       sets.forEach((s, i) => {
         if (i) see([sets[i - 1]], s, 1);
         if (was) see(was, s, 1 / sets.length);
         if (i || was) n++;
       });
-      if (sets.length) last.set(p.x.mv, sets);
+      if (sets.length) past.set(p.x.mv, [...all, { ...p, sets }]);
     }
     const all = rr * cc - rc * rc;
     const [R, cost] = [(ry * cc - cy * rc) / all, (rr * cy - rc * ry) / all];
@@ -609,11 +628,11 @@ export function fromHere(ctx: Ctx, x: Exercise, L: Sets): number | null {
   return kg < now && (kg || onBody(x)) ? kg : null;
 }
 
-/** The reps a superset takes or gives back where an exercise finds its muscle more or less tired than the last time, and in words. */
+/** The reps it takes or gives back where an exercise finds its muscle more or less tired than the last time, and in words. */
 function place({ cost }: Taught, now: number, then: number): { n: number; say: string } {
   const n = Math.round(cost * (now - then));
   const by = `${Math.abs(n)} ${Math.abs(n) === 1 ? 'rep' : 'reps'}`;
-  return { n, say: !n ? '' : n > 0 ? `; ${by} fewer, right after another for the same muscle` : `; ${by} more, as nothing tires the muscle before it now` };
+  return { n, say: !n ? '' : n > 0 ? `; ${by} fewer, as the muscle is more tired here than the last time` : `; ${by} more, as the muscle is fresher here than the last time` };
 }
 /** Sets as they would have gone with `n` reps less in them. */
 const minus = <T extends Sets>(L: T, n: number): T => (n ? { ...L, r: L.r.map((v) => v && Math.max(1, v - n)) } : L);
@@ -627,7 +646,7 @@ function first(ctx: Ctx, x: Exercise, c: number, w0: number): Target {
   const alone = now ? { ...x, rir: 1 } : x;
   const held = (n: number): Exercise => ({ ...alone, rir: spare(alone) + Math.max(0, n) });
   // Trained before, in this cycle or another: its last full week is what there is to beat.
-  const was = history(ctx, x.mv).filter((p) => order(p.c, p.w, 0) < order(c, w0, 0) && phaseOf(p.w) !== 'deload').at(-1);
+  const was = lastTime(full(ctx, x.mv).filter((p) => order(p.c, p.w, 0) < order(c, w0, 0)), x, c, w0);
   const when = was && (was.c === c ? `week ${was.w}` : `cycle ${was.c}`);
   const body = onBody(x) ? bodyweightAt(ctx, was?.t) : 0;
   const less = was && !k.sec ? place(me, now, tired(was.c, was.w, was.x)) : { n: 0, say: '' };
@@ -655,7 +674,7 @@ function first(ctx: Ctx, x: Exercise, c: number, w0: number): Target {
     const { n } = place(me, now, from.by ? tired(from.by.c, from.by.w, from.by.x) : 0);
     const kg = startKg(held(n), from.e, 0, from.like);
     const r = from.like ? ask(x, goodFor(0.9 * bestOf(from.by!.e, 0, me.R), kg, me.R) - spare(alone) - n) : x.pins ? startReps(held(n), from.e, kg) : x.lo;
-    if (kg) return { kg, r: fill(x.s, r), why: `${from.src}, ${short(alone)}${n > 0 ? ', and lighter right after another for the same muscle' : ''}` };
+    if (kg) return { kg, r: fill(x.s, r), why: `${from.src}, ${short(alone)}${n > 0 ? ', and lighter, as the muscle is tired by then' : ''}` };
   }
   // One number, as in 20 steps: that is the weight's whole job. Many short sets have one too, but start far from failure, and say so.
   const fixed = x.lo === x.hi && x.rir == null;
@@ -1082,11 +1101,10 @@ export function cell(x: Exercise, e: Entry | Target, sug = false): string {
 }
 
 /** The last time the movement was trained, wherever that was. */
-const previous = (ctx: Ctx, x: Exercise, c: number, w: number): Point | undefined =>
-  history(ctx, x.mv).filter((p) => order(p.c, p.w, p.day) < order(c, w, x.day)).at(-1);
+const previous = (ctx: Ctx, x: Exercise, c: number, w: number): Point | undefined => lastTime(history(ctx, x.mv), x, c, w);
 /** What was logged then, and on which day where that was another: a target goes by the exercise's own day. */
 export function lastLog(ctx: Ctx, x: Exercise, c: number, w: number): string {
-  const was = trained(ctx, x.mv).filter((p) => order(p.c, p.w, p.day) < order(c, w, x.day)).at(-1);
+  const was = lastTime(trained(ctx, x.mv), x, c, w);
   return was ? `${was.c === c ? '' : `cycle ${was.c} `}week ${was.w}${was.day === x.day ? '' : `, Day ${was.day}`}, ${logText(was.x, was.e)}${was.e.n ? ` (${was.e.n})` : ''}` : '';
 }
 
@@ -1191,6 +1209,17 @@ export function measure(ctx: Ctx, x: Exercise, L: Sets, t?: string): number {
 /** The same sessions with what each measures, but for those that logged neither a weight nor a rep. */
 export function history(ctx: Ctx, mv?: string): Point[] {
   return trained(ctx, mv).flatMap((p) => (p.e.kg == null && !typed(p.e.r ?? []) ? [] : [{ ...p, m: measure(ctx, p.x, p.e, p.t) }]));
+}
+
+/** One of these for each session of a movement: where it was done twice that day the better of the two, or for a count of reps both together. */
+export function daily(ctx: Ctx, pts: readonly Point[]): Point[] {
+  const out = new Map<string, Point>();
+  for (const p of pts) {
+    const key = `${p.x.mv} ${order(p.c, p.w, p.day)}`;
+    const was = out.get(key);
+    out.set(key, !was ? p : metricOf(p.x.mv, ctx).unit === 'reps' ? { ...was, m: was.m + p.m } : p.m > was.m ? p : was);
+  }
+  return [...out.values()];
 }
 
 /** The best a movement had reached before this session, or null if never logged. */
@@ -1344,15 +1373,18 @@ export function versus(now: Point, was: Point): Versus | null {
 /** A movement's sessions but for the deloads, which are light on purpose. */
 const full = (ctx: Ctx, mv?: string): Point[] => history(ctx, mv).filter((p) => phaseOf(p.w) !== 'deload');
 
-/** Each exercise of a session against the last time it was trained; nothing in a deload. */
-export function against(ctx: Ctx, c: number, w: number, d: number): (Versus & { x: Exercise })[] {
-  const all = full(ctx);
-  return all.filter((p) => order(p.c, p.w, p.day) === order(c, w, d)).flatMap((p) => {
-    const was = all.filter((q) => q.x.mv === p.x.mv && order(q.c, q.w, q.day) < order(c, w, d)).at(-1);
-    const v = was && versus(p, was);
+/** An exercise as it was done, against the last time: nothing in a deload, and a second go at it that day has only a second go to be held against. */
+export function sinceLast(ctx: Ctx, p: Point): Versus | null {
+  const was = phaseOf(p.w) !== 'deload' && lastTime(full(ctx, p.x.mv).filter((q) => q.m > 0), p.x, p.c, p.w);
+  return was && goOf(p.c, p.w, p.x) === goOf(was.c, was.w, was.x) ? versus(p, was) : null;
+}
+
+/** Each exercise of a session against the last time it was trained. */
+export const against = (ctx: Ctx, c: number, w: number, d: number): (Versus & { x: Exercise })[] =>
+  history(ctx).filter((p) => order(p.c, p.w, p.day) === order(c, w, d)).flatMap((p) => {
+    const v = sinceLast(ctx, p);
     return v ? [{ x: p.x, ...v }] : [];
   });
-}
 
 /* --------------------------------------------------- what is ahead --- */
 
@@ -1400,7 +1432,7 @@ export interface Row {
 export function record(ctx: Ctx, days: readonly Ahead[]): Row[] {
   const back = comesBack(days);
   const by = new Map<string, Point[]>();
-  for (const p of full(ctx)) if (p.m > 0) by.set(p.x.mv, [...(by.get(p.x.mv) ?? []), p]);
+  for (const p of daily(ctx, full(ctx))) if (p.m > 0) by.set(p.x.mv, [...(by.get(p.x.mv) ?? []), p]);
   return [...by].map(([mv, pts]) => {
     const at = back.get(mv);
     return {
@@ -1475,7 +1507,7 @@ export const cardioWeek = (ctx: Ctx, now: string): number =>
  */
 export function liftTrend(ctx: Ctx, heavy: boolean): { pct: number; lifts: number; c: number; v: 'A' | 'B' } | null {
   const blocks = new Map<string, Map<string, Point[]>>();
-  for (const p of history(ctx)) {
+  for (const p of daily(ctx, history(ctx))) {
     if (!MOVES[p.x.mv]?.heavy === heavy || !hard(p.w) || !p.m || metricOf(p.x.mv, ctx).unit !== 'kg') continue;
     const key = `${p.c}${versionOf(p.w)}`;
     const lifts = blocks.get(key) ?? new Map<string, Point[]>();
@@ -1555,7 +1587,7 @@ const PACE = 0.02;
  * over three weeks, held to between 0.5% and 6%. Until then what others gain.
  */
 export function pace(ctx: Ctx, mv: string, now: string): { by: number; own: boolean } {
-  const pts = full(ctx, mv).flatMap((p) => (p.t && p.m > 0 ? [[dayNo(p.t) - dayNo(now), p.m] as const] : [])).filter(([d]) => d > -84 && d <= 0);
+  const pts = daily(ctx, full(ctx, mv)).flatMap((p) => (p.t && p.m > 0 ? [[dayNo(p.t) - dayNo(now), p.m] as const] : [])).filter(([d]) => d > -84 && d <= 0);
   if (pts.length < 3 || pts.at(-1)![0] - pts[0][0] < 21) return { by: PACE, own: false };
   return { by: Math.min(0.06, Math.max(0.005, (30.4 * slope(pts)) / pts[0][1])), own: true };
 }
@@ -1642,7 +1674,7 @@ export const cameLate = (x: Exercise, e: Entry): boolean =>
 
 /** Whether a movement has not gone up in its last three full sessions. */
 export function stuck(ctx: Ctx, mv: string): boolean {
-  const m = full(ctx, mv).filter((p) => hard(p.w) && p.m > 0).slice(-3).map((p) => p.m);
+  const m = daily(ctx, full(ctx, mv)).filter((p) => hard(p.w) && p.m > 0).slice(-3).map((p) => p.m);
   return m.length === 3 && Math.max(m[1], m[2]) <= m[0];
 }
 
@@ -1669,9 +1701,9 @@ export function advice(ctx: Ctx, now: string, days: readonly Ahead[], cardio: nu
   const best = new Map<string, number>();
   for (const p of all) best.set(p.x.mv, Math.max(best.get(p.x.mv) ?? 0, p.m));
   const reach = next && phaseOf(next.w) !== 'deload'
-    ? dayList(next.w, next.d, next.c).filter((x) => best.get(x.mv) && measure(ctx, x, targetFor(ctx, x, next.c, next.w)) > best.get(x.mv)!)
+    ? [...new Set(dayList(next.w, next.d, next.c).filter((x) => best.get(x.mv) && measure(ctx, x, targetFor(ctx, x, next.c, next.w)) > best.get(x.mv)!).map((x) => x.mv))]
     : [];
-  if (reach.length) out.push({ head: `${reach.length} ${reach.length === 1 ? 'record' : 'records'} within reach`, say: `Hit the targets in your next workout and these go past your best: ${lower(names(reach.map((x) => x.mv), 4))}.` });
+  if (reach.length) out.push({ head: `${reach.length} ${reach.length === 1 ? 'record' : 'records'} within reach`, say: `Hit the targets in your next workout and these go past your best: ${lower(names(reach, 4))}.` });
   const flat = [...new Set(all.map((p) => p.x.mv))].filter((mv) => stuck(ctx, mv) && recent.some((p) => p.x.mv === mv));
   if (flat.length) out.push({ head: `${names(flat)}: no gain in three sessions`, say: 'Do one set less of it next time and give every one of them all you have. If that does not move it, swap it for one under Alternatives.', mv: flat[0] });
   // The first set under its range: what it costs is every set after it.
@@ -1680,15 +1712,17 @@ export function advice(ctx: Ctx, now: string, days: readonly Ahead[], cardio: nu
   if (heavy.length > 1) out.push({ head: `The first set was too heavy in ${heavy.length} of ${latest.length} exercises`, say: `${names(heavy.map((p) => p.x.mv))}. A first set far under its range leaves less for all the sets after it. The weights are worked out again: start at the one the card says.` });
   const late = latest.filter(({ x, e }) => cameLate(x, e));
   if (late.length > 4) out.push({ head: `You came to your weight late in ${late.length} of ${latest.length} exercises`, say: `${names(late.map((p) => p.x.mv))}. Do a light set first and leave it out of the log. Then start at the weight on the card, so that every set counts.` });
-  // Left out of a session that was trained, and still there when that day comes back.
-  const missed = [...new Set(recent.map((p) => `${p.c} ${p.w} ${p.day}`))].flatMap((key) => {
+  // Left out of a session that was trained, one round and the other where it stands in it twice, and still there when that day comes back.
+  const missed = [...new Set([...new Set(recent.map((p) => `${p.c} ${p.w} ${p.day}`))].flatMap((key) => {
     const [c, w, d] = key.split(' ').map(Number);
     const s = session(ctx, sessionKey(c, w, d));
     const back = days.find((a) => a.d === d);
     const again = back ? dayList(back.w, d, back.c) : [];
-    return s?.f || ago(s?.t) > 0 ? dayList(w, d, c).filter((x) => !got(ctx, c, x, w) && again.some((y) => y.id === x.id)) : [];
-  });
-  if (missed.length) out.push({ head: `${missed.length} ${missed.length === 1 ? 'exercise' : 'exercises'} left out in ten days`, say: `${names(missed.map((x) => x.mv))}. Do ${missed.length === 1 ? 'it' : 'them'} first next time, or take ${missed.length === 1 ? 'it' : 'them'} out of the day.` });
+    const list = dayList(w, d, c);
+    const did = new Set(list.filter((x) => got(ctx, c, x, w)).map((x) => x.mv));
+    return s?.f || ago(s?.t) > 0 ? list.filter((x) => !did.has(x.mv) && again.some((y) => y.id === x.id)).map((x) => x.mv) : [];
+  }))];
+  if (missed.length) out.push({ head: `${missed.length} ${missed.length === 1 ? 'exercise' : 'exercises'} left out in ten days`, say: `${names(missed)}. Do ${missed.length === 1 ? 'it' : 'them'} first next time, or take ${missed.length === 1 ? 'it' : 'them'} out of the day.` });
   const [bw, wa] = (['bw', 'wa'] as const).map((k) => ago(readings(ctx, k).at(-1)?.[0]));
   if (bw > 4 || wa > 10) {
     const what = bw > 4 ? (wa > 10 ? 'Weigh in and measure your waist' : 'Weigh in') : 'Measure your waist';

@@ -12,7 +12,7 @@
  * caught here (`invented`).
  */
 import {
-  advice, against, bestBefore, blockGoal, bodyweightAt, cameLate, comesBack, dayMinutes, fmt, history, kgAt, lasted, liftGoal, logText, lower, plannedVolume, record, rng, session, sessionSets, stuck, taught, targetFor, tenth, tgtText, tiredAt, trend, volume,
+  advice, against, bestBefore, blockGoal, bodyweightAt, cameLate, comesBack, dayMinutes, fmt, history, kgAt, lasted, lastTime, liftGoal, logText, lower, plannedVolume, record, rng, session, sessionSets, stuck, taught, targetFor, tenth, tgtText, tiredAt, trend, volume,
   type Ahead, type Aims, type Ctx, type Entry, type LiftGoal, type Row, type Session, type Versus,
 } from './engine.ts';
 import { AIMS, DAYS, dayList, grouped, phaseOf, sessionKey, type Exercise } from './program.ts';
@@ -79,6 +79,10 @@ function shared(ctx: Ctx, at: Place): { k: Mark; of: Exercise[] }[] {
     .sort((a, b) => b.of.length - a.of.length);
 }
 
+/** An exercise of a day by its name; where the day has it twice, the second says so. */
+const called = (list: readonly Exercise[], x: Exercise): string =>
+  `${x.name}${list.slice(0, list.findIndex((y) => y.id === x.id)).some((y) => y.mv === x.mv) ? ', a second time that day' : ''}`;
+
 /** The exercise done right before this one with no rest between, null where it stands alone or comes first. */
 function rightAfter(c: number, w: number, x: Exercise): Exercise | null {
   const row = grouped(dayList(w, x.day, c)).find((g) => g.some((y) => y.id === x.id)) ?? [];
@@ -101,11 +105,12 @@ export function sessionFacts(ctx: Ctx, at: Place, days: readonly Ahead[]): strin
   const n = (sign: number): number => [...went.values()].filter((v) => v.d === sign).length;
   const { done, planned } = sessionSets(ctx, c, w, d);
   const minutes = lasted(s);
-  const best = history(ctx).filter((p) => p.c === c && p.w === w && p.day === d && p.m > (bestBefore(ctx, p.x.mv, c, w, d) ?? Infinity)).map((p) => p.x);
+  const best = history(ctx).filter((p) => p.c === c && p.w === w && p.day === d && p.m > (bestBefore(ctx, p.x.mv, c, w, d) ?? Infinity)).map((p) => p.x).filter((x, i, all) => all.findIndex((y) => y.mv === x.mv) === i);
   const marks = marksOf(ctx, at);
   const asked = (x: Exercise): string => {
     const n = back.get(x.mv);
-    return n ? `next time ${tgtText(n.x, targetFor(ctx, n.x, n.c, n.w))}` : '';
+    const y = n && (dayList(n.w, n.d, n.c).find((o) => o.id === x.id) ?? n.x);
+    return y ? `next time ${tgtText(y, targetFor(ctx, y, n.c, n.w))}` : '';
   };
   /** An exercise as the example of a thing, with all that is to be said of it. */
   const show = (x: Exercise): string => `${x.name} shows it best: ${plain(logText(x, s.x![x.id]))} for ${rng(x)} reps${asked(x) && `, and ${plain(asked(x))}`}.`;
@@ -116,7 +121,7 @@ export function sessionFacts(ctx: Ctx, at: Place, days: readonly Ahead[]): strin
   const took = same && lasted((session(ctx, sessionKey(same.c, same.w, same.d)) ?? {}) as Session);
   const stood = shared(ctx, at).map(({ k, of }) => {
     const second = of.filter((y) => rightAfter(c, w, y)).length;
-    return `- In ${of.length} of ${marks.size} exercises ${SEEN[k][0]}. ${show(of[0])} Also ${of.slice(1).map((y) => y.name).join(', ')}.`
+    return `- In ${of.length} of ${marks.size} exercises ${SEEN[k][0]}. ${show(of[0])} Also ${of.slice(1).map((y) => called(list, y)).join(', ')}.`
       + (second > 1 ? ` ${second === of.length ? 'All of them' : `${second} of the ${of.length}`} came second in a superset.` : '')
       + (were.length ? ` In the workouts before it was ${were.filter((m) => m.has(k)).length} of ${were.length}.` : '')
       + ` What helps: ${SEEN[k][1]}.`;
@@ -134,14 +139,14 @@ export function sessionFacts(ctx: Ctx, at: Place, days: readonly Ahead[]): strin
     'ITS EXERCISES:',
     ...list.flatMap((x) => {
       const e = s.x?.[x.id];
-      if (!e?.r?.some(Boolean)) return [`- ${x.name}: left out.`];
+      if (!e?.r?.some(Boolean)) return [`- ${called(list, x)}: left out.`];
       const v = went.get(x.id);
       // Fewer reps in a superset are no step back, and more reps out of one are no step up: say which it was.
       const after = rightAfter(c, w, x);
-      const was = history(ctx, x.mv).filter((p) => !(p.c === c && p.w === w && p.day === d)).at(-1);
+      const was = lastTime(history(ctx, x.mv), x, c, w);
       const other = was && !!rightAfter(was.c, was.w, was.x) !== !!after;
       return [`- ${say(
-        `${x.name}, for ${rng(x)} reps${after ? `, straight after ${after.name} with no rest` : ''}: did ${logText(x, e)}`,
+        `${called(list, x)}, for ${rng(x)} reps${after ? `, straight after ${after.name} with no rest` : ''}: did ${logText(x, e)}`,
         v && `${v.d > 0 ? 'better than' : v.d < 0 ? 'worse than' : 'the same as'} the last time${other ? `, when it ${after ? 'stood alone, not in a superset' : 'came second in a superset'}` : ''}${v.d ? `, ${step(v)}` : ''}`,
         asked(x),
       )}.`];
@@ -189,7 +194,7 @@ export function aheadFacts(ctx: Ctx, days: readonly Ahead[], now: string, aims: 
     `NEXT WORKOUT (${day(t)}, which is ${off === 0 ? 'today' : off === 1 ? 'tomorrow' : `in ${off} days`}): Day ${d}, ${DAYS[d - 1].name}, week ${w}${phaseOf(w) === 'deload' ? ', the light week, held back on purpose' : ''}, about ${dayMinutes(list, w)} minutes. Its targets, set by set (a + after the last: as many as possible, at least that):`,
     ...list.map((x) => {
       const by = blockGoal(ctx, x, c, w);
-      return `- ${say(`${x.name}: ${tgtText(x, targetFor(ctx, x, c, w))}`, by && by.t.kg != null && `by week ${by.w} ${tgtText(x, by.t)}`)}.`;
+      return `- ${say(`${called(list, x)}: ${tgtText(x, targetFor(ctx, x, c, w))}`, by && by.t.kg != null && `by week ${by.w} ${tgtText(x, by.t)}`)}.`;
     }),
     `IN SHORT: ${plain(comesNext(ctx, days, now, aims))}`,
     'GOALS, the most that could be lifted once, the closest first, each day less sure the further it is away:',

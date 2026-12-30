@@ -148,10 +148,10 @@ const VIEWS = [
       </p>
       <p class="pl-note">
         + Drop after set, under More, adds a drop straight after the set you tap, for that day, with
-        its weight worked out: tap the number again for one more, and − Drop to take the last one
-        off. The sets before a drop decide next week's weight. A set done tired after one has only
-        itself to beat. To have a drop after the last set every week, choose it in Edit day, under
-        After the last set. It is written into the exercise's note, and the card then brings its box.
+        its weight worked out: tap the number again for one more. − Drop after set takes the last one
+        there off for that day, also one the plan asks for. The sets before a drop decide next week's weight. A set done tired after one has only
+        itself to beat. To have a drop after the last set every week, or none, choose it in Edit
+        day, under After the last set. It is written into the exercise's note, and the card then brings its box.
       </p>
       <p class="pl-note">
         On a machine that takes some of your weight off, the box is the kilos of help. Less help is
@@ -176,8 +176,10 @@ const VIEWS = [
       <p class="pl-note">
         More, on every card, has the buttons that change it. Add exercise below, among them, and
         Add an exercise, under the last, open the whole
-        library: choose where it goes, first, last or after any other, then tap Add. Add superset
-        opens it too: Add puts a new exercise straight after that one, with no rest between, and Pair
+        library: choose where it goes, first, last or after any other, and how many sets, then tap
+        Add. One the day already has can be done again in another place: tap Add again. Each of the
+        two has its own sets, its own last time and its own target, and a drop set stays with the one
+        that had it. Add superset opens it too: Add puts a new exercise straight after that one, with no rest between, and Pair
         moves one there that the day already has. Add to superset makes it three or more, and Split
         takes it apart again. A deload week has no supersets. Delete takes an exercise out. Alternatives lists everything that trains the same muscle, the closest first,
         with buttons for machines, cables, dumbbells and the rest, and Do this instead swaps one in.
@@ -909,6 +911,10 @@ const VIEWS = [
   .pl .pl-add .pl-altcs { grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); }
   .pl-add .pl-altc { grid-template-columns: minmax(0, 1fr) auto; align-content: center; align-items: center; gap: 0.6rem; }
   .pl-add .pl-altc > .pl-note { max-width: 5.5rem; }
+  .pl-where { display: grid; grid-template-columns: minmax(0, 1fr) 6.5rem; gap: 0.7rem; margin-top: 0.9rem; }
+  /* What the day has already has its buttons under it; how long it is for is asked in their place. */
+  .pl-has { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .pl-has:has(.pl-ask) > .pl-btn { display: none; }
   .pl-add .pl-ask { grid-column: 1 / -1; }
   /* An exercise of the owner's own: its form, and the way to it. */
   .pl-mine { min-height: 2.6rem; }

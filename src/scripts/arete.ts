@@ -24,7 +24,7 @@ import {
   targetFor, tgtText, lastLog, cell, fmt, kgText, rng, unitOf, got, history, metricOf, volume, plannedVolume,
   tonnage, daysDone, sessionSets, setsTyped, clock, going, lasted, recoveryFlag, nextUp, dayInfo, e1rm, logText, lower, logged, kgAt, repsAt, fromHere, afterSets, afterName, askAfter, askedAfter, AFTER, dropTo, warmUp,
   weekOrder, weekWords, dayMinutes, MEASURES, TAPE, TAPE_DAYS, bodyweightAt, readings, trend, still, leaner, tapeDay, tapeSteps, cardioWeek, liftTrend, verdict, stranded,
-  fit, strength, plannedAt, nextSet, upNow, lastDone, setText, wasText, dropsAfter, goesBy, tiredAt, versus, against, ahead, blockGoal, record, liftGoal, inGym, advice, measure, openAt, comesBack, next, taught, tenth, offBy, holds,
+  fit, strength, daily, sinceLast, plannedAt, nextSet, upNow, lastDone, setText, wasText, dropsAfter, goesBy, tiredAt, against, ahead, blockGoal, record, liftGoal, inGym, advice, measure, openAt, comesBack, next, taught, tenth, offBy, holds,
   type Ctx, type Session, type Entry, type Drop, type Check, type Measure, type Docs, type Point, type Ahead, type Aims, type LiftGoal, type Row,
 } from '../lib/arete/engine.ts';
 
@@ -464,10 +464,10 @@ function sessions(): [string, Session][] {
 const trainedIn = (c?: number): Session[] =>
   sessions().filter(([key, sx]) => (!c || key.startsWith(`s:c${c}-`)) && (sx.f || Object.values(sx.x ?? {}).some((L) => logged(L)))).map(([, sx]) => sx);
 
-/** Every session that beat the movement's best before it. */
+/** Every session of a movement that beat its best before. */
 function records(): Point[] {
   const best = new Map<string, number>();
-  return history(ctx()).filter((p) => {
+  return daily(ctx(), history(ctx())).filter((p) => {
     const was = best.get(p.x.mv) ?? 0;
     if (p.m > was) best.set(p.x.mv, p.m);
     return was > 0 && p.m > was;
@@ -764,6 +764,7 @@ function card(x: Exercise, into?: string): HTMLElement {
     demoFor(x.mv),
     h('span', {}, 'Form guide'),
   );
+  const tech = ph === 'deload' ? h('s', { class: 'pl-tech', title: 'Not in a deload week' }, x.t) : h('span', { class: 'pl-tech' }, x.t);
   const top = h(
     'div',
     {},
@@ -776,7 +777,7 @@ function card(x: Exercise, into?: string): HTMLElement {
         'span',
         { class: 'pl-rx' },
         `${planned} × ${rng(x)}${x.each ? ` ${x.each}` : ''}${x.w ? ` · ${x.w}` : ''}${x.t ? ' · ' : ''}`,
-        !x.t ? '' : ph === 'deload' ? h('s', { class: 'pl-tech', title: 'Not in a deload week' }, x.t) : h('span', { class: 'pl-tech' }, x.t),
+        x.t ? tech : '',
       ),
     ),
     h(
@@ -904,22 +905,24 @@ function card(x: Exercise, into?: string): HTMLElement {
     return { el: h('div', { class: 'pl-set' }, h('label', { class: 'pl-field' }, name, r), weight), r, kg: weight, call };
   };
   /** Sets and drops taken off, kept as they were typed: the button that adds one brings it back. */
-  const off: { set: Col; its: After[] }[] = [];
+  const undone: { set: Col; its: After[] }[] = [];
   const undropped: After[] = [];
   const addSet = () => {
     const i = sets.length;
     // Done at the weight box's where another was asked of it: said, or it would read as done at that.
     const kg = L?.k?.[i] ?? (t.k?.[i] != null && L?.r?.[i] != null ? L.kg : null);
-    const { set, its } = off.pop() ?? { set: column(L?.r?.[i], kg, !!kgIn), its: [] };
+    const { set, its } = undone.pop() ?? { set: column(L?.r?.[i], kg, !!kgIn), its: [] };
     sets.push(set);
     drops.push(...its);
   };
   const then = afterSets(x, w);
-  const due = then?.n ?? 0;
+  /** How many of those the technique asks for were taken off today. */
+  let off = Math.min(L?.o ?? 0, then?.n ?? 0);
+  const due = () => (then?.n ?? 0) - off;
   /** What the technique puts straight after the last set, whichever that is. Any drop the owner added there comes after it. */
-  const dues = () => after(sets.length - 1).slice(0, due);
+  const dues = () => after(sets.length - 1).slice(0, due());
   const addDrop = (at: number, was?: Drop) => {
-    const kind = then && ((at === sets.length - 1 && dues().length < due) || (was?.r != null && was.kg == null)) ? then.label : 'Drop';
+    const kind = then && ((at === sets.length - 1 && dues().length < due()) || (was?.r != null && was.kg == null)) ? then.label : 'Drop';
     drops.push({ ...column(was?.r, was?.kg, !!kgIn && kind === 'Drop', 'max'), kind, at });
   };
   const drop = (q: After) => {
@@ -928,7 +931,7 @@ function card(x: Exercise, into?: string): HTMLElement {
   };
   /** Every box in its place: a set, then what followed it, numbered where there are more of a kind. */
   const lay = () => {
-    while (dues().length < due) addDrop(sets.length - 1);
+    while (dues().length < due()) addDrop(sets.length - 1);
     sets.forEach((q, i) => {
       q.call(`Set ${i + 1}`, `set ${i + 1}`);
       const its = after(i);
@@ -949,18 +952,31 @@ function card(x: Exercise, into?: string): HTMLElement {
     h('button', { type: 'button', class: 'pl-btn pl-btn-quiet pl-fill', 'aria-label': `${label} ${x.name}`, title, onclick }, text);
   const more = sizer('+ Set', 'Add a set to', 'Add a set', () => resize(1));
   const less = sizer('− Set', 'Take a set off', 'Take a set off, today only', () => resize(-1));
-  // A hold has no weight to take down.
-  const plus = h('div', { class: 'pl-after', role: 'group', 'aria-label': `Add a drop set to ${x.name}`, hidden: !!k.sec }, '+ Drop after set');
-  const minus = sizer('− Drop', 'Take the added drop off', 'Take the drop added last off again', () => {
-    const q = added().at(-1)!;
+  /** Two rows of the sets by number: one puts a drop after the set tapped, the other takes the last one after it off, also one the technique asks for. */
+  const plus = h('div', { class: 'pl-after', role: 'group', 'aria-label': `Add a drop set to ${x.name}`, hidden: !!k.sec }, '+ Drop after set'); // a hold has no weight to take down
+  const minus = h('div', { class: 'pl-after', role: 'group', 'aria-label': `Take a drop set off ${x.name}` }, `− ${then?.label ?? 'Drop'} after set`);
+  const nth = (i: number, name: string, title: string, act: () => void) =>
+    h('button', {
+      type: 'button', class: 'pl-btn pl-btn-quiet pl-fill', 'aria-label': `${name} after set ${i + 1}`, title,
+      onclick: () => {
+        act();
+        count();
+        commit();
+        if ((minus.children[i] as HTMLElement).hidden) (plus.children[i] as HTMLElement).focus();
+      },
+    }, i + 1);
+  const putOn = (i: number) => {
+    if (off && i === sets.length - 1) off--;
+    const was = undropped.findLastIndex((q) => q.at === i);
+    if (was < 0) addDrop(i);
+    else drops.push(...undropped.splice(was, 1));
+  };
+  const takeOff = (i: number) => {
+    const q = after(i).at(-1)!;
+    if (dues().includes(q)) off++;
     drop(q);
     undropped.push(q);
-    count();
-    if (minus.hidden) (plus.children[q.at] as HTMLElement).focus();
-    commit();
-  });
-  /** The drops the owner added, which can be taken off again. */
-  const added = () => drops.filter((q) => !dues().includes(q));
+  };
   /** A set more or a set less. What is done stays with the set it was done after; what the technique asks for goes on to the new last one. */
   const resize = (by: 1 | -1) => {
     for (const q of dues()) if (empty(q)) drop(q);
@@ -972,7 +988,7 @@ function card(x: Exercise, into?: string): HTMLElement {
       if (!set.r.value.trim()) for (const q of after(sets.length)) if (!empty(q)) q.at--;
       const its = after(sets.length);
       its.forEach(drop);
-      off.push({ set, its });
+      undone.push({ set, its });
     }
     count();
     if (less.disabled) more.focus();
@@ -983,18 +999,9 @@ function card(x: Exercise, into?: string): HTMLElement {
     lay();
     more.disabled = sets.length >= MAX_SETS;
     less.disabled = sets.length <= 1;
-    minus.hidden = !added().length;
     for (let i = plus.children.length; i < sets.length; i++) {
-      plus.append(h('button', {
-        type: 'button', class: 'pl-btn pl-btn-quiet pl-fill', 'aria-label': `Drop after set ${i + 1}`, title: `Add a drop straight after set ${i + 1}, today only`,
-        onclick: () => {
-          const was = undropped.findLastIndex((q) => q.at === i);
-          if (was < 0) addDrop(i);
-          else drops.push(...undropped.splice(was, 1));
-          count();
-          commit();
-        },
-      }, i + 1));
+      plus.append(nth(i, 'Drop', `Add a drop straight after set ${i + 1}, today only`, () => putOn(i)));
+      minus.append(nth(i, 'Take off the last drop', `Take the last drop after set ${i + 1} off, today only`, () => takeOff(i)));
     }
     [...plus.children].forEach((b, i) => {
       (b as HTMLButtonElement).hidden = i >= sets.length;
@@ -1060,6 +1067,9 @@ function card(x: Exercise, into?: string): HTMLElement {
         from = kgOf(q.kg) ?? to;
       }
     });
+    [...minus.children].forEach((b, i) => ((b as HTMLElement).hidden = !after(i).some((q) => !q.el.hidden)));
+    minus.hidden = [...minus.children].every((b) => (b as HTMLElement).hidden);
+    if (then) tech.textContent = due() < afterSets(x)!.n ? askAfter(x.t, AFTER[due() - 1]?.[0] ?? '') : x.t;
     const top = kgAt(now(), 0); // the warm-up leads to the first set
     const ramp = top ? warmUp(own, top) : '';
     warm.hidden = !ramp;
@@ -1101,13 +1111,13 @@ function card(x: Exercise, into?: string): HTMLElement {
     const kgs = sets.map((q) => kgOf(q.kg));
     // What the technique asks for is there anyway. A drop the owner added stays, done or not, as an added set does.
     const end = after(sets.length - 1);
-    while (end.length && end.length <= due && empty(end.at(-1)!)) end.pop();
+    while (end.length && end.length <= due() && empty(end.at(-1)!)) end.pop();
     const dr = sets.flatMap((_, i, { length }) => (i < length - 1 ? after(i) : end).map((q) => ({ kg: kgOf(q.kg), r: typedNum(q.r.value, true), ...(i < length - 1 ? { i } : {}) })));
     const kg = kgOf(kgIn);
     const n = $<HTMLTextAreaElement>('textarea', note)?.value.trim() ?? '';
-    const blank = [kg, ...r, ...kgs].every((v) => v == null) && !dr.length && !n && !ticked && r.length === planned;
+    const blank = [kg, ...r, ...kgs].every((v) => v == null) && !dr.length && !n && !ticked && !off && r.length === planned;
     if (blank) return null;
-    return { kg, r, ...(kgs.some((v) => v != null) ? { k: kgs } : {}), ...(dr.length ? { dr } : {}), ...(n ? { n } : {}), ...(ticked ? { d: true } : {}) };
+    return { kg, r, ...(kgs.some((v) => v != null) ? { k: kgs } : {}), ...(dr.length ? { dr } : {}), ...(off ? { o: off } : {}), ...(n ? { n } : {}), ...(ticked ? { d: true } : {}) };
   };
   const mark = () => {
     hints();
@@ -1127,10 +1137,7 @@ function card(x: Exercise, into?: string): HTMLElement {
     const k2 = ctx();
     const all = history(k2, x.mv);
     const here = all.find((p) => p.c === c && p.w === w && p.day === d && p.x.id === x.id);
-    const before = all.filter((p) => p.c * 1000 + p.w * 10 + p.day < c * 1000 + w * 10 + d && p.m > 0);
-    // Against the last time but for a deload, which was light on purpose.
-    const prev = before.findLast((p) => phaseOf(p.w) !== 'deload');
-    const than = here && prev && ph !== 'deload' ? versus(here, prev) : null;
+    const than = here ? sinceLast(k2, here) : null;
     const nx = kg == null && last >= 0 ? nextSet(k2, x, c, w) : null;
     up.replaceChildren(
       ...(kg == null
@@ -1148,8 +1155,8 @@ function card(x: Exercise, into?: string): HTMLElement {
       fillBtn.textContent = '✓ As planned';
       fillBtn.title = 'Mark the sets done: type the reps too, if you counted them';
     }
-    // A new best, against every session of the movement before this one.
-    const best = before.length ? Math.max(...before.map((p) => p.m)) : 0;
+    // A new best, against all there was of the movement before this, a first go at it today among it.
+    const best = here ? Math.max(0, ...all.slice(0, all.indexOf(here)).map((p) => p.m)) : 0;
     const { label, unit } = metricOf(x.mv, k2);
     pr.hidden = !(here && best > 0 && here.m > best);
     if (!pr.hidden && here) pr.textContent = `New best: ${label.toLowerCase()} ${fmt(here.m)}${unit === 'reps' ? '' : ` ${unit}`}, up from ${fmt(best)}.`;
@@ -1257,10 +1264,22 @@ function nextWords(x: Exercise): string {
 /** What the program itself has in an exercise's place: nothing, for one the owner added. */
 const ownOf = (x: Exercise): Exercise | undefined => programDay(ui.w, ui.d, ui.c).find((y) => y.id === (x.of ?? x.id));
 
-/** What can take an exercise's place, the closest first, and before them the program's own where another stands in for it. */
+/** Where a day has a movement already: "7A in this day", '' where it has not. */
+const inDay = (list: readonly Exercise[], mv: string): string => {
+  const at = list.filter((y) => y.mv === mv).map((y) => y.n);
+  return at.length ? `${at.join(' and ')} in this day` : '';
+};
+
+/**
+ * What can take an exercise's place, the closest first, and before them the program's own where another stands in for it.
+ * What the day has already comes last, and what stands in the same superset not at all.
+ */
 function standIns(x: Exercise): string[] {
-  const today = dayList(ui.w, ui.d, ui.c).map((y) => y.mv);
-  return [...new Set([ownOf(x)?.mv ?? '', ...swapsFor(x.mv)])].filter((mv) => MOVES[mv] && !today.includes(mv));
+  const list = dayList(ui.w, ui.d, ui.c);
+  const row = grouped(list).find((g) => g.some((y) => y.id === x.id)) ?? [x];
+  return [...new Set([ownOf(x)?.mv ?? '', ...swapsFor(x.mv)])]
+    .filter((mv) => MOVES[mv] && !inDay(row, mv))
+    .sort((a, b) => Number(!!inDay(list, a)) - Number(!!inDay(list, b)));
 }
 
 /** Movements by what they are done with, each kind under its name; all under '' in a program that does not say. */
@@ -1306,8 +1325,8 @@ function swapList(mvs: string[], item: (mv: string) => HTMLElement): Kid[] {
   return [kinds.length > 1 && mvs.length > FEW ? chips : '', ul, more];
 }
 
-/** An alternative: how it is done, its name and what it takes, and a button of your choice. */
-const altCard = (mv: string, from?: Exercise, action?: HTMLElement): HTMLElement =>
+/** An alternative: how it is done, its name and what it takes, where the day has it already, and a button of your choice. */
+const altCard = (mv: string, from?: Exercise, action?: HTMLElement, day: readonly Exercise[] = []): HTMLElement =>
   h(
     'li',
     { class: 'pl-altc' },
@@ -1315,7 +1334,7 @@ const altCard = (mv: string, from?: Exercise, action?: HTMLElement): HTMLElement
       'button',
       { type: 'button', class: 'pl-altc-open', onclick: () => openMove(mv, from) },
       demoFor(mv),
-      h('span', {}, h('b', {}, MOVES[mv].name), h('small', {}, MOVES[mv].gear)),
+      h('span', {}, h('b', {}, MOVES[mv].name), h('small', {}, [MOVES[mv].gear, inDay(day, mv)].filter(Boolean).join(' · '))),
     ),
     action ?? '',
   );
@@ -1332,7 +1351,7 @@ function altFold(x: Exercise): HTMLElement | null {
         if (!fold.open || fold.childElementCount > 1) return;
         const button = (mv: string) =>
           h('button', { type: 'button', class: 'pl-btn pl-btn-quiet', onclick: (e: Event) => takePlace(x, mv, e.currentTarget as HTMLElement) }, mv === ownOf(x)?.mv ? 'Put back' : 'Do this instead');
-        for (const kid of swapList(keys, (mv) => altCard(mv, x, button(mv)))) if (kid) fold.append(kid as Node);
+        for (const kid of swapList(keys, (mv) => altCard(mv, x, button(mv), dayList(ui.w, ui.d, ui.c)))) if (kid) fold.append(kid as Node);
         fold.append(ownButton(() => openOwn({ p: MOVES[x.mv].p[0], what: 'Swap', use: (mv, once) => swapped(x, mv, once) })));
       },
     },
@@ -1342,14 +1361,16 @@ function altFold(x: Exercise): HTMLElement | null {
 }
 
 /** Puts a movement in an exercise's place, and says why where it cannot. */
-const swapped = (x: Exercise, mv: string, once: boolean): string =>
-  change((list) => {
+const swapped = (x: Exercise, mv: string, once: boolean): string => {
+  const twice = inDay(dayList(ui.w, ui.d, ui.c), mv);
+  return change((list) => {
     const i = list.findIndex((y) => y.id === x.id);
-    // A day changed in a later week may have the movement already.
-    if (i >= 0 && list.some((y) => y.mv === mv)) list.splice(i, 1);
+    // A day changed in a later week may have the movement already, where this one does not.
+    if (i >= 0 && !twice && inDay(list, mv)) list.splice(i, 1);
     else if (i >= 0) swapIn(list, i, mv);
     return list;
   }, once, `${MOVES[mv].name} in`, mv);
+};
 const takePlace = (x: Exercise, mv: string, button: HTMLElement): void => ask(button, 'Swap', (once) => swapped(x, mv, once));
 
 /** The bottom of a session: totals, the day's closing note, a note of your own. */
@@ -1511,7 +1532,7 @@ function change(op: (list: Exercise[]) => Exercise[], once: boolean, said: strin
   render();
   const end = blockStart(w) + 5;
   toast(`${said}, ${once || w === end ? `week ${w}` : `weeks ${w}–${end}`}`);
-  if (mv) show(mv);
+  if (mv) show(mv, was);
   return '';
 }
 
@@ -1533,9 +1554,10 @@ function ask(button: HTMLElement, what: string, act: (once: boolean) => string):
   $<HTMLElement>('button', box)?.focus({ preventScroll: true });
 }
 
-/** Brings an exercise of the day into sight: the one with this movement. */
-function show(mv: string): void {
-  const x = (draft ?? dayList(ui.w, ui.d, ui.c)).find((y) => y.mv === mv);
+/** Brings an exercise of the day into sight: the one with this movement, of two the one that was not there before. */
+function show(mv: string, was: readonly Exercise[]): void {
+  const all = (draft ?? dayList(ui.w, ui.d, ui.c)).filter((y) => y.mv === mv);
+  const x = all.find((y) => !was.some((z) => z.id === y.id)) ?? all[0];
   const el = $<HTMLElement>(`#v-session [data-id="${x?.id}"]`);
   el?.scrollIntoView({ block: 'nearest', behavior: reduced.matches ? 'auto' : 'smooth' });
   if (el) $<HTMLElement>('button, input', el)?.focus({ preventScroll: true });
@@ -1550,9 +1572,9 @@ const remove = (x: Exercise, button: HTMLElement): void =>
 
 /**
  * The window that adds an exercise: where in the day it goes, after the one
- * with the id `after` or else last, on its own or as a superset with it, and
- * every movement to choose from, the muscles of that one first. The day's own
- * exercises can be moved into a superset from here too.
+ * with the id `after` or else last, on its own or as a superset with it, how
+ * many sets of it, and every movement to choose from, the muscles of that one
+ * first. One the day has already can be done again, or moved into a superset.
  */
 function openAdd(after?: string, superset = false): void {
   const { c, w, d } = ui;
@@ -1574,52 +1596,61 @@ function openAdd(after?: string, superset = false): void {
     open.length ? h('optgroup', { label: 'As a superset, no rest between' }, ...open.map((g) => h('option', { value: `+${g.at(-1)!.id}` }, `With ${names(g)}`))) : '',
   );
   place.value = (superset ? '+' : '') + (after ?? list.at(-1)?.id ?? '');
+  const sets = h('select', {}, h('option', { value: '' }, 'As usual'), ...Array.from({ length: MAX_SETS }, (_, i) => h('option', { value: i + 1 }, i + 1)));
   /** The exercise it goes after, by id, and whether it goes straight on from that one. */
   const where = () => ({ id: place.value.replace('+', ''), pair: place.value.startsWith('+') });
 
-  const put = (mv: string) => (to: Exercise[]): Exercise[] => {
+  /** Puts a movement there: a new one, `again` also where the day has it, or the one of the day with the id `own` moved. */
+  const put = (mv: string, again = false, own = '') => (to: Exercise[]): Exercise[] => {
     const { id: after, pair } = where();
     // A day changed in a later week may have another exercise in the place of the one it goes after.
     const before = list.find((y) => y.id === after);
     const at = (before && placeOf(to, before)?.id) ?? after;
     // It may be full there, or have the movement already: that one can still join a superset.
-    const has = to.find((y) => y.mv === mv);
-    if (has) return pair && has.id !== at ? pairWith(to, has, at) : to;
+    const has = again ? undefined : (to.find((y) => y.id === own) ?? to.find((y) => y.mv === mv));
+    if (has) return pair && has.id !== at ? pairWith(to, { ...has, s: Number(sets.value) || has.s }, at) : to;
     if (to.length >= MAX_DAY) return to;
     // The program's own, once deleted, comes back as the program has it.
-    const own = programDay(w, d, c).find((y) => y.mv === mv);
-    const id = own?.id ?? idFor(w, d, mv, to, docs);
+    const back = programDay(w, d, c).find((y) => y.mv === mv && !to.some((z) => z.id === y.id));
+    const id = back?.id ?? idFor(w, d, mv, to, docs);
     if (!id) return to;
-    const x = template(mv);
-    // Only a day's first lift needs its warm-up sets, and a superset is done in rounds: as many sets as the one before it.
-    const made = own
-      ? { ...own, n: '' }
-      : { ...x, id, of: '', n: '', s: (pair && to.find((y) => y.id === at)?.s) || x.s, w: at ? undefined : x.w, rest: undefined, v: versionOf(w), day: d };
+    const x = list.find((y) => y.mv === mv) ?? template(mv);
+    // Only a day's first lift needs its warm-up sets, a superset is done in rounds, as many sets as the one before it,
+    // and a drop set is asked for once a day: the one that was there keeps it.
+    const made = back
+      ? { ...back, n: '', s: Number(sets.value) || back.s }
+      : { ...x, id, of: '', n: '', t: again ? askAfter(alone(x.t), '') : alone(x.t), s: Number(sets.value) || (pair && to.find((y) => y.id === at)?.s) || x.s, w: at ? undefined : x.w, rest: undefined, v: versionOf(w), day: d };
     return pair ? pairWith(to, made, at) : insertAfter(to, made, at);
   };
   /** Puts it in, and says why where it cannot. A day being changed is asked for how long when it is saved. */
-  const added = (mv: string, once: boolean): string => {
+  const added = (mv: string, once: boolean, again = false, own = ''): string => {
     const { name } = MOVES[mv];
-    if (!draft) return change(put(mv), once, where().pair ? `Superset with ${name.toLowerCase()}` : `${name} added`, mv);
+    if (!draft) return change(put(mv, again, own), once, where().pair ? `Superset with ${name.toLowerCase()}` : `${name} added`, mv);
     dlg.close();
-    redraft(put(mv)(draft));
-    show(mv);
+    const was = draft;
+    redraft(put(mv, again, own)(draft));
+    show(mv, was);
     return '';
   };
   const what = () => (draft ? undefined : where().pair ? 'Superset' : 'Add');
-  const add = (mv: string, button: HTMLElement) => {
-    const w2 = what();
-    if (w2) ask(button, w2, (once) => added(mv, once));
-    else added(mv, false);
-  };
-  /** What stands beside a movement: a button that puts it in, or that it is there already. */
+  /** What stands beside a movement: a button that puts it in, again where the day has it, and for a superset one that moves it there. */
   const beside = (mv: string): HTMLElement => {
     const { id, pair } = where();
-    const x = list.find((y) => y.mv === mv);
     const row = pair ? (groups.find((g) => g.some((y) => y.id === id)) ?? []) : [];
-    const tied = !!x && row.includes(x);
-    if (x && (!pair || tied)) return h('span', { class: 'pl-note' }, !tied ? 'In this day' : row.length > 1 ? 'In this superset' : 'This one');
-    return h('button', { type: 'button', class: 'pl-btn', 'aria-label': x ? `Pair ${x.n} · ${x.name} with it` : `Add ${MOVES[mv].name}`, onclick: (e: Event) => add(mv, e.currentTarget as HTMLElement) }, x ? 'Pair' : 'Add');
+    if (inDay(row, mv)) return h('span', { class: 'pl-note' }, row.length > 1 ? 'In this superset' : 'This one');
+    const has = list.filter((y) => y.mv === mv);
+    const button = (text: string, label: string, again = false, own = '') => h('button', {
+      type: 'button', class: `pl-btn${again && pair ? ' pl-btn-quiet' : ''}`, 'aria-label': label,
+      onclick: (e: Event) => {
+        const w2 = what();
+        if (w2) ask(e.currentTarget as HTMLElement, w2, (once) => added(mv, once, again, own));
+        else added(mv, false, again, own);
+      },
+    }, text);
+    if (!has.length) return button('Add', `Add ${MOVES[mv].name}`);
+    return h('span', { class: 'pl-has' },
+      ...(pair ? has.map((x) => button(`Pair ${x.n}`, `Pair ${x.n} · ${x.name} with it`, false, x.id)) : []),
+      button('Add again', `Add ${MOVES[mv].name} again`, true));
   };
 
   const here = new Set(list.map((x) => x.mv));
@@ -1632,7 +1663,7 @@ function openAdd(after?: string, superset = false): void {
     'ul',
     { class: 'pl-altcs' },
     ...order.map((mv) => {
-      const li = altCard(mv, undefined, beside(mv));
+      const li = altCard(mv, undefined, beside(mv), list);
       li.dataset.move = mv;
       li.toggleAttribute('data-now', here.has(mv));
       return li;
@@ -1649,16 +1680,13 @@ function openAdd(after?: string, superset = false): void {
   tool.hidden = !tool.length;
   const q = h('input', { type: 'search', 'aria-label': 'Search the exercises', placeholder: 'Search: row, cable, glutes…', autocomplete: 'off', oninput: () => sift() });
   const chip = (g: string, name: string) => h('button', { type: 'button', 'data-g': g, onclick: () => { group = g; q.value = ''; sift(); } }, name);
-  const today = chip('now', 'This day');
-  const chips = h('div', { class: 'pl-chips', role: 'group', 'aria-label': 'Choose a muscle' }, today, ...GROUPS.map((g) => chip(g.key, g.name)));
+  const chips = h('div', { class: 'pl-chips', role: 'group', 'aria-label': 'Choose a muscle' }, chip('now', 'This day'), ...GROUPS.map((g) => chip(g.key, g.name)));
   const title = h('h2', { class: 'pl-h2', id: 'pl-add-h' });
-  /** Another place was chosen: the window says so, and what the day has can be moved into a superset only. */
+  /** Another place was chosen: the window says so, and what the day has can be moved into a superset. */
   const moved = () => {
     const { id, pair } = where();
     title.textContent = pair ? `Superset with ${groups.find((g) => g.some((x) => x.id === id))!.map((x) => x.name).join(' and ')}` : `Add to day ${d}`;
     for (const li of $$<HTMLElement>(':scope > [data-now]', ul)) li.lastElementChild!.replaceWith(beside(li.dataset.move!));
-    today.hidden = !pair;
-    if (!pair && group === 'now') group = near();
     sift();
   };
   const dlg: HTMLDialogElement = h(
@@ -1673,7 +1701,7 @@ function openAdd(after?: string, superset = false): void {
       { class: 'pl-add-in' },
       h('button', { type: 'button', class: 'pl-x', 'aria-label': 'Close', onclick: () => dlg.close() }, '×'),
       title,
-      h('label', { class: 'pl-field' }, h('span', {}, 'Where'), place),
+      h('div', { class: 'pl-where' }, h('label', { class: 'pl-field' }, h('span', {}, 'Where'), place), h('label', { class: 'pl-field' }, h('span', {}, 'Sets'), sets)),
       h('p', { class: 'pl-search' }, q, tool, count, ownButton(() => openOwn({ name: q.value, tool: tool.value, p: GROUPS.find((g) => g.key === group)?.muscles[0], what: what(), use: added }))),
       chips,
       ul,
@@ -1845,9 +1873,9 @@ const counted = (k: Kind): string => (KINDS[k].sec ? 'sec' : KINDS[k].bw ? 'bw' 
 
 function swapIn(list: Exercise[], i: number, mv: string): void {
   const old = list[i];
-  // The program's own movement goes back as the program has it.
+  // The program's own movement goes back as the program has it, unless it is in the day again already.
   const own = ownOf(old);
-  if (own?.mv === mv) return void (list[i] = { ...own, n: old.n });
+  if (own?.mv === mv && !list.some((y) => y.id === own.id)) return void (list[i] = { ...own, n: old.n });
   const id = idFor(ui.w, ui.d, mv, list, docs);
   if (!id) return toast('This day has no room for another exercise.');
   const tpl = template(mv);
@@ -2433,12 +2461,13 @@ function drawChart(pts: Pt[], o: Look, W: number): Node[] {
 }
 
 function liftPts(mv: string): Pt[] {
-  return history(ctx(), mv)
+  const all = history(ctx(), mv);
+  return daily(ctx(), all)
     .filter((p) => p.m > 0)
     .map((p) => ({
       x: p.t ? nice(p.t) : `W${p.w}`,
       y: p.m,
-      tip: `${where(p.c, p.w, p.day)}${p.t ? ` · ${nice(p.t)}` : ''} · ${logText(p.x, p.e)}`,
+      tip: `${where(p.c, p.w, p.day)}${p.t ? ` · ${nice(p.t)}` : ''} · ${all.filter((q) => q.c === p.c && q.w === p.w && q.day === p.day).map((q) => logText(q.x, q.e)).join(', and ')}`,
     }));
 }
 
@@ -2683,7 +2712,7 @@ function goalPanel(k: Ctx, days: readonly Ahead[]): HTMLElement | null {
 
 /** What a lift has gained since it was first logged. */
 function grown(k: Ctx, g: LiftGoal): string {
-  const pts = history(k, g.mv).filter((p) => p.m > 0);
+  const pts = daily(k, history(k, g.mv)).filter((p) => p.m > 0);
   const by = pts.length > 1 ? +(pts.at(-1)!.m - pts[0].m).toFixed(1) : 0;
   return by && pts[0].t ? `${by > 0 ? '+' : '−'}${fmt(Math.abs(by))} kg since ${nice(pts[0].t)}. ` : '';
 }

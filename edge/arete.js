@@ -125,9 +125,9 @@ function invalid(key, doc) {
       if (!e || typeof e !== 'object' || !kilos(e.kg) || !list(e.r, num) || !flag(e.d)) {
         return `${id} needs a weight and a list of reps.`;
       }
-      // A set's own weight, by its place in `r`; and what followed a set: the last, or the one at the place it names.
+      // A set's own weight, by its place in `r`; what followed a set: the last, or the one at the place it names; and how many of the drops the card asks for were taken off.
       const place = (i) => i == null || (Number.isInteger(i) && i >= 0 && i < 8);
-      if ((e.k != null && !list(e.k, kilos)) || (e.dr != null && !list(e.dr, (s) => s && typeof s === 'object' && kilos(s.kg) && num(s.r) && place(s.i), 24))) {
+      if (!place(e.o) || (e.k != null && !list(e.k, kilos)) || (e.dr != null && !list(e.dr, (s) => s && typeof s === 'object' && kilos(s.kg) && num(s.r) && place(s.i), 24))) {
         return `${id}: a set's own weight is a number, and a drop is a weight and reps, after one of the sets.`;
       }
     }
